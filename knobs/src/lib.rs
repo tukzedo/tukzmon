@@ -126,7 +126,7 @@ pub enum Store {
 }
 
 /// Where an automatic setting's value comes from while its switch is on.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Rule {
 	/// A stored state value, by setting id.
 	State(String),
@@ -322,11 +322,7 @@ impl Spec {
 	}
 	/// The settings a checkbox makes automatic.
 	pub fn under_switch(&self, id: &str) -> Vec<&str> {
-		self.settings
-			.iter()
-			.filter(|s| s.auto.as_deref() == Some(id))
-			.map(|s| s.id.as_str())
-			.collect()
+		self.settings.iter().filter(|s| s.auto.as_deref() == Some(id)).map(|s| s.id.as_str()).collect()
 	}
 	// A value equal to its default isn't stored, so the setting follows a later
 	// change to the default, and the file lists only what was changed. A
@@ -334,10 +330,7 @@ impl Spec {
 	// its chooser, since the file's colors are read by it. So is a setting whose
 	// value always comes from a rule, which can change under it.
 	fn stores_nothing(&self, s: &Setting, v: &Value) -> bool {
-		*v == s.default
-			&& s.group.is_none()
-			&& self.chooser_of(&s.id).is_none()
-			&& (s.auto.is_some() || s.rule.is_none())
+		*v == s.default && s.group.is_none() && self.chooser_of(&s.id).is_none() && (s.auto.is_some() || s.rule.is_none())
 	}
 	/// Whether a checkbox makes any setting automatic.
 	pub fn is_switch(&self, id: &str) -> bool {
@@ -345,9 +338,7 @@ impl Spec {
 	}
 	/// Tabs directly under `parent`, or the top row for `None`.
 	pub fn tabs_under(&self, parent: Option<usize>) -> Vec<usize> {
-		(0..self.tabs.len())
-			.filter(|&i| self.tabs[i].parent == parent)
-			.collect()
+		(0..self.tabs.len()).filter(|&i| self.tabs[i].parent == parent).collect()
 	}
 
 	/// Parse a spec.
@@ -366,12 +357,7 @@ impl Spec {
 	///
 	/// Every mistake in it, not only the first.
 	pub fn from_doc(doc: &shcl::Document) -> Result<Spec, Vec<String>> {
-		let mut errs: Vec<String> = doc
-			.diagnostics()
-			.iter()
-			.filter(|d| d.severity == shcl::Severity::Error)
-			.map(|d| format!("line {}: {}", d.line, d.message))
-			.collect();
+		let mut errs: Vec<String> = doc.diagnostics().iter().filter(|d| d.severity == shcl::Severity::Error).map(|d| format!("line {}: {}", d.line, d.message)).collect();
 		let mut spec = Spec::default();
 
 		for path in doc.get_string_array("tabs").unwrap_or_default() {
@@ -385,11 +371,7 @@ impl Spec {
 				}
 				None => (None, path.clone()),
 			};
-			spec.tabs.push(Tab {
-				path,
-				label,
-				parent,
-			});
+			spec.tabs.push(Tab { path, label, parent });
 		}
 
 		for id in doc.children("settings") {
@@ -427,21 +409,11 @@ impl Spec {
 			self.index.entry(s.id.clone()).or_insert(i);
 		}
 		for g in &mut self.groups {
-			g.members = self
-				.settings
-				.iter()
-				.filter(|s| s.group.as_deref() == Some(g.id.as_str()))
-				.map(|s| s.id.clone())
-				.collect();
+			g.members = self.settings.iter().filter(|s| s.group.as_deref() == Some(g.id.as_str())).map(|s| s.id.clone()).collect();
 		}
 		// a chooser lists its presets
 		for g in &self.groups {
-			let mut options: Vec<(String, String)> = g
-				.presets
-				.listed()
-				.iter()
-				.map(|p| (p.key.clone(), p.label.clone()))
-				.collect();
+			let mut options: Vec<(String, String)> = g.presets.listed().iter().map(|p| (p.key.clone(), p.label.clone())).collect();
 			if let Some(label) = &g.custom {
 				options.push((CUSTOM.into(), label.clone()));
 			}
@@ -481,10 +453,10 @@ impl Spec {
 				}
 			}
 			let is_bool = |other: &str| self.get(other).is_some_and(|o| o.kind == Kind::Bool);
-			if let Some(g) = &s.gate {
-				if !is_bool(g) {
-					errs.push(format!("{id}: gate {g} isn't a checkbox"));
-				}
+			if let Some(g) = &s.gate
+				&& !is_bool(g)
+			{
+				errs.push(format!("{id}: gate {g} isn't a checkbox"));
 			}
 			if let Some(a) = &s.auto {
 				if s.rule.is_none() {
@@ -496,16 +468,12 @@ impl Spec {
 					errs.push(format!("{id}: auto {a} is automatic itself"));
 				}
 			}
-			if let Some(Rule::State(from)) = &s.rule {
-				if self.get(from).is_none_or(|f| f.store != Store::State) {
-					errs.push(format!(
-						"{id}: rule names {from}, which isn't a state value"
-					));
-				}
-			}
-			if s.store == Store::State
-				&& (s.auto.is_some() || s.group.is_some() || s.gate.is_some())
+			if let Some(Rule::State(from)) = &s.rule
+				&& self.get(from).is_none_or(|f| f.store != Store::State)
 			{
+				errs.push(format!("{id}: rule names {from}, which isn't a state value"));
+			}
+			if s.store == Store::State && (s.auto.is_some() || s.group.is_some() || s.gate.is_some()) {
 				errs.push(format!("{id}: a state value has no relations"));
 			}
 			if let Some(g) = &s.group {
@@ -518,9 +486,7 @@ impl Spec {
 			}
 			if s.min.is_nan() || s.max.is_nan() {
 				errs.push(format!("{id}: a range end isn't a number"));
-			} else if s.control == Control::Slider
-				&& !(s.min < s.max && s.min.is_finite() && s.max.is_finite())
-			{
+			} else if s.control == Control::Slider && !(s.min < s.max && s.min.is_finite() && s.max.is_finite()) {
 				errs.push(format!("{id}: a slider needs a range"));
 			}
 			for d in &s.detents {
@@ -530,10 +496,7 @@ impl Spec {
 			}
 			// a choice is matched without case, so a twin could never be picked
 			for (i, (k, _)) in s.options.iter().enumerate() {
-				if let Some((twin, _)) = s.options[..i]
-					.iter()
-					.find(|(t, _)| t.eq_ignore_ascii_case(k))
-				{
+				if let Some((twin, _)) = s.options[..i].iter().find(|(t, _)| t.eq_ignore_ascii_case(k)) {
 					errs.push(format!("{id}: options {twin} and {k} differ only in case"));
 				}
 			}
@@ -541,7 +504,7 @@ impl Spec {
 		errs.extend(self.read_loops());
 		// gates can chain, but not in a loop
 		for s in &self.settings {
-			let mut at = s.gate.clone();
+			let mut at = s.gate.as_deref();
 			let mut hops = 0;
 			while let Some(g) = at {
 				hops += 1;
@@ -549,7 +512,7 @@ impl Spec {
 					errs.push(format!("{}: its gates go round in a loop", s.id));
 					break;
 				}
-				at = self.get(&g).and_then(|o| o.gate.clone());
+				at = self.get(g).and_then(|o| o.gate.as_deref());
 			}
 		}
 		for g in &self.groups {
@@ -558,17 +521,11 @@ impl Spec {
 					errs.push(format!("group {}: chooser {} isn't a choice", g.id, c.id));
 				}
 				Some(c) if c.control == Control::Dropdown => {
-					if matches!(g.presets, Presets::Listed(_))
-						&& g.preset(c.default.as_text()).is_none()
-						&& c.default.as_text() != CUSTOM
-					{
+					if matches!(g.presets, Presets::Listed(_)) && g.preset(c.default.as_text()).is_none() && c.default.as_text() != CUSTOM {
 						errs.push(format!("group {}: chooser default isn't a preset", g.id));
 					}
 				}
-				_ => errs.push(format!(
-					"group {}: chooser {} isn't a dropdown",
-					g.id, g.chooser
-				)),
+				_ => errs.push(format!("group {}: chooser {} isn't a dropdown", g.id, g.chooser)),
 			}
 			if matches!(&g.presets, Presets::Listed(list) if list.is_empty()) {
 				errs.push(format!("group {}: no presets", g.id));
@@ -601,15 +558,7 @@ impl Spec {
 			Open,
 			Done,
 		}
-		let reads: Vec<Vec<usize>> = self
-			.settings
-			.iter()
-			.map(|s| {
-				self.reads(s)
-					.filter_map(|id| self.index.get(id).copied())
-					.collect()
-			})
-			.collect();
+		let reads: Vec<Vec<usize>> = self.settings.iter().map(|s| self.reads(s).filter_map(|id| self.index.get(id).copied()).collect()).collect();
 		let mut mark = vec![Mark::New; self.settings.len()];
 		let mut errs = Vec::new();
 		for start in 0..self.settings.len() {
@@ -635,16 +584,9 @@ impl Spec {
 					Mark::Open => {
 						// an open one is on the path, so this always finds it
 						let from = path.iter().position(|&(i, _)| i == next).unwrap_or(0);
-						let mut names: Vec<&str> = path[from..]
-							.iter()
-							.map(|&(i, _)| self.settings[i].id.as_str())
-							.collect();
+						let mut names: Vec<&str> = path[from..].iter().map(|&(i, _)| self.settings[i].id.as_str()).collect();
 						names.push(&self.settings[next].id);
-						errs.push(format!(
-							"{}: reading it goes round in a loop, {}",
-							self.settings[next].id,
-							names.join(" -> ")
-						));
+						errs.push(format!("{}: reading it goes round in a loop, {}", self.settings[next].id, names.join(" -> ")));
 					}
 					Mark::Done => {}
 				}
@@ -684,16 +626,7 @@ impl Spec {
 	/// Why the value doesn't fit.
 	pub fn valid(&self, s: &Setting, v: &Value) -> Result<Value, String> {
 		let in_range = |x: f64| {
-			if x < s.min || x > s.max {
-				Err(format!(
-					"{} is outside {}..{}",
-					Value::Float(x).show(),
-					s.min,
-					s.max
-				))
-			} else {
-				Ok(())
-			}
+			if x.is_nan() || x < s.min || x > s.max { Err(format!("{} is outside {}..{}", Value::Float(x).show(), s.min, s.max)) } else { Ok(()) }
 		};
 		match (s.kind, v) {
 			(Kind::Bool, Value::Bool(_)) | (Kind::Text, Value::Text(_)) => Ok(v.clone()),
@@ -715,17 +648,13 @@ impl Spec {
 					Ok(Value::Text(k.clone()))
 				} else if chooser.is_some() && word.eq_ignore_ascii_case(CUSTOM) {
 					Ok(Value::Text(CUSTOM.to_string()))
-				} else if chooser
-					.is_some_and(|g| matches!(g.presets, Presets::FromProgram) && !t.is_empty())
-				{
+				} else if chooser.is_some_and(|g| matches!(g.presets, Presets::FromProgram) && !t.is_empty()) {
 					Ok(v.clone())
 				} else {
 					Err(format!("{t} isn't one of the choices"))
 				}
 			}
-			(Kind::Bool | Kind::Int | Kind::Float | Kind::Text | Kind::Color | Kind::Choice, _) => {
-				Err(format!("{} is the wrong type", v.show()))
-			}
+			(Kind::Bool | Kind::Int | Kind::Float | Kind::Text | Kind::Color | Kind::Choice, _) => Err(format!("{} is the wrong type", v.show())),
 		}
 	}
 }
@@ -738,11 +667,7 @@ fn read_setting(doc: &shcl::Document, id: &str, tabs: &[Tab]) -> Result<Setting,
 	// A row sets a few of the keys read here, and a lookup of one it doesn't
 	// have costs as much as one it does. shcl lists them folded to lower case.
 	let keys = doc.children(&format!("settings.{id}"));
-	let at = |key: &str| {
-		keys.iter()
-			.any(|k| k == key)
-			.then(|| format!("settings.{id}.{key}"))
-	};
+	let at = |key: &str| keys.iter().any(|k| k == key).then(|| format!("settings.{id}.{key}"));
 	let opt = |key: &str| at(key).and_then(|p| doc.get_string(&p).ok());
 	let text = |key: &str| opt(key).unwrap_or_default();
 	let control = match text("control").as_str() {
@@ -757,9 +682,7 @@ fn read_setting(doc: &shcl::Document, id: &str, tabs: &[Tab]) -> Result<Setting,
 		"none" => Control::None,
 		other => return Err(format!("control {other:?} isn't one I know")),
 	};
-	let whole = at("whole")
-		.and_then(|p| doc.get_bool(&p).ok())
-		.unwrap_or(false);
+	let whole = at("whole").and_then(|p| doc.get_bool(&p).ok()).unwrap_or(false);
 	let kind = match text("type").as_str() {
 		"bool" => Kind::Bool,
 		"int" => Kind::Int,
@@ -782,9 +705,7 @@ fn read_setting(doc: &shcl::Document, id: &str, tabs: &[Tab]) -> Result<Setting,
 		0
 	} else {
 		let name = text("tab");
-		tabs.iter()
-			.position(|t| t.path == name)
-			.ok_or_else(|| format!("no tab {name:?}"))?
+		tabs.iter().position(|t| t.path == name).ok_or_else(|| format!("no tab {name:?}"))?
 	};
 	let range = at("range").map(|p| numbers(doc, &p)).unwrap_or_default();
 	let (min, max) = match range.as_slice() {
@@ -792,29 +713,12 @@ fn read_setting(doc: &shcl::Document, id: &str, tabs: &[Tab]) -> Result<Setting,
 		[lo, hi] => (*lo, *hi),
 		_ => return Err("range needs 2 numbers".into()),
 	};
-	let strings = |key: &str| {
-		at(key)
-			.and_then(|p| doc.get_string_array(&p).ok())
-			.unwrap_or_default()
-	};
+	let strings = |key: &str| at(key).and_then(|p| doc.get_string_array(&p).ok()).unwrap_or_default();
 	let labels = strings("detent_labels");
-	let detents = at("detents")
-		.map(|p| numbers(doc, &p))
-		.unwrap_or_default()
-		.into_iter()
-		.enumerate()
-		.map(|(i, value)| Detent {
-			value,
-			label: labels.get(i).cloned().unwrap_or_default(),
-		})
-		.collect();
+	let detents = at("detents").map(|p| numbers(doc, &p)).unwrap_or_default().into_iter().enumerate().map(|(i, value)| Detent { value, label: labels.get(i).cloned().unwrap_or_default() }).collect();
 	let picks = strings("options");
 	let shown = strings("option_labels");
-	let options = picks
-		.iter()
-		.enumerate()
-		.map(|(i, k)| (k.clone(), shown.get(i).unwrap_or(k).clone()))
-		.collect();
+	let options = picks.iter().enumerate().map(|(i, k)| (k.clone(), shown.get(i).unwrap_or(k).clone())).collect();
 	let given = at("default");
 	let given = given.as_deref();
 	let default = match kind {
@@ -839,37 +743,12 @@ fn read_setting(doc: &shcl::Document, id: &str, tabs: &[Tab]) -> Result<Setting,
 		Some(from) => Rule::State(from.to_string()),
 		None => Rule::Named(r),
 	});
-	Ok(Setting {
-		id: id.to_string(),
-		label: text("label"),
-		tab,
-		control,
-		kind,
-		path: text("path"),
-		store,
-		default,
-		min,
-		max,
-		scale,
-		detents,
-		options,
-		tip: text("tip"),
-		indent: at("indent").and_then(|p| doc.get_int(&p).ok()).map_or(
-			Indent::FromRelations,
-			|n| Indent::Steps(n.clamp(0, 8) as u8),
-		),
-		gate: opt("gate"),
-		auto: opt("auto"),
-		rule,
-		group: opt("group"),
-	})
+	Ok(Setting { id: id.to_string(), label: text("label"), tab, control, kind, path: text("path"), store, default, min, max, scale, detents, options, tip: text("tip"), indent: at("indent").and_then(|p| doc.get_int(&p).ok()).map_or(Indent::FromRelations, |n| Indent::Steps(n.clamp(0, 8) as u8)), gate: opt("gate"), auto: opt("auto"), rule, group: opt("group") })
 }
 
 // shcl keeps ints and floats apart, but a spec author shouldn't have to.
 fn number(doc: &shcl::Document, path: &str) -> Option<f64> {
-	doc.get_float(path)
-		.ok()
-		.or_else(|| doc.get_int(path).ok().map(|i| i as f64))
+	doc.get_float(path).ok().or_else(|| doc.get_int(path).ok().map(|i| i as f64))
 }
 
 fn numbers(doc: &shcl::Document, path: &str) -> Vec<f64> {
@@ -880,22 +759,14 @@ fn numbers(doc: &shcl::Document, path: &str) -> Vec<f64> {
 		return v.into_iter().map(|i| i as f64).collect();
 	}
 	// a mixed list, like 0.8, 2
-	doc.get_string_array(path)
-		.unwrap_or_default()
-		.iter()
-		.filter_map(|s| s.trim().parse().ok())
-		.collect()
+	doc.get_string_array(path).unwrap_or_default().iter().filter_map(|s| s.trim().parse().ok()).collect()
 }
 
 fn read_group(doc: &shcl::Document, id: &str, settings: &[Setting]) -> Result<Group, Vec<String>> {
 	let at = |key: &str| format!("groups.{id}.{key}");
 	let mut errs = Vec::new();
 	let from_program = doc.get_bool(&at("from_program")).unwrap_or(false);
-	let members: Vec<String> = settings
-		.iter()
-		.filter(|s| s.group.as_deref() == Some(id))
-		.map(|s| s.id.clone())
-		.collect();
+	let members: Vec<String> = settings.iter().filter(|s| s.group.as_deref() == Some(id)).map(|s| s.id.clone()).collect();
 	let mut by_id: HashMap<&str, &Setting> = HashMap::with_capacity(settings.len());
 	for s in settings {
 		by_id.entry(s.id.as_str()).or_insert(s);
@@ -920,9 +791,7 @@ fn read_group(doc: &shcl::Document, id: &str, settings: &[Setting]) -> Result<Gr
 			let raw = match s.kind {
 				Kind::Bool => doc.get_bool(&path).map(Value::Bool).ok(),
 				Kind::Int | Kind::Float => number(doc, &path).map(Value::Float),
-				Kind::Text | Kind::Color | Kind::Choice => {
-					doc.get_string(&path).map(Value::Text).ok()
-				}
+				Kind::Text | Kind::Color | Kind::Choice => doc.get_string(&path).map(Value::Text).ok(),
 			};
 			match raw.map(|v| Spec::default().valid(s, &v)) {
 				Some(Ok(v)) => {
@@ -937,35 +806,15 @@ fn read_group(doc: &shcl::Document, id: &str, settings: &[Setting]) -> Result<Gr
 				errs.push(format!("preset {key}: no value for {m}"));
 			}
 		}
-		presets.push(Preset {
-			label: doc.get_string(&p("label")).unwrap_or_else(|_| key.clone()),
-			temporary: doc.get_bool(&p("temporary")).unwrap_or(false),
-			key,
-			values,
-		});
+		presets.push(Preset { label: doc.get_string(&p("label")).unwrap_or_else(|_| key.clone()), temporary: doc.get_bool(&p("temporary")).unwrap_or(false), key, values });
 	}
 	if from_program && !presets.is_empty() {
-		errs.push(format!(
-			"group {id}: presets given, but they're from the program"
-		));
+		errs.push(format!("group {id}: presets given, but they're from the program"));
 	}
 	if !errs.is_empty() {
 		return Err(errs);
 	}
-	Ok(Group {
-		id: id.to_string(),
-		chooser: doc.get_string(&at("chooser")).unwrap_or_default(),
-		noun: doc
-			.get_string(&at("noun"))
-			.unwrap_or_else(|_| "preset".into()),
-		custom: doc.get_string(&at("custom")).ok(),
-		presets: if from_program {
-			Presets::FromProgram
-		} else {
-			Presets::Listed(presets)
-		},
-		members,
-	})
+	Ok(Group { id: id.to_string(), chooser: doc.get_string(&at("chooser")).unwrap_or_default(), noun: doc.get_string(&at("noun")).unwrap_or_else(|_| "preset".into()), custom: doc.get_string(&at("custom")).ok(), presets: if from_program { Presets::FromProgram } else { Presets::Listed(presets) }, members })
 }
 
 impl Setting {
@@ -996,12 +845,7 @@ impl Setting {
 	}
 	/// A slider position pulled onto a detent within `near` of it.
 	pub fn snap_t(&self, t: f64, near: f64) -> f64 {
-		self.detents
-			.iter()
-			.map(|d| self.to_t(d.value))
-			.filter(|dt| (dt - t).abs() <= near)
-			.min_by(|a, b| (a - t).abs().total_cmp(&(b - t).abs()))
-			.unwrap_or(t)
+		self.detents.iter().map(|d| self.to_t(d.value)).filter(|dt| (dt - t).abs() <= near).min_by(|a, b| (a - t).abs().total_cmp(&(b - t).abs())).unwrap_or(t)
 	}
 }
 
@@ -1100,7 +944,7 @@ pub struct Model {
 	pub values: Values,
 }
 
-// two models of one spec are the same when they store the same
+// models of one spec are the same when they store the same
 impl PartialEq for Model {
 	fn eq(&self, other: &Self) -> bool {
 		self.values == other.values
@@ -1121,10 +965,7 @@ fn preset_of<'a>(g: &'a Group, key: &str, env: &dyn Env) -> Option<Cow<'a, Prese
 impl Model {
 	/// Nothing stored yet.
 	pub fn new(spec: impl Into<Arc<Spec>>) -> Model {
-		Model {
-			spec: spec.into(),
-			values: Values::default(),
-		}
+		Model { spec: spec.into(), values: Values::default() }
 	}
 
 	/// What a setting is right now, from wherever it comes from.
@@ -1134,12 +975,7 @@ impl Model {
 			return v.clone();
 		}
 		if s.store == Store::State {
-			return self
-				.values
-				.state
-				.get(id)
-				.cloned()
-				.unwrap_or_else(|| s.default.clone());
+			return self.values.state.get(id).cloned().unwrap_or_else(|| s.default.clone());
 		}
 		if let Some(v) = self.automatic(s, env) {
 			return v;
@@ -1171,10 +1007,10 @@ impl Model {
 	}
 
 	fn fallback(&self, s: &Setting, env: &dyn Env) -> Value {
-		if s.auto.is_none() {
-			if let Some(v) = self.rule_answer(s, env) {
-				return v;
-			}
+		if s.auto.is_none()
+			&& let Some(v) = self.rule_answer(s, env)
+		{
+			return v;
 		}
 		s.default.clone()
 	}
@@ -1194,22 +1030,13 @@ impl Model {
 		if let Some((key, p)) = self.preset_for(s, env) {
 			if !p.temporary
 				&& self.values.changed_on.get(s.group.as_deref().unwrap_or("")) == Some(&key)
+				&& let Some(v) = self.values.changes.get(&s.id)
 			{
-				if let Some(v) = self.values.changes.get(&s.id) {
-					return v.clone();
-				}
+				return v.clone();
 			}
-			return p
-				.values
-				.get(&s.id)
-				.cloned()
-				.unwrap_or_else(|| self.fallback(s, env));
+			return p.values.get(&s.id).cloned().unwrap_or_else(|| self.fallback(s, env));
 		}
-		self.values
-			.own
-			.get(&s.id)
-			.cloned()
-			.unwrap_or_else(|| self.fallback(s, env))
+		self.values.own.get(&s.id).cloned().unwrap_or_else(|| self.fallback(s, env))
 	}
 
 	// The preset a group member follows, when it isn't Custom.
@@ -1254,8 +1081,7 @@ impl Model {
 	/// Hold a value for this run, over everything else. Nothing is stored, and a
 	/// change on screen takes its place.
 	pub fn hold(&mut self, id: &str, v: &Value) {
-		let spec = Arc::clone(&self.spec);
-		if let Some(v) = spec.get(id).and_then(|s| spec.valid(s, v).ok()) {
+		if let Some(v) = self.spec.get(id).and_then(|s| self.spec.valid(s, v).ok()) {
 			self.values.held.insert(id.to_string(), v);
 		}
 	}
@@ -1274,8 +1100,7 @@ impl Model {
 	/// listing it.
 	pub fn has_changes(&self, group: &str, env: &dyn Env) -> bool {
 		// most groups have none, so the pick isn't worth working out
-		self.values.changed_on.contains_key(group)
-			&& self.any_changes_on(group, &self.chosen(group, env))
+		self.values.changed_on.contains_key(group) && self.any_changes_on(group, &self.chosen(group, env))
 	}
 
 	// The group's members, if its changes were made on `key`.
@@ -1287,25 +1112,16 @@ impl Model {
 	}
 
 	fn changes_on(&self, group: &str, key: &str) -> Vec<&str> {
-		self.kept_on(group, key)
-			.iter()
-			.filter(|m| self.values.changes.contains_key(*m))
-			.map(String::as_str)
-			.collect()
+		self.kept_on(group, key).iter().filter(|m| self.values.changes.contains_key(*m)).map(String::as_str).collect()
 	}
 
 	fn any_changes_on(&self, group: &str, key: &str) -> bool {
-		self.kept_on(group, key)
-			.iter()
-			.any(|m| self.values.changes.contains_key(m))
+		self.kept_on(group, key).iter().any(|m| self.values.changes.contains_key(m))
 	}
 
 	// A group member changed on top of `key`, its group's pick.
 	fn is_changed(&self, s: &Setting, key: &str) -> bool {
-		self.values.changes.contains_key(&s.id)
-			&& s.group
-				.as_deref()
-				.is_some_and(|g| self.values.changed_on.get(g).map(String::as_str) == Some(key))
+		self.values.changes.contains_key(&s.id) && s.group.as_deref().is_some_and(|g| self.values.changed_on.get(g).map(String::as_str) == Some(key))
 	}
 
 	/// What a dropdown shows for its current value. A chooser shows its
@@ -1314,11 +1130,7 @@ impl Model {
 		let s = self.spec.at(id);
 		let Some(g) = self.spec.chooser_of(id) else {
 			let key = self.value(id, env).as_text().to_string();
-			return s
-				.options
-				.iter()
-				.find(|(k, _)| *k == key)
-				.map_or(key, |(_, l)| l.clone());
+			return s.options.iter().find(|(k, _)| *k == key).map_or(key, |(_, l)| l.clone());
 		};
 		let key = self.chosen(&g.id, env);
 		let starred = self.any_changes_on(&g.id, &key);
@@ -1352,45 +1164,19 @@ impl Model {
 			return Source::State;
 		}
 		if self.automatic(s, env).is_some() {
-			let kept = self
-				.values
-				.own
-				.get(id)
-				.filter(|v| **v != s.default)
-				.cloned();
-			return Source::Automatic {
-				kept: if s.group.is_some() { None } else { kept },
-			};
+			let kept = self.values.own.get(id).filter(|v| **v != s.default).cloned();
+			return Source::Automatic { kept: if s.group.is_some() { None } else { kept } };
 		}
 		if let Some((key, p)) = self.preset_for(s, env) {
 			let group = s.group.as_deref().unwrap_or("");
-			let noun = self
-				.spec
-				.group(group)
-				.map(|g| g.noun.clone())
-				.unwrap_or_default();
-			let was = p
-				.values
-				.get(id)
-				.cloned()
-				.unwrap_or_else(|| s.default.clone());
+			let noun = self.spec.group(group).map(|g| g.noun.clone()).unwrap_or_default();
+			let was = p.values.get(id).cloned().unwrap_or_else(|| s.default.clone());
 			if self.is_changed(s, &key) {
-				return Source::Changed {
-					preset: p.label.clone(),
-					noun,
-					was,
-				};
+				return Source::Changed { preset: p.label.clone(), noun, was };
 			}
-			return Source::Preset {
-				preset: p.label.clone(),
-				noun,
-			};
+			return Source::Preset { preset: p.label.clone(), noun };
 		}
-		if self.has_own(s) {
-			Source::Own
-		} else {
-			Source::Default
-		}
+		if self.has_own(s) { Source::Own } else { Source::Default }
 	}
 
 	/// The tip, which is the description, a blank line, then where the value
@@ -1414,26 +1200,15 @@ impl Model {
 
 	/// [`Model::state_line`] with each value written by `show`, for a program
 	/// that shows values in other units than the file's.
-	pub fn state_line_shown(
-		&self,
-		id: &str,
-		env: &dyn Env,
-		show: &dyn Fn(&Setting, &Value) -> String,
-	) -> String {
+	pub fn state_line_shown(&self, id: &str, env: &dyn Env, show: &dyn Fn(&Setting, &Value) -> String) -> String {
 		let s = self.spec.at(id);
 		let mut line = match self.source(id, env) {
 			Source::Default | Source::State => String::new(),
 			Source::Held => "Set for this run only.".into(),
-			Source::Own => format!(
-				"Set by hand. Default value: {}.",
-				show(s, &self.fallback(s, env))
-			),
+			Source::Own => format!("Set by hand. Default value: {}.", show(s, &self.fallback(s, env))),
 			Source::Automatic { kept: None } => "Automatic.".into(),
 			Source::Automatic { kept: Some(v) } => {
-				format!(
-					"Automatic. Your value of {} is kept for later.",
-					show(s, &v)
-				)
+				format!("Automatic. Your value of {} is kept for later.", show(s, &v))
 			}
 			Source::Preset { preset, noun } => format!("From the {preset} {noun}."),
 			Source::Changed { preset, noun, was } => {
@@ -1441,17 +1216,9 @@ impl Model {
 			}
 		};
 		if let Some(g) = self.spec.chooser_of(id) {
-			let changed: Vec<&str> = self
-				.changed(&g.id, env)
-				.iter()
-				.map(|c| self.spec.at(c).label.as_str())
-				.collect();
+			let changed: Vec<&str> = self.changed(&g.id, env).iter().map(|c| self.spec.at(c).label.as_str()).collect();
 			if !changed.is_empty() {
-				line = format!(
-					"Changed here: {}. Picking another {} drops these changes.",
-					changed.join(", "),
-					g.noun
-				);
+				line = format!("Changed here: {}. Picking another {} drops these changes.", changed.join(", "), g.noun);
 			}
 		}
 		line
@@ -1464,11 +1231,7 @@ impl Model {
 			return true;
 		}
 		// a temporary preset is something the chooser's arrow takes away
-		if self
-			.spec
-			.chooser_of(id)
-			.is_some_and(|g| self.values.session.contains_key(&g.id))
-		{
+		if self.spec.chooser_of(id).is_some_and(|g| self.values.session.contains_key(&g.id)) {
 			return true;
 		}
 		match s.store {
@@ -1484,6 +1247,7 @@ impl Model {
 	/// The reset arrow. A change goes back to its preset's value, and anything
 	/// else to its default. It's the one way a value set by hand is thrown away.
 	pub fn reset(&mut self, id: &str, env: &dyn Env) {
+		// a handle of its own, since the calls below take self mutably
 		let spec = Arc::clone(&self.spec);
 		let s = spec.at(id);
 		if self.values.held.remove(id).is_some() {
@@ -1510,20 +1274,19 @@ impl Model {
 	// Turning on a chooser's auto checkbox is a pick like any other, so the
 	// "*" changes go.
 	fn picking_again(&mut self, id: &str, env: &dyn Env) {
+		// a handle of its own, since drop_changes takes self mutably
 		let spec = Arc::clone(&self.spec);
-		let group = spec
-			.groups
-			.iter()
-			.find(|g| spec.at(&g.chooser).auto.as_deref() == Some(id));
-		if let Some(g) = group {
-			if self.value(id, env).as_bool() {
-				self.drop_changes(&g.id);
-			}
+		let group = spec.groups.iter().find(|g| spec.at(&g.chooser).auto.as_deref() == Some(id));
+		if let Some(g) = group
+			&& self.value(id, env).as_bool()
+		{
+			self.drop_changes(&g.id);
 		}
 	}
 
 	/// A change made on screen, with everything it does to the settings around it.
 	pub fn set(&mut self, id: &str, v: &Value, env: &dyn Env) {
+		// a handle of its own, since the calls below take self mutably
 		let spec = Arc::clone(&self.spec);
 		let s = spec.at(id);
 		let Ok(v) = spec.valid(s, v) else {
@@ -1543,34 +1306,24 @@ impl Model {
 			self.temporary(&gr.id, None);
 			self.drop_changes(&gr.id);
 		}
-		if let Some(gate) = &s.gate {
-			if !self.value(gate, env).as_bool() {
-				self.set(gate, &Value::Bool(true), env);
-			}
+		if let Some(gate) = &s.gate
+			&& !self.value(gate, env).as_bool()
+		{
+			self.set(gate, &Value::Bool(true), env);
 		}
-		if let Some(sw) = &s.auto {
-			if self.value(sw, env).as_bool() {
-				// the others under the checkbox keep what they show
-				let others: Vec<(&str, Value)> = spec
-					.under_switch(sw)
-					.into_iter()
-					.filter(|m| *m != id)
-					.map(|m| (m, self.value(m, env)))
-					.collect();
-				self.write(sw, Value::Bool(false), env);
-				for (m, shown) in others {
-					self.write(m, shown, env);
-				}
+		if let Some(sw) = &s.auto
+			&& self.value(sw, env).as_bool()
+		{
+			// the others under the checkbox keep what they show
+			let others: Vec<(&str, Value)> = spec.under_switch(sw).into_iter().filter(|m| *m != id).map(|m| (m, self.value(m, env))).collect();
+			self.write(sw, Value::Bool(false), env);
+			for (m, shown) in others {
+				self.write(m, shown, env);
 			}
 		}
 		if spec.is_switch(id) && !v.as_bool() && self.value(id, env).as_bool() {
 			// one with nothing of its own to fall back on keeps what it shows
-			let keep: Vec<(&str, Value)> = spec
-				.under_switch(id)
-				.into_iter()
-				.filter(|m| spec.at(m).group.is_none() && !self.values.own.contains_key(*m))
-				.map(|m| (m, self.value(m, env)))
-				.collect();
+			let keep: Vec<(&str, Value)> = spec.under_switch(id).into_iter().filter(|m| spec.at(m).group.is_none() && !self.values.own.contains_key(*m)).map(|m| (m, self.value(m, env))).collect();
 			self.write(id, v, env);
 			for (m, shown) in keep {
 				self.put_own(spec.at(m), shown);
@@ -1584,14 +1337,13 @@ impl Model {
 	// Store a value where its setting keeps one right now, as a change while
 	// a preset is in force or else as its own.
 	fn write(&mut self, id: &str, v: Value, env: &dyn Env) {
+		// a handle of its own, since the calls below take self mutably
 		let spec = Arc::clone(&self.spec);
 		let s = spec.at(id);
 		if let Some(g) = &s.group {
 			// a change ends a temporary preset, which would hide it
 			self.temporary(g, None);
-			let found = self
-				.preset_for(s, env)
-				.map(|(key, p)| (key, p.values.get(id) == Some(&v)));
+			let found = self.preset_for(s, env).map(|(key, p)| (key, p.values.get(id) == Some(&v)));
 			if let Some((key, same)) = found {
 				self.pin_chooser(g, env);
 				if self.values.changed_on.get(g) != Some(&key) {
@@ -1620,6 +1372,7 @@ impl Model {
 	// A change to a preset's row stops the program choosing, and keeps the
 	// preset it had chosen, since a fresh pick would undo the change.
 	fn pin_chooser(&mut self, group: &str, env: &dyn Env) {
+		// a handle of its own, since put_own takes self mutably
 		let spec = Arc::clone(&self.spec);
 		let Some(c) = spec.group(group).map(|g| g.chooser.as_str()) else {
 			return;
@@ -1635,8 +1388,7 @@ impl Model {
 	}
 
 	fn drop_changes(&mut self, group: &str) {
-		let spec = Arc::clone(&self.spec);
-		for m in spec.group(group).map_or(&[][..], |g| g.members.as_slice()) {
+		for m in self.spec.group(group).map_or(&[][..], |g| g.members.as_slice()) {
 			self.values.changes.remove(m);
 		}
 		self.values.changed_on.remove(group);
@@ -1645,8 +1397,7 @@ impl Model {
 	/// Fill a group's own set from what's showing, if it has none yet. Run
 	/// once on a first launch, so Custom starts as the preset in force.
 	pub fn fill_custom(&mut self, group: &str, env: &dyn Env) {
-		let spec = Arc::clone(&self.spec);
-		let Some(members) = spec.group(group).map(|g| g.members.as_slice()) else {
+		let Some(members) = self.spec.group(group).map(|g| g.members.as_slice()) else {
 			return;
 		};
 		if members.iter().any(|m| self.values.own.contains_key(m)) {
@@ -1654,7 +1405,7 @@ impl Model {
 		}
 		// the preset's own values rather than what a rule shows over them
 		for m in members {
-			let v = self.base(spec.at(m), env);
+			let v = self.base(self.spec.at(m), env);
 			self.values.own.insert(m.clone(), v);
 		}
 	}
@@ -1676,13 +1427,9 @@ impl Model {
 			let Some(v) = self.values.own.get(&s.id) else {
 				continue;
 			};
-			let aside = s.group.is_none()
-				&& s.auto
-					.as_deref()
-					.is_some_and(|sw| self.value(sw, env).as_bool());
+			let aside = s.group.is_none() && s.auto.as_deref().is_some_and(|sw| self.value(sw, env).as_bool());
 			if aside {
-				out.kept
-					.push((format!("kept.set_aside.{}", s.path), v.clone()));
+				out.kept.push((format!("kept.set_aside.{}", s.path), v.clone()));
 			} else {
 				out.config.push((s.path.clone(), v.clone()));
 			}
@@ -1694,8 +1441,7 @@ impl Model {
 				continue;
 			}
 			let base = format!("kept.changes.{}", g.id);
-			out.kept
-				.push((format!("{base}.preset"), Value::Text(on.clone())));
+			out.kept.push((format!("{base}.preset"), Value::Text(on.clone())));
 			for id in changed {
 				let s = self.spec.at(id);
 				out.kept.push((
@@ -1720,10 +1466,7 @@ impl Model {
 			put(&mut state, path, v);
 		}
 		if config.exists("kept") {
-			let _ = config.set_comment(
-				"kept",
-				"Kept by the program, so values can come back later.",
-			);
+			let _ = config.set_comment("kept", "Saved by the program, so these values can be used again later.");
 		}
 		(config.to_canonical(), state.to_canonical())
 	}
@@ -1732,41 +1475,24 @@ impl Model {
 	/// as is a change made on a preset that's no longer the one picked, and a
 	/// value that's only its default, so the next save leaves it out.
 	pub fn load(spec: impl Into<Arc<Spec>>, config: &str, state: &str) -> Model {
-		Model::load_docs(
-			spec,
-			&shcl::Document::parse(config),
-			&shcl::Document::parse(state),
-		)
+		Model::load_docs(spec, &shcl::Document::parse(config), &shcl::Document::parse(state))
 	}
 
 	/// [`Model::load`] from documents already parsed.
-	pub fn load_docs(
-		spec: impl Into<Arc<Spec>>,
-		config: &shcl::Document,
-		state: &shcl::Document,
-	) -> Model {
+	pub fn load_docs(spec: impl Into<Arc<Spec>>, config: &shcl::Document, state: &shcl::Document) -> Model {
 		let mut m = Model::new(spec);
-		let spec = Arc::clone(&m.spec);
+		let spec = &m.spec;
 		for s in &spec.settings {
 			if s.control == Control::Heading {
 				continue;
 			}
 			let (doc, paths) = match s.store {
 				Store::State => (state, vec![s.path.clone()]),
-				Store::Config => (
-					config,
-					vec![s.path.clone(), format!("kept.set_aside.{}", s.path)],
-				),
+				Store::Config => (config, vec![s.path.clone(), format!("kept.set_aside.{}", s.path)]),
 			};
-			let found = paths
-				.iter()
-				.find_map(|p| take(doc, p, s).and_then(|v| spec.valid(s, &v).ok()));
+			let found = paths.iter().find_map(|p| take(doc, p, s).and_then(|v| spec.valid(s, &v).ok()));
 			// a temporary pick is never stored, so a file that names one names nothing
-			let temporary = |v: &Value| {
-				spec.chooser_of(&s.id)
-					.and_then(|g| g.preset(v.as_text()))
-					.is_some_and(|p| p.temporary)
-			};
+			let temporary = |v: &Value| spec.chooser_of(&s.id).and_then(|g| g.preset(v.as_text())).is_some_and(|p| p.temporary);
 			if let Some(v) = found {
 				if s.store == Store::State {
 					m.values.state.insert(s.id.clone(), v);
@@ -1807,13 +1533,7 @@ impl Model {
 			if s.control == Control::Heading {
 				continue;
 			}
-			let _ = writeln!(
-				out,
-				"{} = {}  {}",
-				s.id,
-				self.value(&s.id, env).show(),
-				self.state_line(&s.id, env)
-			);
+			let _ = writeln!(out, "{} = {}  {}", s.id, self.value(&s.id, env).show(), self.state_line(&s.id, env));
 		}
 		out
 	}
@@ -1831,7 +1551,8 @@ fn put(doc: &mut shcl::Document, path: &str, v: &Value) {
 }
 
 fn take(doc: &shcl::Document, path: &str, s: &Setting) -> Option<Value> {
-	if !doc.exists(path) {
+	// no knob takes a list, and `get_string` would hand one back as its text
+	if !doc.exists(path) || doc.kind(path) == shcl::ValueKind::Array {
 		return None;
 	}
 	match s.kind {
