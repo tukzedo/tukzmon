@@ -7,8 +7,7 @@ description = "Settings declared in shcl, and what a change to one does to the o
 license = "MIT"
 publish = false
 
-# Started as SilkTerm's knobs, and free to change on its own since. A fix here
-# that SilkTerm's copy needs too goes in SilkTerm's backlog.
+# src/lib.rs and demo/demo.shcl are kept the same as SilkTerm's copy. A change to either goes into both.
 
 [lib]
 doctest = false
