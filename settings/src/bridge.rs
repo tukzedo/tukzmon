@@ -404,6 +404,12 @@ pub mod ffi {
 		/// " revert" or " grip" in the graph list, or a bottom button's text.
 		#[allow(dead_code, reason = "only the tests ask")]
 		fn tab_chain(d: &mut Dialog, tab: &str) -> Vec<String>;
+		/// The wheel turned once over the first slider, its number box, and
+		/// the first dropdown on its page, first with the tab list focused
+		/// and then each focused itself: per turn "what same s scrolled c",
+		/// 1 when no value changed and when the page scrolled.
+		#[allow(dead_code, reason = "only the tests ask")]
+		fn wheel_steps(d: &mut Dialog) -> Vec<String>;
 		/// For the first slider, "handle h" and "box h", the heights of its
 		/// handle and its number box, then its 0 to 1000 value after a click
 		/// on the track at 80% ("jump"), a click on the handle's edge ("grab"),
@@ -2093,6 +2099,27 @@ mod tests {
 				page.contains(&format!("{} revert", right[0].id)),
 				"{page:?}"
 			);
+		});
+	}
+
+	// Test ID: dfxv3
+	#[test]
+	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
+	fn wheel_scrolls_page() {
+		on_qt(|| {
+			let path = std::env::temp_dir().join(format!(
+				"test_tukzmon-settings_{}_wheel_never_written.shcl",
+				std::process::id()
+			));
+			let mut d = Dialog::open(path).unwrap();
+			let mut want = Vec::new();
+			for focused in ["", " focused"] {
+				for what in ["slider", "number", "dropdown"] {
+					want.push(format!("{what}{focused} same 1 scrolled 1"));
+				}
+			}
+			assert_eq!(ffi::wheel_steps(&mut d), want);
+			assert!(!d.dirty());
 		});
 	}
 

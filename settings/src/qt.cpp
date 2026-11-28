@@ -194,6 +194,34 @@ private:
 	bool armed = false;
 };
 
+// The wheel over a slider, number box or dropdown scrolls the page it's on,
+// focused or not, and never changes the value. One on a page that doesn't
+// scroll does nothing.
+class WheelToPage final : public QObject {
+public:
+	using QObject::QObject;
+	void guard(QWidget *w) {
+		// or the wheel would put the focus there first
+		w->setFocusPolicy(Qt::StrongFocus);
+		w->installEventFilter(this);
+		// what's under the pointer in a number box
+		if (auto *edit = qobject_cast<QAbstractSpinBox *>(w) ? w->findChild<QLineEdit *>() : nullptr)
+			edit->installEventFilter(this);
+	}
+
+protected:
+	bool eventFilter(QObject *o, QEvent *e) override {
+		if (e->type() != QEvent::Wheel || !o->isWidgetType())
+			return false;
+		for (QWidget *p = static_cast<QWidget *>(o)->parentWidget(); p; p = p->parentWidget())
+			if (auto *s = qobject_cast<QAbstractScrollArea *>(p)) {
+				QApplication::sendEvent(s->viewport(), e);
+				break;
+			}
+		return true;
+	}
+};
+
 // Qt shows a plain text tip as one line however long, so every tip in the
 // window goes through here first.
 class TipWrap final : public QObject {
@@ -1647,6 +1675,7 @@ private:
 	bool framed = false;
 	// every widget is in the window, so Tab can be ordered
 	bool laidOut = false;
+	WheelToPage *wheel = new WheelToPage(this);
 	std::vector<std::unique_ptr<Row>> rows;
 	// per tab of the spec
 	std::vector<int> tabPage;
@@ -2426,6 +2455,7 @@ private:
 		// with keyboard tracking off, the box itself says nothing until it's left
 		connect(spin->findChild<QLineEdit *>(), &QLineEdit::textEdited, this, [this] { updateApply(); });
 		SelectOnClick::on(spin);
+		wheel->guard(spin);
 		return spin;
 	}
 
@@ -2455,6 +2485,7 @@ private:
 			h->setContentsMargins(0, 0, 0, 0);
 			h->addWidget(r.slider, 1);
 			h->addWidget(r.spin);
+			wheel->guard(r.slider);
 			return w;
 		}
 		case ControlKind::Number: {
@@ -2486,6 +2517,7 @@ private:
 		case ControlKind::Dropdown: {
 			r.combo = new SnugCombo;
 			r.combo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+			wheel->guard(r.combo);
 			connect(r.combo, &QComboBox::activated, this, [this, &r](int i) {
 				if (i >= 0 && size_t(i) < r.keys.size())
 					set_text(d, r.id(), r.keys[size_t(i)]);
@@ -3911,6 +3943,60 @@ rust::Vec<rust::String> tab_chain(Dialog &d, rust::Str tab) {
 		QKeyEvent key(QEvent::KeyPress, Qt::Key_Tab, Qt::NoModifier);
 		QApplication::sendEvent(at, &key);
 		tukzmon::App::processEvents();
+	}
+	return out;
+}
+
+rust::Vec<rust::String> wheel_steps(Dialog &d) {
+	const App app("offscreen");
+	Window w(d);
+	openSized(w);
+	w.show();
+	w.activateWindow();
+	tukzmon::App::processEvents();
+	// short, so General scrolls
+	w.resize(w.width(), 260);
+	tukzmon::App::processEvents();
+	const Row *row = w.firstSlider();
+	QAbstractScrollArea *page = nullptr;
+	for (QWidget *p = row ? row->slider->parentWidget() : nullptr; p && !page; p = p->parentWidget())
+		page = qobject_cast<QAbstractScrollArea *>(p);
+	if (!row || !page || !row->slider->isVisible())
+		return {};
+	QComboBox *combo = nullptr;
+	for (auto *c : w.findChildren<QComboBox *>())
+		if (!combo && c->isVisible() && page->isAncestorOf(c) && c->count() > 1)
+			combo = c;
+	auto *spin = row->spin;
+	rust::Vec<rust::String> out;
+	auto value = [&] {
+		return QString("%1 %2 %3").arg(row->slider->value()).arg(spin->value()).arg(combo ? combo->currentIndex() : -1);
+	};
+	auto roll = [&](const char *name, QWidget *to, bool focused) {
+		if (focused)
+			to->setFocus(Qt::OtherFocusReason);
+		else
+			w.pageList()->setFocus(Qt::OtherFocusReason);
+		tukzmon::App::processEvents();
+		page->verticalScrollBar()->setValue(0);
+		const QString was = value();
+		const QPointF at = QPointF(to->rect().center());
+		QWheelEvent e(at, QPointF(to->mapToGlobal(at.toPoint())), QPoint(), QPoint(0, -120), Qt::NoButton,
+			Qt::NoModifier, Qt::NoScrollPhase, false);
+		QApplication::sendEvent(to, &e);
+		tukzmon::App::processEvents();
+		out.push_back(rust::String(QString("%1%2 same %3 scrolled %4")
+				.arg(name, focused ? " focused" : "")
+				.arg(int(value() == was))
+				.arg(int(page->verticalScrollBar()->value() > 0))
+				.toStdString()));
+	};
+	for (const bool focused : {false, true}) {
+		roll("slider", row->slider, focused);
+		// a box's own line edit is what's under the pointer
+		roll("number", spin->findChild<QLineEdit *>(), focused);
+		if (combo)
+			roll("dropdown", combo, focused);
 	}
 	return out;
 }
