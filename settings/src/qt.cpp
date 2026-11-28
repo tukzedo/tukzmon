@@ -735,7 +735,7 @@ public:
 };
 
 // A search result: its path with a small triangle between the parts, and the
-// matched letters bold, a bit bigger and in the highlight color.
+// matched letters bold, a bit bigger and in the selection color.
 class HitDelegate final : public QStyledItemDelegate {
 public:
 	using QStyledItemDelegate::QStyledItemDelegate;
@@ -810,7 +810,7 @@ private:
 	static std::vector<Run> runsOf(const QModelIndex &at) {
 		const QStringList parts = at.data(PARTS).toStringList();
 		const int marked = at.data(MARKED).toInt();
-		const QList<int> marks = at.data(MARKS).value<QList<int>>();
+		const auto marks = at.data(MARKS).value<QList<int>>();
 		std::vector<Run> out;
 		for (int i = 0; i < parts.size(); i++) {
 			if (i > 0)
@@ -838,7 +838,7 @@ private:
 constexpr int FLASH_MS = 1500;
 constexpr int FLASH_HOLD_MS = 500;
 
-// The highlight over that row, which the mouse goes through.
+// The tint over that row, which the mouse goes through.
 class Flash final : public QWidget {
 public:
 	Flash(QWidget *on, const QRect &at) : QWidget(on) {
@@ -906,7 +906,8 @@ struct Row {
 
 class Window final : public QDialog {
 public:
-	explicit Window(Dialog &d) : d(d), live(live_new(d)), tabList(new QListWidget), pages(new QStackedWidget) {
+	explicit Window(Dialog &d)
+		: d(d), live(live_new(d)), tabList(new QListWidget), pages(new QStackedWidget), search(new QLineEdit) {
 		setWindowTitle(qs(dialog_title(d)));
 		auto tabs = dialog_tabs(d);
 		for (auto &r : dialog_rows(d)) {
@@ -916,7 +917,6 @@ public:
 		}
 
 		tabList->setAccessibleName("Pages");
-		search = new QLineEdit;
 		search->setPlaceholderText("Search (Ctrl+F)");
 		search->setAccessibleName("Search");
 		search->setClearButtonEnabled(true);
@@ -1617,7 +1617,6 @@ private:
 		results->setItemDelegate(new HitDelegate(results));
 		results->setFrameShape(QFrame::NoFrame);
 		results->setMouseTracking(true);
-		results->setUniformItemSizes(true);
 		shade(results, true);
 		softenSelection(results);
 		// the pointer picks, as in an open dropdown
@@ -1746,7 +1745,7 @@ private:
 			if (!s)
 				continue;
 			QWidget *page = s->widget();
-			if (!page || !(page == on || page->isAncestorOf(on)))
+			if (!page || (page != on && !page->isAncestorOf(on)))
 				return;
 			const QRect at(on->mapTo(page, spot.topLeft()), spot.size());
 			QScrollBar *bar = s->verticalScrollBar();
