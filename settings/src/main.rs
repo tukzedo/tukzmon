@@ -21,6 +21,7 @@ mod dice;
 #[cfg(feature = "qt")]
 mod live;
 mod pick;
+mod reopen;
 mod search;
 
 /// For `--help`.
@@ -108,6 +109,10 @@ fn main() -> ExitCode {
 	match dialog::Dialog::open(path) {
 		Ok(mut d) => {
 			d.watch_session(tukzmon_core::remote::Watch::start());
+			// pictures always start at the top
+			if snapshot.is_empty() {
+				d.keep_place_in(reopen::default_file());
+			}
 			run(&mut d, &snapshot)
 		}
 		Err(e) => {

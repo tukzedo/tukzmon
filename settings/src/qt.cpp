@@ -1026,6 +1026,8 @@ public:
 			for (int p = tabs[i].parent; p >= 0; p = tabs[size_t(p)].parent)
 				depth++;
 			tabList->addItem(new QListWidgetItem(QString(qsizetype(depth) * 4, ' ') + qs(tabs[i].label)));
+			linePaths.push_back(
+				tabs[i].parent >= 0 ? linePaths[size_t(tabs[i].parent)] + "/" + qs(tabs[i].label) : qs(tabs[i].label));
 			lineTab.push_back(int(i));
 			lineUp.push_back(tabs[i].parent);
 			leaf.push_back(!parent);
@@ -1146,6 +1148,7 @@ public:
 
 		tabList->setCurrentRow(0);
 		refresh();
+		goBack();
 		qApp->installEventFilter(this);
 		if (list) {
 			auto *tick = new QTimer(this);
@@ -1236,6 +1239,33 @@ public:
 	void showEvent(QShowEvent *e) override {
 		QDialog::showEvent(e);
 		fitFrame();
+		// once the page is laid out, so it has room to scroll
+		if (pendingScroll >= 0)
+			QTimer::singleShot(0, this, [this, to = std::exchange(pendingScroll, -1)] {
+				QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
+				if (QScrollArea *s = pageScroll())
+					s->verticalScrollBar()->setValue(to);
+			});
+	}
+
+	// every way out, for the next window to go back to
+	void done(int r) override {
+		if (const int at = tabList->currentRow(); at >= 0) {
+			const QScrollArea *s = pageScroll();
+			keep_place(d, linePaths[size_t(at)].toStdString(), linePaths[size_t(shownLine)].toStdString(),
+				s ? s->verticalScrollBar()->value() : 0);
+		}
+		QDialog::done(r);
+	}
+
+	// the scroll area of the page under the tab picked, with search results
+	// over it or not
+	QScrollArea *pageScroll() const {
+		QWidget *page = pages->currentWidget();
+		if (auto *s = qobject_cast<QScrollArea *>(page))
+			return s;
+		const auto *stack = page ? page->findChild<QStackedWidget *>(QString(), Qt::FindDirectChildrenOnly) : nullptr;
+		return stack ? qobject_cast<QScrollArea *>(stack->currentWidget()) : nullptr;
 	}
 	void moveEvent(QMoveEvent *e) override {
 		QDialog::moveEvent(e);
@@ -1690,6 +1720,31 @@ private:
 	std::vector<SubPage> subPage;
 	// per parent line, the sub-tab line it showed last
 	std::map<int, int> lastSub;
+	int shownLine = 0;
+	// as "Themes/Outline", per line
+	std::vector<QString> linePaths;
+	// where the page goes once it's shown, from the window before
+	int pendingScroll = -1;
+
+	// A window opened within a minute of the last one's close goes back to
+	// its tab, sub-tab, and scroll.
+	void goBack() {
+		const WindowPlace was = place_kept(d);
+		if (!was.found)
+			return;
+		const auto line = [this](const rust::String &path) {
+			const auto at = std::ranges::find(linePaths, qs(path));
+			return at == linePaths.end() ? -1 : int(at - linePaths.begin());
+		};
+		const int picked = line(was.tab);
+		const int shown = line(was.shown);
+		if (picked < 0)
+			return;
+		if (shown >= 0 && lineUp[size_t(shown)] == picked)
+			lastSub[picked] = shown;
+		tabList->setCurrentRow(picked);
+		pendingScroll = was.scroll;
+	}
 	QPushButton *saveTheme = nullptr;
 	QPushButton *renameTheme = nullptr;
 	QPushButton *deleteTheme = nullptr;
@@ -1904,6 +1959,7 @@ private:
 				s.stack->setCurrentIndex(s.index);
 			if (const int up = lineUp[size_t(shown)]; up >= 0)
 				lastSub[up] = shown;
+			shownLine = shown;
 			lightAlong(i, shown);
 			return;
 		}
@@ -3999,6 +4055,45 @@ rust::Vec<rust::String> wheel_steps(Dialog &d) {
 			roll("dropdown", combo, focused);
 	}
 	return out;
+}
+
+std::int32_t close_at(Dialog &d, rust::Str picks, std::int32_t scroll, rust::Str search) {
+	const App app("offscreen");
+	Window w(d);
+	openSized(w);
+	w.show();
+	tukzmon::App::processEvents();
+	for (const QString &want : QString::fromUtf8(picks.data(), int(picks.size())).split(',', Qt::SkipEmptyParts)) {
+		for (int i = 0; i < w.tabCount(); i++)
+			if (QString::fromStdString(w.tabText(i)).trimmed() == want)
+				w.select(i);
+		tukzmon::App::processEvents();
+	}
+	QScrollArea *page = w.pageScroll();
+	if (page)
+		page->verticalScrollBar()->setValue(scroll);
+	w.searchBox()->setText(QString::fromUtf8(search.data(), int(search.size())));
+	tukzmon::App::processEvents();
+	const int at = page ? page->verticalScrollBar()->value() : -1;
+	w.reject();
+	return at;
+}
+
+rust::String opened_at(Dialog &d) {
+	const App app("offscreen");
+	Window w(d);
+	openSized(w);
+	w.show();
+	tukzmon::App::processEvents();
+	tukzmon::App::processEvents();
+	QStringList dim;
+	for (auto &l : w.dimLines())
+		dim << QString::fromStdString(l);
+	const QScrollArea *page = w.pageScroll();
+	return rust::String(QString("picked %1 dim %2 scroll %3")
+			.arg(QString::fromStdString(w.selectedText()).trimmed(), dim.join(","))
+			.arg(page ? page->verticalScrollBar()->value() : -1)
+			.toStdString());
 }
 
 rust::Vec<rust::String> slider_clicks(Dialog &d) {

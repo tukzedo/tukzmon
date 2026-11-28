@@ -42,6 +42,8 @@ rust::Vec<rust::String> picker_tips(Dialog &d);
 rust::Vec<rust::String> tab_walk(Dialog &d, bool colors, std::size_t from, std::size_t to);
 rust::Vec<rust::String> tab_chain(Dialog &d, rust::Str tab);
 rust::Vec<rust::String> wheel_steps(Dialog &d);
+std::int32_t close_at(Dialog &d, rust::Str picks, std::int32_t scroll, rust::Str search);
+rust::String opened_at(Dialog &d);
 rust::Vec<rust::String> slider_clicks(Dialog &d);
 rust::Vec<rust::String> window_fit(Dialog &d, rust::Str screens);
 rust::Vec<rust::String> squeezed(Dialog &d, rust::Str screens);

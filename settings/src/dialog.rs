@@ -102,6 +102,8 @@ pub struct Dialog {
 	session: Session,
 	/// Where [`Self::session`] comes from, if it's followed.
 	watch: Option<Watch>,
+	/// The file that keeps the window's place for the next one, if any.
+	place_file: Option<PathBuf>,
 }
 
 /// An open color picker. Its row follows every change, and Cancel puts back
@@ -278,6 +280,7 @@ impl Dialog {
 			history_dir: keep::data_dir(),
 			session: Session::Local,
 			watch: None,
+			place_file: None,
 		})
 	}
 
@@ -306,6 +309,24 @@ impl Dialog {
 			.iter()
 			.find(|s| s.id == id)
 			.or_else(|| self.spec.get(id))
+	}
+
+	/// Keeps the window's place in `file` as it closes, for one opened again
+	/// within [`crate::reopen::KEEP_FOR`]. Without it, nothing's kept.
+	pub fn keep_place_in(&mut self, file: PathBuf) {
+		self.place_file = Some(file);
+	}
+
+	/// Where the last window closed, if it's to go back there.
+	pub fn place(&self) -> Option<crate::reopen::Spot> {
+		crate::reopen::load(self.place_file.as_ref()?, std::time::SystemTime::now())
+	}
+
+	/// Keeps `spot` for the next window.
+	pub fn keep_place(&self, spot: &crate::reopen::Spot) {
+		if let Some(file) = &self.place_file {
+			crate::reopen::save(file, spot, std::time::SystemTime::now());
+		}
 	}
 
 	/// The config file it reads and writes.

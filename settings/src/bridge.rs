@@ -186,6 +186,19 @@ pub mod ffi {
 		marks: Vec<i32>,
 	}
 
+	/// Where the last window closed, for one opened again soon after.
+	#[derive(Debug)]
+	struct WindowPlace {
+		/// False when there's none to go back to.
+		found: bool,
+		/// The path of the tab picked, such as "Themes".
+		tab: String,
+		/// The path of the tab it showed, such as "Themes/Outline".
+		shown: String,
+		/// How far its page was scrolled down.
+		scroll: i32,
+	}
+
 	extern "Rust" {
 		type Dialog;
 		fn dialog_title(d: &Dialog) -> String;
@@ -220,6 +233,10 @@ pub mod ffi {
 		fn search_hits(d: &Dialog, query: &str) -> Vec<SearchHit>;
 		/// Looks again for a remote viewer. True when the session changed.
 		fn follow_session(d: &mut Dialog) -> bool;
+		/// Where the last window closed, if this one is to go back there.
+		fn place_kept(d: &Dialog) -> WindowPlace;
+		/// Keeps this window's place, as it closes, for the next one.
+		fn keep_place(d: &Dialog, tab: &str, shown: &str, scroll: i32);
 		/// How often to ask follow_session, in ms.
 		fn session_check_ms() -> u32;
 
@@ -410,7 +427,17 @@ pub mod ffi {
 		/// 1 when no value changed and when the page scrolled.
 		#[allow(dead_code, reason = "only the tests ask")]
 		fn wheel_steps(d: &mut Dialog) -> Vec<String>;
-		/// For the first slider, "handle h" and "box h", the heights of its
+		/// Opens the window, picks each tab named in `picks`, split at
+		/// commas, scrolls its page to `scroll`, types `search` in the search
+		/// box, and closes it by Cancel. Gives how far the page scrolled.
+		#[allow(dead_code, reason = "only the tests ask")]
+		fn close_at(d: &mut Dialog, picks: &str, scroll: i32, search: &str) -> i32;
+		/// Opens the window and gives "picked tab dim lines scroll n", with
+		/// the tab picked, the lines lit dimmer, joined by ",", and how far
+		/// the page is scrolled.
+		#[allow(dead_code, reason = "only the tests ask")]
+		fn opened_at(d: &mut Dialog) -> String;
+
 		/// handle and its number box, then its 0 to 1000 value after a click
 		/// on the track at 80% ("jump"), a click on the handle's edge ("grab"),
 		/// and a press on the track at 20% dragged to 50% ("drag").
@@ -671,6 +698,31 @@ fn section_order(d: &Dialog) -> Vec<String> {
 
 fn follow_session(d: &mut Dialog) -> bool {
 	d.follow_session()
+}
+
+fn place_kept(d: &Dialog) -> ffi::WindowPlace {
+	d.place().map_or(
+		ffi::WindowPlace {
+			found: false,
+			tab: String::new(),
+			shown: String::new(),
+			scroll: 0,
+		},
+		|s| ffi::WindowPlace {
+			found: true,
+			tab: s.tab,
+			shown: s.shown,
+			scroll: i32::try_from(s.scroll).unwrap_or(i32::MAX),
+		},
+	)
+}
+
+fn keep_place(d: &Dialog, tab: &str, shown: &str, scroll: i32) {
+	d.keep_place(&crate::reopen::Spot {
+		tab: tab.to_string(),
+		shown: shown.to_string(),
+		scroll: i64::from(scroll),
+	});
 }
 
 fn session_check_ms() -> u32 {
@@ -2120,6 +2172,45 @@ mod tests {
 			}
 			assert_eq!(ffi::wheel_steps(&mut d), want);
 			assert!(!d.dirty());
+		});
+	}
+
+	// Test ID: dfxv5
+	#[test]
+	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
+	fn reopen_goes_back() {
+		on_qt(|| {
+			let dir = std::env::temp_dir().join(format!(
+				"test_tukzmon-settings_{}_reopen_window",
+				std::process::id()
+			));
+			let _ = std::fs::remove_dir_all(&dir);
+			let place = dir.join("state/settings-window.shcl");
+			let mut d = Dialog::open(dir.join("never_written.shcl")).unwrap();
+			assert_eq!(ffi::opened_at(&mut d), "picked General dim  scroll 0");
+			d.keep_place_in(place.clone());
+			assert_eq!(ffi::opened_at(&mut d), "picked General dim  scroll 0");
+			let at = ffi::close_at(&mut d, "Colors", 300, "");
+			assert_eq!(at, 300);
+			assert!(place.exists());
+			assert_eq!(
+				ffi::opened_at(&mut d),
+				"picked Colors dim Themes scroll 300"
+			);
+			// results showing at the close don't count, but the tab under them does
+			assert_eq!(ffi::close_at(&mut d, "Outline,Themes", 0, "cpu"), 0);
+			assert_eq!(ffi::opened_at(&mut d), "picked Themes dim Outline scroll 0");
+			// over a minute old, or unreadable, it opens as usual
+			ffi::close_at(&mut d, "Colors", 120, "");
+			let text = std::fs::read_to_string(&place).unwrap();
+			let mut doc = shcl::Document::parse(&text);
+			let closed = doc.get_int("closed").unwrap();
+			let _ = doc.set_int("closed", closed - 61);
+			std::fs::write(&place, doc.to_canonical()).unwrap();
+			assert_eq!(ffi::opened_at(&mut d), "picked General dim  scroll 0");
+			std::fs::write(&place, "tab: [\n").unwrap();
+			assert_eq!(ffi::opened_at(&mut d), "picked General dim  scroll 0");
+			std::fs::remove_dir_all(&dir).unwrap();
 		});
 	}
 
