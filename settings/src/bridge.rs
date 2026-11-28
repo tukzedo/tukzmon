@@ -391,6 +391,12 @@ pub mod ffi {
 		/// Tab steps through from the top.
 		#[allow(dead_code, reason = "only the tests ask")]
 		fn tab_walk(d: &mut Dialog, colors: bool, from: usize, to: usize) -> Vec<String>;
+		/// With the tab of that name shown, what Tab stops on from the search
+		/// box round to it again: "search", "tabs", a row's id, with " revert"
+		/// for its revert and ":" and the text for a button in it, a graph's
+		/// " revert" or " grip" in the graph list, or a bottom button's text.
+		#[allow(dead_code, reason = "only the tests ask")]
+		fn tab_chain(d: &mut Dialog, tab: &str) -> Vec<String>;
 		/// For the first slider, "handle h" and "box h", the heights of its
 		/// handle and its number box, then its 0 to 1000 value after a click
 		/// on the track at 80% ("jump"), a click on the handle's edge ("grab"),
@@ -1971,6 +1977,115 @@ mod tests {
 					assert_eq!(got, want, "{from} to {to}, colors: {colors}");
 				}
 			}
+		});
+	}
+
+	/// The stops Tab should make for these rows, in this order: each one's
+	/// control while it counts, then its revert while that's live.
+	fn stops_for(d: &Dialog, ids: &[String]) -> Vec<String> {
+		let mut out = Vec::new();
+		for id in ids.iter().filter(|id| d.shown(id)) {
+			let s = d.state(id);
+			if s.counts {
+				out.push(id.clone());
+			}
+			if s.can_reset {
+				out.push(format!("{id} revert"));
+			}
+		}
+		out
+	}
+
+	/// `tab_chain`'s stops, with a row's parts in a row as one stop.
+	fn chain_on(d: &mut Dialog, tab: &str) -> Vec<String> {
+		let mut got = ffi::tab_chain(d, tab);
+		got.dedup();
+		got
+	}
+
+	// Test ID: dfxv1
+	#[test]
+	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
+	fn tab_follows_layout() {
+		on_qt(|| {
+			let path = std::env::temp_dir().join(format!(
+				"test_tukzmon-settings_{}_tab_chain_never_written.shcl",
+				std::process::id()
+			));
+			let mut d = Dialog::open(path).unwrap();
+			// live reverts on a line of 3 boxes, a slider and a dropdown
+			for (id, v) in [
+				("max_days", 3.0),
+				("max_hours", 2.0),
+				("max_minutes", 5.0),
+				("width", 120.0),
+			] {
+				assert!(d.set(id, &Value::Float(v)), "{id}");
+			}
+			assert!(d.set_text("time_axis", "linear"));
+			let rows = dialog_rows(&d);
+			let tabs = dialog_tabs(&d);
+			let tab = |name: &str| tabs.iter().position(|t| t.label == name).unwrap() as i32;
+			let on = |t: i32| -> Vec<String> {
+				rows.iter()
+					.filter(|r| r.tab == t && r.control != ffi::ControlKind::Heading && !r.in_list)
+					.map(|r| r.id.clone())
+					.collect()
+			};
+			let ends = ["Reset history", "Cancel", "Apply", "OK"];
+			let mut want = vec!["search".to_string(), "tabs".to_string()];
+			want.extend(stops_for(&d, &on(tab("General"))));
+			want.extend(ends.iter().map(ToString::to_string));
+			let got = chain_on(&mut d, "General");
+			assert_eq!(got, want);
+			let line = [
+				"max_days",
+				"max_days revert",
+				"max_hours",
+				"max_hours revert",
+			];
+			assert!(got.windows(4).any(|w| w == line), "{got:?}");
+
+			// on Colors, the theme's line, then each section in the graph
+			// order: its mode, its left column down, then its right column
+			let mut d = Dialog::open(d.path().to_path_buf()).unwrap();
+			let order = d.section_order();
+			let (left, right): (Vec<&ffi::RowInfo>, Vec<&ffi::RowInfo>) = rows
+				.iter()
+				.filter(|r| r.section == order[0] && r.control == ffi::ControlKind::Color)
+				.partition(|r| !r.beside);
+			for r in [left[0], right[0]] {
+				assert!(d.set_text(&r.id, "#123456"), "{}", r.id);
+			}
+			let mut want = Vec::new();
+			for g in &order {
+				let ids = |beside: bool| -> Vec<String> {
+					rows.iter()
+						.filter(|r| r.section == *g && r.beside == beside)
+						.filter(|r| r.control != ffi::ControlKind::Heading)
+						.map(|r| r.id.clone())
+						.collect()
+				};
+				want.extend(stops_for(&d, &ids(false)));
+				want.extend(stops_for(&d, &ids(true)));
+			}
+			let got = chain_on(&mut d, "Colors");
+			let colors = tab("Colors");
+			let page: Vec<String> = got
+				.iter()
+				.filter(|g| {
+					let id = g.split([' ', ':']).next().unwrap_or_default();
+					rows.iter().any(|r| r.id == id && r.tab == colors)
+				})
+				.cloned()
+				.collect();
+			assert_eq!(page, want, "{got:?}");
+			assert_eq!(&got[..3], ["search", "tabs", THEME], "{got:?}");
+			assert!(got.ends_with(&ends.map(String::from)), "{got:?}");
+			assert!(
+				page.contains(&format!("{} revert", right[0].id)),
+				"{page:?}"
+			);
 		});
 	}
 

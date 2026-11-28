@@ -1055,6 +1055,8 @@ public:
 		outer->addLayout(body, 1);
 		outer->addSpacing(HEAD_GAP / 2);
 		outer->addLayout(buttons);
+		laidOut = true;
+		orderTabs();
 
 		tabList->setCurrentRow(0);
 		refresh();
@@ -1541,6 +1543,36 @@ public:
 		return out;
 	}
 
+	// what Tab is on, for the tests: a row's id, with " revert" for its
+	// revert and ":" and the text for a button in it, a graph list row's
+	// revert or grip, the search box, the tab list or a bottom button
+	std::string stopName(const QWidget *f) const {
+		if (!f)
+			return "none";
+		if (f == search)
+			return "search";
+		if (f == tabList)
+			return "tabs";
+		for (auto *b : bottom)
+			if (f == b)
+				return QString(b->text()).remove('&').toStdString();
+		for (const auto &l : listRows) {
+			if (f == l.revert)
+				return l.name + " revert";
+			if (f == l.grip)
+				return l.name + " grip";
+		}
+		for (const auto &r : rows) {
+			if (f == r->revert)
+				return r->id() + " revert";
+			if (!r->control || (f != r->control && !r->control->isAncestorOf(f)))
+				continue;
+			const auto *b = qobject_cast<const QPushButton *>(f);
+			return b && !b->text().isEmpty() ? r->id() + ":" + b->text().toStdString() : r->id();
+		}
+		return f->metaObject()->className();
+	}
+
 	// the shown page's scroll area, as "view content": the height it shows and
 	// the height its page asks for
 	std::string scrollNow() const {
@@ -1554,6 +1586,8 @@ private:
 	Dialog &d;
 	rust::Box<Live> live;
 	bool framed = false;
+	// every widget is in the window, so Tab can be ordered
+	bool laidOut = false;
 	std::vector<std::unique_ptr<Row>> rows;
 	// per tab of the spec
 	std::vector<int> tabPage;
@@ -1860,7 +1894,7 @@ private:
 			sectionList->removeWidget(w);
 		for (auto *w : want)
 			sectionList->addWidget(w);
-		tabInOrder(want);
+		orderTabs();
 	}
 
 	// Whatever the mode shows first on the left sits level with the top of
@@ -1988,6 +2022,9 @@ private:
 		scroll->setWidget(page);
 		scroll->setWidgetResizable(true);
 		scroll->setFrameShape(QFrame::NoFrame);
+		// a stop that's only the page is one more Tab, and Tab scrolls to
+		// what it lands on anyway
+		scroll->setFocusPolicy(Qt::NoFocus);
 		scroll->setAccessibleName(qs(info.label));
 		shade(scroll, true);
 		return scroll;
@@ -2080,7 +2117,6 @@ private:
 		// the theme's revert resets only its dropdown, so it goes before the buttons
 		if (auto *box = r.info.chooser && r.combo ? qobject_cast<QBoxLayout *>(r.control->layout()) : nullptr) {
 			box->insertWidget(box->indexOf(r.combo) + 1, r.revert);
-			QWidget::setTabOrder(r.combo, r.revert);
 		} else
 			h->addWidget(r.revert);
 		h->addStretch(1);
@@ -2209,26 +2245,61 @@ private:
 		}
 		// the next drag event reads the new places
 		listGrid->activate();
-		std::vector<QWidget *> cells;
-		cells.reserve(listRows.size() * 8);
-		for (const auto &l : listRows)
-			std::ranges::copy(l.cells(), std::back_inserter(cells));
-		tabInOrder(cells);
+		orderTabs();
 	}
 
-	// Moving a widget in a layout leaves Tab where it was made, so Tab goes
-	// through `groups` in the order given, each keeping its own order inside.
-	static void tabInOrder(const std::vector<QWidget *> &groups) {
-		if (groups.empty())
+	// Tab goes the way the window reads, left to right and then down, with
+	// each revert after its box: the search box, its results, the tab list,
+	// the page, then the buttons. Qt's own order is the order things were
+	// made in, and moving a widget in a layout leaves Tab where it was, so
+	// this runs again after a move.
+	void orderTabs() {
+		if (!laidOut)
 			return;
-		QWidget *top = groups.front()->window();
-		std::vector<QWidget *> chain;
-		for (QWidget *g : groups)
-			for (QWidget *w = top->nextInFocusChain(); w != top; w = w->nextInFocusChain())
-				if ((w->focusPolicy() & Qt::TabFocus) && !w->focusProxy() && (w == g || g->isAncestorOf(w)))
-					chain.push_back(w);
+		std::vector<QWidget *> chain{search, results, tabList};
+		stopsIn(pages, chain);
+		std::ranges::copy(bottom, std::back_inserter(chain));
 		for (size_t i = 1; i < chain.size(); i++)
 			setTabOrder(chain[i - 1], chain[i]);
+	}
+
+	static void stopsIn(QWidget *w, std::vector<QWidget *> &out) {
+		if (!w || w->isWindow())
+			return;
+		if ((w->focusPolicy() & Qt::TabFocus) && !w->focusProxy())
+			out.push_back(w);
+		if (auto *s = qobject_cast<QScrollArea *>(w)) {
+			stopsIn(s->widget(), out);
+			return;
+		}
+		// a number box's own line goes with it
+		if (qobject_cast<QAbstractSpinBox *>(w) || qobject_cast<QComboBox *>(w))
+			return;
+		if (w->layout())
+			stopsIn(w->layout(), out);
+	}
+
+	// a grid by line and column, whatever order its parts were added in
+	static void stopsIn(QLayout *l, std::vector<QWidget *> &out) {
+		auto *grid = qobject_cast<QGridLayout *>(l);
+		std::vector<std::tuple<int, int, int>> at;
+		for (int i = 0; i < l->count(); i++) {
+			int line = 0;
+			int col = 0;
+			int lines = 0;
+			int cols = 0;
+			if (grid)
+				grid->getItemPosition(i, &line, &col, &lines, &cols);
+			at.emplace_back(line, col, i);
+		}
+		std::ranges::sort(at);
+		for (const auto &[line, col, i] : at) {
+			QLayoutItem *it = l->itemAt(i);
+			if (QWidget *w = it->widget())
+				stopsIn(w, out);
+			else if (QLayout *sub = it->layout())
+				stopsIn(sub, out);
+		}
 	}
 
 	int listIndex(const std::string &name) const {
@@ -3680,6 +3751,34 @@ rust::Vec<rust::String> tab_walk(Dialog &d, bool colors, std::size_t from, std::
 			out.push_back(rust::String(group));
 		QKeyEvent tab(QEvent::KeyPress, Qt::Key_Tab, Qt::NoModifier);
 		QApplication::sendEvent(at, &tab);
+		tukzmon::App::processEvents();
+	}
+	return out;
+}
+
+rust::Vec<rust::String> tab_chain(Dialog &d, rust::Str tab) {
+	const App app("offscreen");
+	Window w(d);
+	openSized(w);
+	w.show();
+	w.activateWindow();
+	const QString want = QString::fromUtf8(tab.data(), int(tab.size()));
+	for (int i = 0; i < w.tabCount(); i++)
+		if (QString::fromStdString(w.tabText(i)).trimmed() == want)
+			w.select(i);
+	tukzmon::App::processEvents();
+	w.searchBox()->setFocus(Qt::TabFocusReason);
+	tukzmon::App::processEvents();
+	rust::Vec<rust::String> out;
+	for (int i = 0; i < 3000; i++) {
+		QWidget *at = QApplication::focusWidget();
+		if (i > 0 && at == w.searchBox())
+			break;
+		out.push_back(rust::String(w.stopName(at)));
+		if (!at)
+			break;
+		QKeyEvent key(QEvent::KeyPress, Qt::Key_Tab, Qt::NoModifier);
+		QApplication::sendEvent(at, &key);
 		tukzmon::App::processEvents();
 	}
 	return out;
