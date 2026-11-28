@@ -350,6 +350,13 @@ pub mod ffi {
 		/// typed text as the window was destroyed.
 		#[allow(dead_code, reason = "only the tests ask")]
 		fn teardown_while_typing(d: &mut Dialog) -> Vec<bool>;
+		/// For the search box, the first number box and the first color box,
+		/// "name click c again a drag g kept k": 1 when a click that gave it
+		/// the focus selected all of it, when a second click left a
+		/// selection, when a click dragged over part of it selected all, and
+		/// when that drag left a selection.
+		#[allow(dead_code, reason = "only the tests ask")]
+		fn click_selects(d: &mut Dialog) -> Vec<String>;
 		/// Per control that takes Tab, "class|name" with the name a screen
 		/// reader gives it, and "|label" for each label it has, then "title|"
 		/// and the first color picker's title.
@@ -2146,6 +2153,27 @@ mod tests {
 			let mut d = Dialog::open(path).unwrap();
 			// the box's handler would touch rows already freed
 			assert_eq!(ffi::teardown_while_typing(&mut d), [true, true, false]);
+		});
+	}
+
+	// Test ID: dfxv2
+	#[test]
+	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
+	fn click_selects_all() {
+		on_qt(|| {
+			let path = std::env::temp_dir().join(format!(
+				"test_tukzmon-settings_{}_click_selects_never_written.shcl",
+				std::process::id()
+			));
+			let mut d = Dialog::open(path).unwrap();
+			assert_eq!(
+				ffi::click_selects(&mut d),
+				[
+					"search click 1 again 0 drag 0 kept 1",
+					"number click 1 again 0 drag 0 kept 1",
+					"color click 1 again 0 drag 0 kept 1",
+				]
+			);
 		});
 	}
 

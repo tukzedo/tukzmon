@@ -139,6 +139,61 @@ QString wrapped(const QString &tip) {
 	return qs(wrap_tip(rust::Str(u.constData(), size_t(u.size()))));
 }
 
+// A click that puts the focus in a field selects all of it, as Tab does, so
+// what's typed next replaces it. That's on the release, and not after a drag,
+// which keeps what it went over. A click in a field that has the focus
+// already places the caret, as usual.
+class SelectOnClick final : public QObject {
+public:
+	// `field` is a line edit, or a number box with one inside
+	static void on(QWidget *field) {
+		auto *edit = qobject_cast<QLineEdit *>(field);
+		if (!edit)
+			edit = field->findChild<QLineEdit *>();
+		if (!edit)
+			return;
+		auto *watch = new SelectOnClick(field, edit);
+		field->installEventFilter(watch);
+		if (edit != field)
+			edit->installEventFilter(watch);
+	}
+
+protected:
+	bool eventFilter(QObject *o, QEvent *e) override {
+		switch (e->type()) {
+		case QEvent::FocusIn:
+			if (o == field)
+				armed = static_cast<QFocusEvent *>(e)->reason() == Qt::MouseFocusReason;
+			break;
+		case QEvent::FocusOut:
+			if (o == field)
+				armed = false;
+			break;
+		case QEvent::MouseButtonRelease:
+			// after the line edit has had the release, and a drag has
+			// selected what it went over
+			if (o == edit && static_cast<QMouseEvent *>(e)->button() == Qt::LeftButton && std::exchange(armed, false))
+				QTimer::singleShot(0, field, [f = field, l = edit] {
+					if (l->hasSelectedText())
+						return;
+					if (auto *spin = qobject_cast<QAbstractSpinBox *>(f))
+						spin->selectAll();
+					else
+						l->selectAll();
+				});
+			break;
+		default: break;
+		}
+		return false;
+	}
+
+private:
+	SelectOnClick(QWidget *field, QLineEdit *edit) : QObject(field), field(field), edit(edit) {}
+	QWidget *field;
+	QLineEdit *edit;
+	bool armed = false;
+};
+
 // Qt shows a plain text tip as one line however long, so every tip in the
 // window goes through here first.
 class TipWrap final : public QObject {
@@ -443,6 +498,7 @@ public:
 				connect(edit, &QLineEdit::editingFinished, this, [this] { sync(nullptr); });
 				hexBox = edit;
 				box = edit;
+				SelectOnClick::on(edit);
 			} else {
 				auto *spin = new QSpinBox;
 				spin->setRange(0, 100);
@@ -452,6 +508,7 @@ public:
 				});
 				spins.push_back(spin);
 				box = spin;
+				SelectOnClick::on(spin);
 			}
 			box->setToolTip(qs(state.tips[i]));
 			form->addRow(qs(state.labels[i]), box);
@@ -920,6 +977,7 @@ public:
 		search->setPlaceholderText("Search (Ctrl+F)");
 		search->setAccessibleName("Search");
 		search->setClearButtonEnabled(true);
+		SelectOnClick::on(search);
 		search->setToolTip("Find a setting by its name, or by another word for it. Up and Down pick a result, "
 						   "and Enter goes to it.");
 		shade(this, false);
@@ -1252,6 +1310,7 @@ public:
 	bool isLeaf(int i) const { return leaf[size_t(lineTab[size_t(i)])]; }
 	void select(int i) { tabList->setCurrentRow(i); }
 	QLineEdit *searchBox() const { return search; }
+	QListWidget *pageList() const { return tabList; }
 	QListWidget *resultList() const { return results; }
 	bool searching() const { return area->currentIndex() == 1; }
 	bool noMatchShown() const { return noMatch->isVisible(); }
@@ -2366,6 +2425,7 @@ private:
 		});
 		// with keyboard tracking off, the box itself says nothing until it's left
 		connect(spin->findChild<QLineEdit *>(), &QLineEdit::textEdited, this, [this] { updateApply(); });
+		SelectOnClick::on(spin);
 		return spin;
 	}
 
@@ -2447,6 +2507,7 @@ private:
 			refresh();
 		});
 		connect(r.line, &QLineEdit::textEdited, this, [this] { updateApply(); });
+		SelectOnClick::on(r.line);
 		if (r.info.control != ControlKind::Color)
 			return r.line;
 
@@ -3418,6 +3479,76 @@ rust::Vec<bool> teardown_while_typing(Dialog &d) {
 	out.push_back(w->applyOn());
 	w.reset();
 	out.push_back(is_dirty(d));
+	return out;
+}
+
+rust::Vec<rust::String> click_selects(Dialog &d) {
+	const App app("offscreen");
+	Window w(d);
+	openSized(w);
+	w.show();
+	w.activateWindow();
+	tukzmon::App::processEvents();
+	rust::Vec<rust::String> out;
+	std::vector<std::pair<const char *, QWidget *>> fields{{"search", w.searchBox()}, {"number", w.firstBox(true)},
+		{"color", w.firstBox(false)}};
+	for (auto [name, field] : fields) {
+		for (int i = 0; field && !field->isVisible() && i < w.tabCount(); i++) {
+			w.select(i);
+			tukzmon::App::processEvents();
+		}
+		auto *edit = field ? qobject_cast<QLineEdit *>(field) : nullptr;
+		if (field && !edit)
+			edit = field->findChild<QLineEdit *>();
+		if (!edit || !field->isVisible())
+			continue;
+		auto mouse = [edit](QEvent::Type type, QPoint at, Qt::MouseButtons held) {
+			QMouseEvent e(type, QPointF(at), QPointF(edit->mapToGlobal(at)), Qt::LeftButton, held, Qt::NoModifier);
+			QApplication::sendEvent(edit, &e);
+		};
+		// as a press does it, before the line edit has the press
+		auto enter = [&w, field] {
+			w.pageList()->setFocus(Qt::OtherFocusReason);
+			tukzmon::App::processEvents();
+			field->setFocus(Qt::MouseFocusReason);
+		};
+		auto all = [edit] {
+			tukzmon::App::processEvents();
+			return int(edit->hasSelectedText() && edit->selectedText() == edit->text());
+		};
+		if (edit->text().size() < 3)
+			edit->setText(edit->text() + "123");
+		const QPoint mid = edit->rect().center();
+		enter();
+		mouse(QEvent::MouseButtonPress, mid, Qt::LeftButton);
+		mouse(QEvent::MouseButtonRelease, mid, Qt::NoButton);
+		const int click = all();
+		mouse(QEvent::MouseButtonPress, mid, Qt::LeftButton);
+		mouse(QEvent::MouseButtonRelease, mid, Qt::NoButton);
+		tukzmon::App::processEvents();
+		const int again = int(edit->hasSelectedText());
+		enter();
+		// over the first letter only
+		QPoint start(edit->rect().left() + 2, mid.y());
+		while (start.x() < edit->width() && edit->cursorPositionAt(start) < 0)
+			start.rx()++;
+		QPoint stop = start;
+		while (stop.x() < edit->width() && edit->cursorPositionAt(stop) < 1)
+			stop.rx()++;
+		stop.rx() += 2;
+		mouse(QEvent::MouseButtonPress, start, Qt::LeftButton);
+		mouse(QEvent::MouseMove, stop, Qt::LeftButton);
+		mouse(QEvent::MouseButtonRelease, stop, Qt::NoButton);
+		const int drag = all();
+		out.push_back(rust::String(QString("%1 click %2 again %3 drag %4 kept %5")
+				.arg(name)
+				.arg(click)
+				.arg(again)
+				.arg(drag)
+				.arg(int(edit->hasSelectedText()))
+				.toStdString()));
+		w.searchBox()->clear();
+	}
 	return out;
 }
 
