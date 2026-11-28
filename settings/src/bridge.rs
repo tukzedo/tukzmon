@@ -278,6 +278,10 @@ pub mod ffi {
 		/// does.
 		#[allow(dead_code, reason = "only the tests ask")]
 		fn tabs_after_move(d: &mut Dialog, pick: &str, from: usize, to: usize) -> Vec<TabShown>;
+		/// Picks each tab named in `picks`, split at commas, in turn, and
+		/// gives each as `tabs_shown` does once it's picked.
+		#[allow(dead_code, reason = "only the tests ask")]
+		fn tabs_picked(d: &mut Dialog, picks: &str) -> Vec<TabShown>;
 		/// Moves graph list row `from` to `to`, and gives each section on its
 		/// page from the top, as "name left right": the right edge of what's
 		/// in its left column, and the left edge of what's beside it.
@@ -1208,6 +1212,56 @@ mod tests {
 			for tab in ["General", "Graphs"] {
 				assert!(dim(tab).is_empty(), "{tab}: {:?}", dim(tab));
 			}
+		});
+	}
+
+	// Test ID: dfxv0
+	#[test]
+	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
+	fn themes_reopens_last_sub_tab() {
+		on_qt(|| {
+			let path = std::env::temp_dir().join(format!(
+				"test_tukzmon-settings_{}_last_sub_never_written.shcl",
+				std::process::id()
+			));
+			let mut d = Dialog::open(path).unwrap();
+			let picks = [
+				"Themes", "Outline", "General", "Themes", "Colors", "Graphs", "Themes",
+			];
+			let got = ffi::tabs_picked(&mut d, &picks.join(","));
+			let seen: Vec<(String, Vec<String>)> = got
+				.iter()
+				.map(|t| (t.label.trim().to_string(), t.dim.clone()))
+				.collect();
+			let want = [
+				("Themes", "Colors"),
+				("Outline", "Themes"),
+				("General", ""),
+				("Themes", "Outline"),
+				("Colors", "Themes"),
+				("Graphs", ""),
+				("Themes", "Colors"),
+			];
+			for ((label, dim), (want_label, want_dim)) in seen.iter().zip(want) {
+				assert_eq!(label, want_label, "{seen:?}");
+				let want_dim: Vec<&str> =
+					[want_dim].into_iter().filter(|w| !w.is_empty()).collect();
+				assert_eq!(dim, &want_dim, "{seen:?}");
+			}
+			// and the page under it is Outline's, with the theme's rows on top
+			let tab_of = |id: &str| d.spec().get(id).map(|s| s.tab);
+			let tabs = dialog_tabs(&d);
+			let outline = tabs.iter().position(|t| t.label == "Outline");
+			assert!(
+				got[3].rows.iter().any(|id| tab_of(id) == outline),
+				"{:?}",
+				got[3].rows
+			);
+			assert!(
+				got[3].rows.iter().any(|id| id == THEME),
+				"{:?}",
+				got[3].rows
+			);
 		});
 	}
 

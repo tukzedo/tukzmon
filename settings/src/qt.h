@@ -15,6 +15,7 @@ rust::Vec<std::int32_t> graph_list_places(Dialog &d);
 struct TabShown;
 rust::Vec<TabShown> tabs_shown(Dialog &d);
 rust::Vec<TabShown> tabs_after_move(Dialog &d, rust::Str pick, std::size_t from, std::size_t to);
+rust::Vec<TabShown> tabs_picked(Dialog &d, rust::Str picks);
 rust::Vec<rust::String> sections_after_move(Dialog &d, std::size_t from, std::size_t to);
 rust::Vec<rust::String> tabs_by_key(Dialog &d, bool back, bool fromPage, bool pageKeys);
 rust::Vec<rust::String> search_steps(Dialog &d);

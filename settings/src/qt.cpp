@@ -1566,6 +1566,8 @@ private:
 		int index = 0;
 	};
 	std::vector<SubPage> subPage;
+	// per parent line, the sub-tab line it showed last
+	std::map<int, int> lastSub;
 	QPushButton *saveTheme = nullptr;
 	QPushButton *renameTheme = nullptr;
 	QPushButton *deleteTheme = nullptr;
@@ -1756,24 +1758,30 @@ private:
 		}
 	}
 
-	// a tab with tabs under it shows its first one, as listed
+	// A tab with tabs under it shows the one it last showed in this window,
+	// or its first one, as listed.
 	void showTab(int i) {
 		if (i < 0)
 			return;
-		for (int j = i; j < tabList->count(); j++) {
+		const auto kept = lastSub.find(i);
+		const int sub = kept == lastSub.end() ? i + 1 : kept->second;
+		int j = tabPage[size_t(lineTab[size_t(i)])] < 0 ? sub : i;
+		for (; j < tabList->count(); j++) {
 			const auto t = size_t(lineTab[size_t(j)]);
 			if (tabPage[t] < 0)
 				continue;
 			pages->setCurrentIndex(tabPage[t]);
 			SubPage s = subPage[t];
 			int shown = j;
-			if (!leaf[t] && j + 1 < tabList->count())
-				if (const SubPage &next = subPage[size_t(lineTab[size_t(j) + 1])]; s.stack && next.stack == s.stack) {
+			if (!leaf[t] && sub < tabList->count())
+				if (const SubPage &next = subPage[size_t(lineTab[size_t(sub)])]; s.stack && next.stack == s.stack) {
 					s = next;
-					shown = j + 1;
+					shown = sub;
 				}
 			if (s.stack)
 				s.stack->setCurrentIndex(s.index);
+			if (const int up = lineUp[size_t(shown)]; up >= 0)
+				lastSub[up] = shown;
 			lightAlong(i, shown);
 			return;
 		}
@@ -2964,6 +2972,21 @@ rust::Vec<rust::String> tabs_by_key(Dialog &d, bool back, bool fromPage, bool pa
 		if (!w.eventFilter(to, &down))
 			QApplication::sendEvent(to, &down);
 		tukzmon::App::processEvents();
+	}
+	return out;
+}
+
+rust::Vec<TabShown> tabs_picked(Dialog &d, rust::Str picks) {
+	const App app("offscreen");
+	Window w(d);
+	w.show();
+	rust::Vec<TabShown> out;
+	for (const QString &want : QString::fromUtf8(picks.data(), int(picks.size())).split(',')) {
+		for (int i = 0; i < w.tabCount(); i++)
+			if (QString::fromStdString(w.tabText(i)).trimmed() == want)
+				w.select(i);
+		tukzmon::App::processEvents();
+		out.push_back(shownNow(w, w.selectedText()));
 	}
 	return out;
 }
