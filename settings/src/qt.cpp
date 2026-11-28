@@ -2167,7 +2167,7 @@ private:
 		scroll->setWidgetResizable(true);
 		scroll->setFrameShape(QFrame::NoFrame);
 		// a stop that's only the page is one more Tab, and Tab scrolls to
-		// what it lands on anyway
+		// whatever it stops on anyway
 		scroll->setFocusPolicy(Qt::NoFocus);
 		scroll->setAccessibleName(qs(info.label));
 		shade(scroll, true);
@@ -2407,42 +2407,46 @@ private:
 			setTabOrder(chain[i - 1], chain[i]);
 	}
 
-	static void stopsIn(QWidget *w, std::vector<QWidget *> &out) {
-		if (!w || w->isWindow())
-			return;
-		if ((w->focusPolicy() & Qt::TabFocus) && !w->focusProxy())
-			out.push_back(w);
-		if (auto *s = qobject_cast<QScrollArea *>(w)) {
-			stopsIn(s->widget(), out);
-			return;
-		}
-		// a number box's own line goes with it
-		if (qobject_cast<QAbstractSpinBox *>(w) || qobject_cast<QComboBox *>(w))
-			return;
-		if (w->layout())
-			stopsIn(w->layout(), out);
-	}
-
-	// a grid by line and column, whatever order its parts were added in
-	static void stopsIn(QLayout *l, std::vector<QWidget *> &out) {
-		auto *grid = qobject_cast<QGridLayout *>(l);
-		std::vector<std::tuple<int, int, int>> at;
-		for (int i = 0; i < l->count(); i++) {
-			int line = 0;
-			int col = 0;
-			int lines = 0;
-			int cols = 0;
-			if (grid)
-				grid->getItemPosition(i, &line, &col, &lines, &cols);
-			at.emplace_back(line, col, i);
-		}
-		std::ranges::sort(at);
-		for (const auto &[line, col, i] : at) {
-			QLayoutItem *it = l->itemAt(i);
-			if (QWidget *w = it->widget())
-				stopsIn(w, out);
-			else if (QLayout *sub = it->layout())
-				stopsIn(sub, out);
+	// Depth first through widgets and their layouts, with a grid read by
+	// line and column, whatever order its parts were added in.
+	static void stopsIn(QWidget *top, std::vector<QWidget *> &out) {
+		// what's still to walk, the next one last
+		std::vector<QObject *> left{top};
+		while (!left.empty()) {
+			QObject *next = left.back();
+			left.pop_back();
+			if (auto *l = qobject_cast<QLayout *>(next)) {
+				auto *grid = qobject_cast<QGridLayout *>(l);
+				std::vector<std::tuple<int, int, int>> at;
+				for (int i = 0; i < l->count(); i++) {
+					int line = 0;
+					int col = 0;
+					int lines = 0;
+					int cols = 0;
+					if (grid)
+						grid->getItemPosition(i, &line, &col, &lines, &cols);
+					at.emplace_back(line, col, i);
+				}
+				std::ranges::sort(at, std::greater());
+				for (const auto &[line, col, i] : at) {
+					QLayoutItem *it = l->itemAt(i);
+					if (QWidget *w = it->widget())
+						left.push_back(w);
+					else if (QLayout *sub = it->layout())
+						left.push_back(sub);
+				}
+				continue;
+			}
+			auto *w = qobject_cast<QWidget *>(next);
+			if (!w || w->isWindow())
+				continue;
+			if ((w->focusPolicy() & Qt::TabFocus) && !w->focusProxy())
+				out.push_back(w);
+			if (auto *s = qobject_cast<QScrollArea *>(w))
+				left.push_back(s->widget());
+			// a number box's own line goes with it
+			else if (!qobject_cast<QAbstractSpinBox *>(w) && !qobject_cast<QComboBox *>(w) && w->layout())
+				left.push_back(w->layout());
 		}
 	}
 
@@ -3578,9 +3582,11 @@ rust::Vec<rust::String> click_selects(Dialog &d) {
 	w.activateWindow();
 	tukzmon::App::processEvents();
 	rust::Vec<rust::String> out;
-	std::vector<std::pair<const char *, QWidget *>> fields{{"search", w.searchBox()}, {"number", w.firstBox(true)},
-		{"color", w.firstBox(false)}};
-	for (auto [name, field] : fields) {
+	const std::vector<std::pair<const char *, QWidget *>> fields{{"search", w.searchBox()},
+		{"number", w.firstBox(true)}, {"color", w.firstBox(false)}};
+	for (const auto &f : fields) {
+		const char *name = f.first;
+		QWidget *field = f.second;
 		for (int i = 0; field && !field->isVisible() && i < w.tabCount(); i++) {
 			w.select(i);
 			tukzmon::App::processEvents();
@@ -4090,10 +4096,10 @@ rust::String opened_at(Dialog &d) {
 	for (auto &l : w.dimLines())
 		dim << QString::fromStdString(l);
 	const QScrollArea *page = w.pageScroll();
-	return rust::String(QString("picked %1 dim %2 scroll %3")
+	return {QString("picked %1 dim %2 scroll %3")
 			.arg(QString::fromStdString(w.selectedText()).trimmed(), dim.join(","))
 			.arg(page ? page->verticalScrollBar()->value() : -1)
-			.toStdString());
+			.toStdString()};
 }
 
 rust::Vec<rust::String> slider_clicks(Dialog &d) {
