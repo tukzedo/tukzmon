@@ -645,10 +645,16 @@ impl Dialog {
 			},
 			// the window's side owns its text
 			options: setting.map(|s| s.options.clone()).unwrap_or_default(),
-			shown: config::built_in(id)
-				&& config::shown_when(id)
-					.is_none_or(|(on, key)| self.model.value(on, &NoEnv).as_text() == key),
+			shown: self.shown(id),
 		}
+	}
+
+	/// False for a row this build leaves out, or while its `shown_when`
+	/// dropdown is on another key.
+	pub fn shown(&self, id: &str) -> bool {
+		config::built_in(id)
+			&& config::shown_when(id)
+				.is_none_or(|(on, key)| self.model.value(on, &NoEnv).as_text() == key)
 	}
 
 	/// False when the value doesn't fit the setting, and nothing changes.

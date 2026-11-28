@@ -12,7 +12,8 @@
 ## beside: true puts a heading and the rest of its section on the right.
 ## same_line: true puts a row on the line of the row above it. line_label: text
 ## puts that text in the label column, and the row's own label by its box, as
-## the first of a line of boxes.
+## the first of a line of boxes. aliases: "a, b" are other words the search box
+## finds a row by, quoted so shcl keeps the commas in one value.
 ##
 ## A graph's row in the Graphs list comes from its show, width, sample, time
 ## and vertical settings, in that order.
@@ -33,6 +34,7 @@ settings:
 
 	width:
 		label: Width px default
+		aliases: "size, wide"
 		tab: General
 		control: slider
 		whole: true
@@ -46,6 +48,7 @@ settings:
 
 	border:
 		label: Border px
+		aliases: "frame, outline"
 		tab: General
 		control: slider
 		whole: true
@@ -57,6 +60,7 @@ settings:
 
 	TimeHead:
 		label: Time axis
+		aliases: "history, timeline, x axis"
 		tab: General
 		control: heading
 
@@ -72,6 +76,7 @@ settings:
 
 	sample_ms:
 		label: Sample ms default
+		aliases: "refresh, update rate, interval, poll, sample rate"
 		tab: General
 		control: slider
 		whole: true
@@ -85,6 +90,7 @@ settings:
 
 	spikes:
 		label: Spike emphasis %
+		aliases: "peaks"
 		tab: General
 		control: slider
 		whole: true
@@ -95,6 +101,7 @@ settings:
 
 	hover_time:
 		label: Hover shows
+		aliases: "tooltip, mouse over"
 		tab: General
 		control: dropdown
 		options: [ago, clock]
@@ -105,6 +112,7 @@ settings:
 
 	animate:
 		label: Smooth scrolling
+		aliases: "animation, motion, scroll"
 		tab: General
 		control: dropdown
 		options: [auto, on, off]
@@ -115,6 +123,7 @@ settings:
 
 	calm_remote:
 		label: Reduce motion in remote session
+		aliases: "remote desktop, rdp, vnc, animation"
 		tab: General
 		control: checkbox
 		path: graph.calm_remote
@@ -123,6 +132,7 @@ settings:
 
 	VerticalHead:
 		label: Vertical axis
+		aliases: "y axis, scale, log"
 		tab: General
 		control: heading
 
@@ -138,11 +148,13 @@ settings:
 
 	GraphsHead:
 		label: Graphs
+		aliases: "show, hide, monitors"
 		tab: Graphs
 		control: heading
 
 	show_cpu:
 		label: CPU
+		aliases: "processor, cores"
 		tab: Graphs
 		control: checkbox
 		path: cpu.show
@@ -191,6 +203,7 @@ settings:
 
 	show_memory:
 		label: Memory
+		aliases: "ram"
 		tab: Graphs
 		control: checkbox
 		path: mem.show
@@ -239,6 +252,7 @@ settings:
 
 	show_procs:
 		label: Processes
+		aliases: "tasks, programs"
 		tab: Graphs
 		control: checkbox
 		path: procs.show
@@ -287,6 +301,7 @@ settings:
 
 	show_gpu:
 		label: GPU
+		aliases: "graphics card, video card"
 		tab: Graphs
 		control: checkbox
 		path: gpu.show
@@ -335,6 +350,7 @@ settings:
 
 	show_vram:
 		label: GPU memory
+		aliases: "vram, video memory"
 		tab: Graphs
 		control: checkbox
 		path: vram.show
@@ -383,6 +399,7 @@ settings:
 
 	show_net:
 		label: Network
+		aliases: "internet, wifi, ethernet, bandwidth, traffic"
 		tab: Graphs
 		control: checkbox
 		path: net.show
@@ -431,6 +448,7 @@ settings:
 
 	show_disk:
 		label: Disk
+		aliases: "drive, storage, ssd"
 		tab: Graphs
 		control: checkbox
 		path: disk.show
@@ -479,6 +497,7 @@ settings:
 
 	show_temp:
 		label: Temperature
+		aliases: "heat, sensors, thermal"
 		tab: Graphs
 		control: checkbox
 		path: temp.show
@@ -527,6 +546,7 @@ settings:
 
 	show_swap:
 		label: Swap
+		aliases: "paging, page file"
 		tab: Graphs
 		control: checkbox
 		path: swap.show
@@ -575,6 +595,7 @@ settings:
 
 	show_zswap:
 		label: Zswap
+		aliases: "compressed swap"
 		tab: Graphs
 		control: checkbox
 		path: zswap.show
@@ -623,6 +644,7 @@ settings:
 
 	show_load:
 		label: Load
+		aliases: "load average"
 		tab: Graphs
 		control: checkbox
 		path: load.show
@@ -719,6 +741,7 @@ settings:
 
 	show_battery:
 		label: Battery
+		aliases: "power, charge, laptop"
 		tab: Graphs
 		control: checkbox
 		path: battery.show
@@ -776,11 +799,13 @@ settings:
 
 	HistoryHead:
 		label: Timespan
+		aliases: "history, max age"
 		tab: General
 		control: heading
 
 	keep_history:
 		label: Keep across restarts
+		aliases: "history, save, persist"
 		tab: General
 		control: checkbox
 		path: history.keep
@@ -790,6 +815,7 @@ settings:
 	max_days:
 		line_label: Max age in
 		label: Days
+		aliases: "history length, retention"
 		tab: General
 		control: number
 		whole: true
@@ -830,6 +856,7 @@ settings:
 
 	disk_drives:
 		label: Disk drives
+		aliases: "partitions, devices, nvme"
 		tab: General
 		control: text
 		path: disk.drives
@@ -839,6 +866,7 @@ settings:
 
 	net_split:
 		label: LAN and internet
+		aliases: "local network, lan"
 		tab: General
 		control: dropdown
 		options: [off, sockets]
@@ -872,6 +900,7 @@ settings:
 
 	theme:
 		label: Name
+		aliases: "color scheme, palette, preset"
 		tab: Themes
 		control: dropdown
 		path: theme.name
@@ -904,6 +933,7 @@ settings:
 
 	iowait:
 		label: I/O wait
+		aliases: "iowait, disk wait"
 		tab: Themes/Colors
 		control: color
 		path: cpu.colors.iowait
@@ -1037,6 +1067,7 @@ settings:
 
 	mem_user:
 		label: Programs
+		aliases: "used, apps"
 		tab: Themes/Colors
 		control: color
 		path: mem.colors.user
@@ -1057,6 +1088,7 @@ settings:
 
 	mem_cache:
 		label: Cache
+		aliases: "page cache, slab"
 		tab: Themes/Colors
 		control: color
 		path: mem.colors.cache
@@ -1354,6 +1386,7 @@ settings:
 
 	net_local:
 		label: Local
+		aliases: "loopback, localhost"
 		tab: Themes/Colors
 		control: color
 		path: net.colors.local
@@ -2338,6 +2371,7 @@ settings:
 
 	margin_tb:
 		label: Top and bottom px
+		aliases: "padding, spacing"
 		tab: Themes/Outline
 		control: slider
 		whole: true
@@ -2350,6 +2384,7 @@ settings:
 
 	margin_lr:
 		label: Left and right px
+		aliases: "padding, spacing"
 		tab: Themes/Outline
 		control: slider
 		whole: true
@@ -2367,6 +2402,7 @@ settings:
 
 	transparent:
 		label: Transparent
+		aliases: "opacity, see through, alpha"
 		tab: Themes/Outline
 		control: checkbox
 		path: graph.transparent
@@ -2423,6 +2459,7 @@ settings:
 
 	hover_color:
 		label: Hover line
+		aliases: "cursor line, crosshair"
 		tab: Themes/Outline
 		control: color
 		path: graph.colors.hover

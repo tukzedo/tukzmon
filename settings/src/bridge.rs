@@ -8,6 +8,7 @@ use knobs::{Control, Value};
 use crate::dialog::Dialog;
 use crate::live::Live;
 use crate::pick::{Field, Hsv};
+use crate::search::Target;
 
 /// What `qt.cpp` and the Rust side hand each other.
 #[cxx::bridge(namespace = "tukzmon")]
@@ -169,6 +170,22 @@ pub mod ffi {
 		percents: Vec<i32>,
 	}
 
+	/// A search result, as the window lists it.
+	#[derive(Debug)]
+	struct SearchHit {
+		/// Index of the tab it opens, in `dialog_tabs`.
+		tab: i32,
+		/// The row it goes to, or "" for the tab alone.
+		id: String,
+		/// Its path from the top tab down to its own label.
+		parts: Vec<String>,
+		/// The part with the matched letters in it.
+		marked: i32,
+		/// Where they are in that part, as start and end pairs counted in
+		/// UTF-16, the way a QString counts.
+		marks: Vec<i32>,
+	}
+
 	extern "Rust" {
 		type Dialog;
 		fn dialog_title(d: &Dialog) -> String;
@@ -199,6 +216,8 @@ pub mod ffi {
 		fn section_order(d: &Dialog) -> Vec<String>;
 		fn reset_history(d: &Dialog) -> String;
 		fn reset_deletes_saved(d: &Dialog) -> bool;
+		/// What the search box finds for `query`, best first.
+		fn search_hits(d: &Dialog, query: &str) -> Vec<SearchHit>;
 		/// Looks again for a remote viewer. True when the session changed.
 		fn follow_session(d: &mut Dialog) -> bool;
 		/// How often to ask follow_session, in ms.
@@ -271,6 +290,11 @@ pub mod ffi {
 		#[allow(dead_code, reason = "only the tests ask")]
 		fn tabs_by_key(d: &mut Dialog, back: bool, from_page: bool, page_keys: bool)
 		-> Vec<String>;
+		/// Search, step by step, from the focus on open: Ctrl+F, typing,
+		/// Up and Down, Enter, a click, a tab picked, a query with no match,
+		/// and Esc twice. One line per step, as the test reads them.
+		#[allow(dead_code, reason = "only the tests ask")]
+		fn search_steps(d: &mut Dialog) -> Vec<String>;
 		/// Per section on Themes/Colors, "name left right": how far down its
 		/// box the left column's first row under the colors mode starts, and
 		/// the right column's first row. -1 for a column with none shown.
@@ -629,6 +653,36 @@ fn reset_history(d: &Dialog) -> String {
 
 fn reset_deletes_saved(d: &Dialog) -> bool {
 	d.reset_deletes_saved()
+}
+
+fn search_hits(d: &Dialog, query: &str) -> Vec<ffi::SearchHit> {
+	let utf16 = |text: &str, at: usize| {
+		i32::try_from(text[..at].encode_utf16().count()).unwrap_or(i32::MAX)
+	};
+	crate::search::find(d, query)
+		.into_iter()
+		.map(|h| {
+			let part = &h.parts[h.marked];
+			let (tab, id) = match h.to {
+				Target::Tab(t) => (t, String::new()),
+				Target::Row(i) => {
+					let s = &d.spec().settings[i];
+					(s.tab, s.id.clone())
+				}
+			};
+			ffi::SearchHit {
+				tab: i32::try_from(tab).unwrap_or(-1),
+				id,
+				marks: h
+					.marks
+					.iter()
+					.flat_map(|&(a, b)| [utf16(part, a), utf16(part, b)])
+					.collect(),
+				marked: i32::try_from(h.marked).unwrap_or(-1),
+				parts: h.parts,
+			}
+		})
+		.collect()
 }
 
 fn live_clear(l: &mut Live) {
@@ -2275,6 +2329,56 @@ mod tests {
 				let got = ffi::tabs_by_key(&mut d, true, from_page, false);
 				assert_eq!(got, back, "from the page: {from_page}");
 			}
+		});
+	}
+
+	// Test ID: dfxsx
+	#[test]
+	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
+	fn search_finds_and_goes() {
+		on_qt(|| {
+			let path = std::env::temp_dir().join(format!(
+				"test_tukzmon-settings_{}_search_never_written.shcl",
+				std::process::id()
+			));
+			let mut d = Dialog::open(path).unwrap();
+			let got = ffi::search_steps(&mut d);
+			let step = |lead: &str| {
+				got.iter()
+					.find(|s| s.starts_with(lead))
+					.unwrap_or_else(|| panic!("no {lead}: {got:#?}"))
+					.clone()
+			};
+			assert_eq!(got[0], "open QLineEdit|Search");
+			assert_eq!(step("ctrl+f"), "ctrl+f QLineEdit|Search");
+			let found = step("results");
+			assert!(
+				found.contains("row 0 first Themes > Colors > CPU > Background > Border"),
+				"{found}"
+			);
+			assert!(found.ends_with("nomatch 0 size same"), "{found}");
+			assert_eq!(step("again"), "again QLineEdit|Search picked 'border'");
+			assert!(step("down").contains(" row 2 "), "{got:#?}");
+			assert!(step("up").contains(" row 1 "), "{got:#?}");
+			assert_eq!(
+				step("enter"),
+				"enter tab Colors focus QLineEdit|Battery Plugged in seen 1 lit 1 box '' searching 0 size same"
+			);
+			assert_eq!(step("faded"), "faded 1 after long");
+			assert_eq!(
+				step("click"),
+				"click tab General focus QCheckBox|Keep across restarts seen 1 lit 1 box '' searching 0 size same"
+			);
+			let picked = step("picked");
+			assert!(picked.starts_with("picked tab Graphs "), "{picked}");
+			assert!(picked.contains("box '' searching 0"), "{picked}");
+			let none = got.iter().rfind(|s| s.starts_with("results")).unwrap();
+			assert_eq!(none, "results 0 row -1 first  nomatch 1 size same");
+			assert_eq!(
+				step("esc box"),
+				"esc box '' searching 0 open 1 focus QLineEdit|Search"
+			);
+			assert_eq!(step("esc open"), "esc open 0 cancel");
 		});
 	}
 

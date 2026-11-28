@@ -21,6 +21,7 @@ mod dice;
 #[cfg(feature = "qt")]
 mod live;
 mod pick;
+mod search;
 
 /// For `--help`.
 const USAGE: &str = "Usage: tukzmon-settings [--config FILE]
