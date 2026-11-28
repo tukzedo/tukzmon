@@ -794,6 +794,7 @@ settings:
 		tab: Graphs
 		control: text
 		path: graph.order
+		list: true
 		default: "cpu mem procs gpu vram net disk temp swap zswap load self battery"
 		tip: "The graphs from left to right, or top to bottom on a vertical panel, by name: cpu for CPU, mem for memory, gpu, vram for GPU memory, net for network, swap, zswap, load, procs for processes, disk, temp for temperature, battery, and self for tukzmon itself. A graph that's left out goes at the end."
 
@@ -860,6 +861,7 @@ settings:
 		tab: General
 		control: text
 		path: disk.drives
+		list: true
 		default: all
 		gate: show_disk
 		tip: "Which drives the disk graph counts. Type all for every physical disk, or drive names such as sda nvme0n1."

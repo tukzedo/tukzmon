@@ -185,6 +185,8 @@ pub struct Setting {
 	pub rule: Option<Rule>,
 	/// The preset group this belongs to.
 	pub group: Option<String>,
+	/// A text setting that also takes a list in the file, as its items joined by ", ".
+	pub list: bool,
 }
 
 /// How far a setting steps in from the left.
@@ -743,7 +745,7 @@ fn read_setting(doc: &shcl::Document, id: &str, tabs: &[Tab]) -> Result<Setting,
 		Some(from) => Rule::State(from.to_string()),
 		None => Rule::Named(r),
 	});
-	Ok(Setting { id: id.to_string(), label: text("label"), tab, control, kind, path: text("path"), store, default, min, max, scale, detents, options, tip: text("tip"), indent: at("indent").and_then(|p| doc.get_int(&p).ok()).map_or(Indent::FromRelations, |n| Indent::Steps(n.clamp(0, 8) as u8)), gate: opt("gate"), auto: opt("auto"), rule, group: opt("group") })
+	Ok(Setting { id: id.to_string(), label: text("label"), tab, control, kind, path: text("path"), store, default, min, max, scale, detents, options, tip: text("tip"), indent: at("indent").and_then(|p| doc.get_int(&p).ok()).map_or(Indent::FromRelations, |n| Indent::Steps(n.clamp(0, 8) as u8)), gate: opt("gate"), auto: opt("auto"), rule, group: opt("group"), list: kind == Kind::Text && at("list").and_then(|p| doc.get_bool(&p).ok()).unwrap_or(false) })
 }
 
 // shcl keeps ints and floats apart, but a spec author shouldn't have to.
@@ -1551,9 +1553,12 @@ fn put(doc: &mut shcl::Document, path: &str, v: &Value) {
 }
 
 fn take(doc: &shcl::Document, path: &str, s: &Setting) -> Option<Value> {
-	// no knob takes a list, and `get_string` would hand one back as its text
-	if !doc.exists(path) || doc.kind(path) == shcl::ValueKind::Array {
+	if !doc.exists(path) {
 		return None;
+	}
+	// `get_string` would hand a list back as its text
+	if doc.kind(path) == shcl::ValueKind::Array {
+		return s.list.then(|| doc.get_string_array(path).ok()).flatten().map(|items| Value::Text(items.join(", ")));
 	}
 	match s.kind {
 		Kind::Bool => doc.get_bool(path).ok().map(Value::Bool),

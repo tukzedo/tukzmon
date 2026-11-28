@@ -199,6 +199,7 @@ const KNOBS_ROW_KEYS: &[&str] = &[
 	"group",
 	"indent",
 	"label",
+	"list",
 	"option_labels",
 	"options",
 	"path",

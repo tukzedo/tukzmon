@@ -385,6 +385,15 @@ fn list_in_file_dropped() {
 	assert_eq!(back.value("family", &DESK), m.value("family", &DESK));
 }
 
+// Test ID: dfxtq
+#[test]
+fn list_read_when_asked() {
+	let spec = |list: &str| Arc::new(Spec::parse(&SMALL.replace("\tn:\n", &format!("\tt:\n\t\tlabel: T\n\t\ttab: A\n\t\tcontrol: text\n\t\tpath: a.t\n{list}\tn:\n"))).unwrap());
+	let file = "a:\n\tt: [x, \"y z\"]\n";
+	assert_eq!(Model::load(spec("\t\tlist: true\n"), file, "").value("t", &DESK), Value::Text("x, y z".into()));
+	assert_eq!(Model::load(spec(""), file, "").value("t", &DESK), Value::Text(String::new()));
+}
+
 // Test ID: ddqq8
 #[test]
 #[cfg_attr(miri, ignore = "too slow under Miri")]
@@ -502,6 +511,7 @@ fn plain(id: &str, kind: Kind, path: &str, default: Value) -> Setting {
 		auto: None,
 		rule: None,
 		group: None,
+		list: false,
 	}
 }
 

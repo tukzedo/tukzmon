@@ -25,6 +25,8 @@
 ##	             ("" for no label)
 ##	options      a dropdown's choices, and option_labels to show
 ##	tip          the flyover text
+##	list         true for text that may also be a list in the file, read as
+##	             its items joined by commas. Anything else drops a list
 ##	indent       only to override the one worked out from the relations
 ##
 ## Relations, each naming another setting's id:
