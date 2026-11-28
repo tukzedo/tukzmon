@@ -102,6 +102,8 @@ pub struct Dialog {
 	session: Session,
 	/// Where [`Self::session`] comes from, if it's followed.
 	watch: Option<Watch>,
+	/// The file that keeps the window's place for the next one, if any.
+	place_file: Option<PathBuf>,
 }
 
 /// An open color picker. Its row follows every change, and Cancel puts back
@@ -278,6 +280,7 @@ impl Dialog {
 			history_dir: keep::data_dir(),
 			session: Session::Local,
 			watch: None,
+			place_file: None,
 		})
 	}
 
@@ -306,6 +309,24 @@ impl Dialog {
 			.iter()
 			.find(|s| s.id == id)
 			.or_else(|| self.spec.get(id))
+	}
+
+	/// Keeps the window's place in `file` as it closes, for one opened again
+	/// within [`crate::reopen::KEEP_FOR`]. Without it, nothing's kept.
+	pub fn keep_place_in(&mut self, file: PathBuf) {
+		self.place_file = Some(file);
+	}
+
+	/// Where the last window closed, if it's to go back there.
+	pub fn place(&self) -> Option<crate::reopen::Spot> {
+		crate::reopen::load(self.place_file.as_ref()?, std::time::SystemTime::now())
+	}
+
+	/// Keeps `spot` for the next window.
+	pub fn keep_place(&self, spot: &crate::reopen::Spot) {
+		if let Some(file) = &self.place_file {
+			crate::reopen::save(file, spot, std::time::SystemTime::now());
+		}
 	}
 
 	/// The config file it reads and writes.
@@ -621,11 +642,12 @@ impl Dialog {
 				"\n\nThis isn't a remote desktop session."
 			});
 		}
-		if calmed {
-			tip.insert_str(
-				0,
-				"Reduce motion in remote session, on the General tab, overrides this during a remote desktop session. It's used again in a local session.\n\n",
-			);
+		if let Some(why) = setting.and_then(|s| self.greyed_why(s, calmed)) {
+			tip = if tip.is_empty() {
+				why
+			} else {
+				format!("{why}\n\n{tip}")
+			};
 		}
 		let on = v.as_bool();
 		RowState {
@@ -645,10 +667,41 @@ impl Dialog {
 			},
 			// the window's side owns its text
 			options: setting.map(|s| s.options.clone()).unwrap_or_default(),
-			shown: config::built_in(id)
-				&& config::shown_when(id)
-					.is_none_or(|(on, key)| self.model.value(on, &NoEnv).as_text() == key),
+			shown: self.shown(id),
 		}
+	}
+
+	/// Why the row for `setting` is grayed, to start its tip, or None while it isn't.
+	/// An off gate comes first, since the row stays gray until it's on. Of
+	/// chained gates it's the top one off, which has to go on first.
+	fn greyed_why(&self, setting: &Setting, calmed: bool) -> Option<String> {
+		let mut off = None;
+		let mut at = setting.gate.as_deref();
+		while let Some(g) = at.and_then(|g| self.spec.get(g)) {
+			if !self.model.value(&g.id, &NoEnv).as_bool() {
+				off = Some(g);
+			}
+			at = g.gate.as_deref();
+		}
+		if let Some(g) = off {
+			return Some(if g.tab == setting.tab {
+				format!("Turn on {} to use this.", g.label)
+			} else {
+				let tab = self.spec.tabs.get(g.tab).map_or("", |t| t.label.as_str());
+				format!("Turn on {}, on the {tab} tab, to use this.", g.label)
+			});
+		}
+		calmed.then(|| {
+			"Reduce motion in remote session, on the General tab, overrides this during a remote desktop session. It's used again in a local session.".to_string()
+		})
+	}
+
+	/// False for a row this build leaves out, or while its `shown_when`
+	/// dropdown is on another key.
+	pub fn shown(&self, id: &str) -> bool {
+		config::built_in(id)
+			&& config::shown_when(id)
+				.is_none_or(|(on, key)| self.model.value(on, &NoEnv).as_text() == key)
 	}
 
 	/// False when the value doesn't fit the setting, and nothing changes.
@@ -1837,6 +1890,55 @@ mod tests {
 		assert_eq!((dlg.look().rate(100), dlg.look().rate(300)), (1000, 2400));
 		assert!(dlg.set(config::CALM_REMOTE, &Value::Bool(false)));
 		assert!(dlg.state("sample_ms").counts && !dlg.look().calmed());
+	}
+
+	// Test ID: dfxty
+	#[test]
+	fn greyed_tip_says_why() {
+		let d = scratch("greyed-why");
+		let mut dlg = Dialog::open(d.0.join("t.shcl")).unwrap();
+		let cases = [
+			(
+				"max_days",
+				"keep_history",
+				"Turn on Keep across restarts to use this.",
+			),
+			(
+				"disk_drives",
+				"show_disk",
+				"Turn on Disk, on the Graphs tab, to use this.",
+			),
+			(
+				"back_top",
+				"back_all",
+				"Turn on One background for every graph to use this.",
+			),
+		];
+		for (id, gate, why) in cases {
+			let plain = dlg.state(id).tip;
+			assert!(
+				!plain.is_empty() && !plain.starts_with("Turn on"),
+				"{id}: {plain}"
+			);
+			assert!(dlg.set(gate, &Value::Bool(false)));
+			let s = dlg.state(id);
+			assert!(!s.counts, "{id}");
+			assert_eq!(s.tip, format!("{why}\n\n{plain}"), "{id}");
+			assert!(dlg.set(gate, &Value::Bool(true)));
+			assert_eq!(dlg.state(id).tip, plain, "{id}");
+		}
+		assert!(
+			dlg.state("net_split")
+				.tip
+				.starts_with("Turn on Network, on the Graphs tab, to use this.\n\n")
+		);
+		// the remote session's why takes the same way in
+		dlg.watch_session(Watch::fixed(Session::Remote));
+		let tip = dlg.state("net_sample").tip;
+		assert!(
+			tip.starts_with("Reduce motion in remote session, on the General tab,"),
+			"{tip}"
+		);
 	}
 
 	// Test ID: dfsfs

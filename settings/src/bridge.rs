@@ -8,6 +8,7 @@ use knobs::{Control, Value};
 use crate::dialog::Dialog;
 use crate::live::Live;
 use crate::pick::{Field, Hsv};
+use crate::search::Target;
 
 /// What `qt.cpp` and the Rust side hand each other.
 #[cxx::bridge(namespace = "tukzmon")]
@@ -169,6 +170,35 @@ pub mod ffi {
 		percents: Vec<i32>,
 	}
 
+	/// A search result, as the window lists it.
+	#[derive(Debug)]
+	struct SearchHit {
+		/// Index of the tab it opens, in `dialog_tabs`.
+		tab: i32,
+		/// The row it goes to, or "" for the tab alone.
+		id: String,
+		/// Its path from the top tab down to its own label.
+		parts: Vec<String>,
+		/// The part with the matched letters in it.
+		marked: i32,
+		/// Where they are in that part, as start and end pairs counted in
+		/// UTF-16, the way a QString counts.
+		marks: Vec<i32>,
+	}
+
+	/// Where the last window closed, for one opened again soon after.
+	#[derive(Debug)]
+	struct WindowPlace {
+		/// False when there's none to go back to.
+		found: bool,
+		/// The path of the tab picked, such as "Themes".
+		tab: String,
+		/// The path of the tab it showed, such as "Themes/Outline".
+		shown: String,
+		/// How far its page was scrolled down.
+		scroll: i32,
+	}
+
 	extern "Rust" {
 		type Dialog;
 		fn dialog_title(d: &Dialog) -> String;
@@ -199,8 +229,14 @@ pub mod ffi {
 		fn section_order(d: &Dialog) -> Vec<String>;
 		fn reset_history(d: &Dialog) -> String;
 		fn reset_deletes_saved(d: &Dialog) -> bool;
+		/// What the search box finds for `query`, best first.
+		fn search_hits(d: &Dialog, query: &str) -> Vec<SearchHit>;
 		/// Looks again for a remote viewer. True when the session changed.
 		fn follow_session(d: &mut Dialog) -> bool;
+		/// Where the last window closed, if this one is to go back there.
+		fn place_kept(d: &Dialog) -> WindowPlace;
+		/// Keeps this window's place, as it closes, for the next one.
+		fn keep_place(d: &Dialog, tab: &str, shown: &str, scroll: i32);
 		/// How often to ask follow_session, in ms.
 		fn session_check_ms() -> u32;
 
@@ -259,6 +295,10 @@ pub mod ffi {
 		/// does.
 		#[allow(dead_code, reason = "only the tests ask")]
 		fn tabs_after_move(d: &mut Dialog, pick: &str, from: usize, to: usize) -> Vec<TabShown>;
+		/// Picks each tab named in `picks`, split at commas, in turn, and
+		/// gives each as `tabs_shown` does once it's picked.
+		#[allow(dead_code, reason = "only the tests ask")]
+		fn tabs_picked(d: &mut Dialog, picks: &str) -> Vec<TabShown>;
 		/// Moves graph list row `from` to `to`, and gives each section on its
 		/// page from the top, as "name left right": the right edge of what's
 		/// in its left column, and the left edge of what's beside it.
@@ -271,6 +311,11 @@ pub mod ffi {
 		#[allow(dead_code, reason = "only the tests ask")]
 		fn tabs_by_key(d: &mut Dialog, back: bool, from_page: bool, page_keys: bool)
 		-> Vec<String>;
+		/// Search, step by step, from the focus on open: Ctrl+F, typing,
+		/// Up and Down, Enter, a click, a tab picked, a query with no match,
+		/// and Esc twice. One line per step, as the test reads them.
+		#[allow(dead_code, reason = "only the tests ask")]
+		fn search_steps(d: &mut Dialog) -> Vec<String>;
 		/// Per section on Themes/Colors, "name left right": how far down its
 		/// box the left column's first row under the colors mode starts, and
 		/// the right column's first row. -1 for a column with none shown.
@@ -302,6 +347,13 @@ pub mod ffi {
 		/// "picker <text>" does the same in the first color picker.
 		#[allow(dead_code, reason = "only the tests ask")]
 		fn enter_on(d: &mut Dialog, button: &str) -> Vec<String>;
+		/// "window|picker key text" for each mnemonic in the window, on any
+		/// page, and in the first color picker, then per Alt+A, Alt+C and
+		/// Alt+O pressed in the first number box "Alt+key clicked after",
+		/// with the buttons it clicked and whether the window is "open" or
+		/// closed as "ok" or "cancel".
+		#[allow(dead_code, reason = "only the tests ask")]
+		fn footer_keys(d: &mut Dialog) -> Vec<String>;
 		/// Each graph list header with its tip, as "head: tip".
 		#[allow(dead_code, reason = "only the tests ask")]
 		fn list_head_tips(d: &mut Dialog) -> Vec<String>;
@@ -315,6 +367,13 @@ pub mod ffi {
 		/// typed text as the window was destroyed.
 		#[allow(dead_code, reason = "only the tests ask")]
 		fn teardown_while_typing(d: &mut Dialog) -> Vec<bool>;
+		/// For the search box, the first number box and the first color box,
+		/// "name click c again a drag g kept k": 1 when a click that gave it
+		/// the focus selected all of it, when a second click left a
+		/// selection, when a click dragged over part of it selected all, and
+		/// when that drag left a selection.
+		#[allow(dead_code, reason = "only the tests ask")]
+		fn click_selects(d: &mut Dialog) -> Vec<String>;
 		/// Per control that takes Tab, "class|name" with the name a screen
 		/// reader gives it, and "|label" for each label it has, then "title|"
 		/// and the first color picker's title.
@@ -356,7 +415,29 @@ pub mod ffi {
 		/// Tab steps through from the top.
 		#[allow(dead_code, reason = "only the tests ask")]
 		fn tab_walk(d: &mut Dialog, colors: bool, from: usize, to: usize) -> Vec<String>;
-		/// For the first slider, "handle h" and "box h", the heights of its
+		/// With the tab of that name shown, what Tab stops on from the search
+		/// box round to it again: "search", "tabs", a row's id, with " revert"
+		/// for its revert and ":" and the text for a button in it, a graph's
+		/// " revert" or " grip" in the graph list, or a bottom button's text.
+		#[allow(dead_code, reason = "only the tests ask")]
+		fn tab_chain(d: &mut Dialog, tab: &str) -> Vec<String>;
+		/// The wheel turned once over the first slider, its number box, and
+		/// the first dropdown on its page, first with the tab list focused
+		/// and then each focused itself: per turn "what same s scrolled c",
+		/// 1 when no value changed and when the page scrolled.
+		#[allow(dead_code, reason = "only the tests ask")]
+		fn wheel_steps(d: &mut Dialog) -> Vec<String>;
+		/// Opens the window, picks each tab named in `picks`, split at
+		/// commas, scrolls its page to `scroll`, types `search` in the search
+		/// box, and closes it by Cancel. Gives how far the page scrolled.
+		#[allow(dead_code, reason = "only the tests ask")]
+		fn close_at(d: &mut Dialog, picks: &str, scroll: i32, search: &str) -> i32;
+		/// Opens the window and gives "picked tab dim lines scroll n", with
+		/// the tab picked, the lines lit dimmer, joined by ",", and how far
+		/// the page is scrolled.
+		#[allow(dead_code, reason = "only the tests ask")]
+		fn opened_at(d: &mut Dialog) -> String;
+
 		/// handle and its number box, then its 0 to 1000 value after a click
 		/// on the track at 80% ("jump"), a click on the handle's edge ("grab"),
 		/// and a press on the track at 20% dragged to 50% ("drag").
@@ -619,6 +700,31 @@ fn follow_session(d: &mut Dialog) -> bool {
 	d.follow_session()
 }
 
+fn place_kept(d: &Dialog) -> ffi::WindowPlace {
+	d.place().map_or(
+		ffi::WindowPlace {
+			found: false,
+			tab: String::new(),
+			shown: String::new(),
+			scroll: 0,
+		},
+		|s| ffi::WindowPlace {
+			found: true,
+			tab: s.tab,
+			shown: s.shown,
+			scroll: i32::try_from(s.scroll).unwrap_or(i32::MAX),
+		},
+	)
+}
+
+fn keep_place(d: &Dialog, tab: &str, shown: &str, scroll: i32) {
+	d.keep_place(&crate::reopen::Spot {
+		tab: tab.to_string(),
+		shown: shown.to_string(),
+		scroll: i64::from(scroll),
+	});
+}
+
 fn session_check_ms() -> u32 {
 	u32::try_from(tukzmon_core::remote::CHECK_EVERY.as_millis()).unwrap_or(u32::MAX)
 }
@@ -629,6 +735,36 @@ fn reset_history(d: &Dialog) -> String {
 
 fn reset_deletes_saved(d: &Dialog) -> bool {
 	d.reset_deletes_saved()
+}
+
+fn search_hits(d: &Dialog, query: &str) -> Vec<ffi::SearchHit> {
+	let utf16 = |text: &str, at: usize| {
+		i32::try_from(text[..at].encode_utf16().count()).unwrap_or(i32::MAX)
+	};
+	crate::search::find(d, query)
+		.into_iter()
+		.map(|h| {
+			let part = &h.parts[h.marked];
+			let (tab, id) = match h.to {
+				Target::Tab(t) => (t, String::new()),
+				Target::Row(i) => {
+					let s = &d.spec().settings[i];
+					(s.tab, s.id.clone())
+				}
+			};
+			ffi::SearchHit {
+				tab: i32::try_from(tab).unwrap_or(-1),
+				id,
+				marks: h
+					.marks
+					.iter()
+					.flat_map(|&(a, b)| [utf16(part, a), utf16(part, b)])
+					.collect(),
+				marked: i32::try_from(h.marked).unwrap_or(-1),
+				parts: h.parts,
+			}
+		})
+		.collect()
 }
 
 fn live_clear(l: &mut Live) {
@@ -1150,6 +1286,56 @@ mod tests {
 		});
 	}
 
+	// Test ID: dfxv0
+	#[test]
+	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
+	fn themes_reopens_last_sub_tab() {
+		on_qt(|| {
+			let path = std::env::temp_dir().join(format!(
+				"test_tukzmon-settings_{}_last_sub_never_written.shcl",
+				std::process::id()
+			));
+			let mut d = Dialog::open(path).unwrap();
+			let picks = [
+				"Themes", "Outline", "General", "Themes", "Colors", "Graphs", "Themes",
+			];
+			let got = ffi::tabs_picked(&mut d, &picks.join(","));
+			let seen: Vec<(String, Vec<String>)> = got
+				.iter()
+				.map(|t| (t.label.trim().to_string(), t.dim.clone()))
+				.collect();
+			let want = [
+				("Themes", "Colors"),
+				("Outline", "Themes"),
+				("General", ""),
+				("Themes", "Outline"),
+				("Colors", "Themes"),
+				("Graphs", ""),
+				("Themes", "Colors"),
+			];
+			for ((label, dim), (want_label, want_dim)) in seen.iter().zip(want) {
+				assert_eq!(label, want_label, "{seen:?}");
+				let want_dim: Vec<&str> =
+					[want_dim].into_iter().filter(|w| !w.is_empty()).collect();
+				assert_eq!(dim, &want_dim, "{seen:?}");
+			}
+			// and the page under it is Outline's, with the theme's rows on top
+			let tab_of = |id: &str| d.spec().get(id).map(|s| s.tab);
+			let tabs = dialog_tabs(&d);
+			let outline = tabs.iter().position(|t| t.label == "Outline");
+			assert!(
+				got[3].rows.iter().any(|id| tab_of(id) == outline),
+				"{:?}",
+				got[3].rows
+			);
+			assert!(
+				got[3].rows.iter().any(|id| id == THEME),
+				"{:?}",
+				got[3].rows
+			);
+		});
+	}
+
 	// Test ID: dekn9
 	#[test]
 	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
@@ -1307,7 +1493,7 @@ mod tests {
 			let mut d = Dialog::open(path).unwrap();
 			assert_eq!(
 				ffi::bottom_buttons(&mut d),
-				["Reset history", "Cancel", "&Apply", "OK"]
+				["Reset history", "&Cancel", "&Apply", "&OK"]
 			);
 		});
 	}
@@ -1323,7 +1509,7 @@ mod tests {
 			));
 			let mut d = Dialog::open(path).unwrap();
 			let got = ffi::button_gaps(&mut d);
-			for want in ["Randomize", "Cancel", "OK", "&Yes"] {
+			for want in ["Randomize", "&Cancel", "&OK", "&Yes"] {
 				assert!(
 					got.iter().any(|g| g.starts_with(&format!("{want} "))),
 					"no {want} in {got:?}"
@@ -1349,7 +1535,7 @@ mod tests {
 			));
 			let mut d = Dialog::open(path).unwrap();
 			let got = ffi::button_heights(&mut d);
-			for want in ["Randomize", "Reset history", "OK", "&Yes"] {
+			for want in ["Randomize", "Reset history", "&OK", "&Yes"] {
 				assert!(
 					got.iter().any(|g| g.starts_with(&format!("{want} "))),
 					"no {want} in {got:?}"
@@ -1859,6 +2045,175 @@ mod tests {
 		});
 	}
 
+	/// The stops Tab should make for these rows, in this order: each one's
+	/// control while it counts, then its revert while that's live.
+	fn stops_for(d: &Dialog, ids: &[String]) -> Vec<String> {
+		let mut out = Vec::new();
+		for id in ids.iter().filter(|id| d.shown(id)) {
+			let s = d.state(id);
+			if s.counts {
+				out.push(id.clone());
+			}
+			if s.can_reset {
+				out.push(format!("{id} revert"));
+			}
+		}
+		out
+	}
+
+	/// `tab_chain`'s stops, with a row's parts in a row as one stop.
+	fn chain_on(d: &mut Dialog, tab: &str) -> Vec<String> {
+		let mut got = ffi::tab_chain(d, tab);
+		got.dedup();
+		got
+	}
+
+	// Test ID: dfxv1
+	#[test]
+	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
+	fn tab_follows_layout() {
+		on_qt(|| {
+			let path = std::env::temp_dir().join(format!(
+				"test_tukzmon-settings_{}_tab_chain_never_written.shcl",
+				std::process::id()
+			));
+			let mut d = Dialog::open(path).unwrap();
+			// live reverts on a line of 3 boxes, a slider and a dropdown
+			for (id, v) in [
+				("max_days", 3.0),
+				("max_hours", 2.0),
+				("max_minutes", 5.0),
+				("width", 120.0),
+			] {
+				assert!(d.set(id, &Value::Float(v)), "{id}");
+			}
+			assert!(d.set_text("time_axis", "linear"));
+			let rows = dialog_rows(&d);
+			let tabs = dialog_tabs(&d);
+			let tab = |name: &str| tabs.iter().position(|t| t.label == name).unwrap() as i32;
+			let on = |t: i32| -> Vec<String> {
+				rows.iter()
+					.filter(|r| r.tab == t && r.control != ffi::ControlKind::Heading && !r.in_list)
+					.map(|r| r.id.clone())
+					.collect()
+			};
+			let ends = ["Reset history", "Cancel", "Apply", "OK"];
+			let mut want = vec!["search".to_string(), "tabs".to_string()];
+			want.extend(stops_for(&d, &on(tab("General"))));
+			want.extend(ends.iter().map(ToString::to_string));
+			let got = chain_on(&mut d, "General");
+			assert_eq!(got, want);
+			let line = [
+				"max_days",
+				"max_days revert",
+				"max_hours",
+				"max_hours revert",
+			];
+			assert!(got.windows(4).any(|w| w == line), "{got:?}");
+
+			// on Colors, the theme's line, then each section in the graph
+			// order: its mode, its left column down, then its right column
+			let mut d = Dialog::open(d.path().to_path_buf()).unwrap();
+			let order = d.section_order();
+			let (left, right): (Vec<&ffi::RowInfo>, Vec<&ffi::RowInfo>) = rows
+				.iter()
+				.filter(|r| r.section == order[0] && r.control == ffi::ControlKind::Color)
+				.partition(|r| !r.beside);
+			for r in [left[0], right[0]] {
+				assert!(d.set_text(&r.id, "#123456"), "{}", r.id);
+			}
+			let mut want = Vec::new();
+			for g in &order {
+				let ids = |beside: bool| -> Vec<String> {
+					rows.iter()
+						.filter(|r| r.section == *g && r.beside == beside)
+						.filter(|r| r.control != ffi::ControlKind::Heading)
+						.map(|r| r.id.clone())
+						.collect()
+				};
+				want.extend(stops_for(&d, &ids(false)));
+				want.extend(stops_for(&d, &ids(true)));
+			}
+			let got = chain_on(&mut d, "Colors");
+			let colors = tab("Colors");
+			let page: Vec<String> = got
+				.iter()
+				.filter(|g| {
+					let id = g.split([' ', ':']).next().unwrap_or_default();
+					rows.iter().any(|r| r.id == id && r.tab == colors)
+				})
+				.cloned()
+				.collect();
+			assert_eq!(page, want, "{got:?}");
+			assert_eq!(&got[..3], ["search", "tabs", THEME], "{got:?}");
+			assert!(got.ends_with(&ends.map(String::from)), "{got:?}");
+			assert!(
+				page.contains(&format!("{} revert", right[0].id)),
+				"{page:?}"
+			);
+		});
+	}
+
+	// Test ID: dfxv3
+	#[test]
+	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
+	fn wheel_scrolls_page() {
+		on_qt(|| {
+			let path = std::env::temp_dir().join(format!(
+				"test_tukzmon-settings_{}_wheel_never_written.shcl",
+				std::process::id()
+			));
+			let mut d = Dialog::open(path).unwrap();
+			let mut want = Vec::new();
+			for focused in ["", " focused"] {
+				for what in ["slider", "number", "dropdown"] {
+					want.push(format!("{what}{focused} same 1 scrolled 1"));
+				}
+			}
+			assert_eq!(ffi::wheel_steps(&mut d), want);
+			assert!(!d.dirty());
+		});
+	}
+
+	// Test ID: dfxv5
+	#[test]
+	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
+	fn reopen_goes_back() {
+		on_qt(|| {
+			let dir = std::env::temp_dir().join(format!(
+				"test_tukzmon-settings_{}_reopen_window",
+				std::process::id()
+			));
+			let _ = std::fs::remove_dir_all(&dir);
+			let place = dir.join("state/settings-window.shcl");
+			let mut d = Dialog::open(dir.join("never_written.shcl")).unwrap();
+			assert_eq!(ffi::opened_at(&mut d), "picked General dim  scroll 0");
+			d.keep_place_in(place.clone());
+			assert_eq!(ffi::opened_at(&mut d), "picked General dim  scroll 0");
+			let at = ffi::close_at(&mut d, "Colors", 300, "");
+			assert_eq!(at, 300);
+			assert!(place.exists());
+			assert_eq!(
+				ffi::opened_at(&mut d),
+				"picked Colors dim Themes scroll 300"
+			);
+			// results showing at the close don't count, but the tab under them does
+			assert_eq!(ffi::close_at(&mut d, "Outline,Themes", 0, "cpu"), 0);
+			assert_eq!(ffi::opened_at(&mut d), "picked Themes dim Outline scroll 0");
+			// over a minute old, or unreadable, it opens as usual
+			ffi::close_at(&mut d, "Colors", 120, "");
+			let text = std::fs::read_to_string(&place).unwrap();
+			let mut doc = shcl::Document::parse(&text);
+			let closed = doc.get_int("closed").unwrap();
+			let _ = doc.set_int("closed", closed - 61);
+			std::fs::write(&place, doc.to_canonical()).unwrap();
+			assert_eq!(ffi::opened_at(&mut d), "picked General dim  scroll 0");
+			std::fs::write(&place, "tab: [\n").unwrap();
+			assert_eq!(ffi::opened_at(&mut d), "picked General dim  scroll 0");
+			std::fs::remove_dir_all(&dir).unwrap();
+		});
+	}
+
 	// Test ID: dep6b
 	#[test]
 	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
@@ -1916,6 +2271,27 @@ mod tests {
 			let mut d = Dialog::open(path).unwrap();
 			// the box's handler would touch rows already freed
 			assert_eq!(ffi::teardown_while_typing(&mut d), [true, true, false]);
+		});
+	}
+
+	// Test ID: dfxv2
+	#[test]
+	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
+	fn click_selects_all() {
+		on_qt(|| {
+			let path = std::env::temp_dir().join(format!(
+				"test_tukzmon-settings_{}_click_selects_never_written.shcl",
+				std::process::id()
+			));
+			let mut d = Dialog::open(path).unwrap();
+			assert_eq!(
+				ffi::click_selects(&mut d),
+				[
+					"search click 1 again 0 drag 0 kept 1",
+					"number click 1 again 0 drag 0 kept 1",
+					"color click 1 again 0 drag 0 kept 1",
+				]
+			);
 		});
 	}
 
@@ -1997,6 +2373,47 @@ mod tests {
 					std::fs::remove_file(&path).unwrap();
 				}
 			}
+		});
+	}
+
+	// Test ID: dfxtz
+	#[test]
+	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
+	fn footer_mnemonics() {
+		on_qt(|| {
+			let path = std::env::temp_dir().join(format!(
+				"test_tukzmon-settings_{}_footer_keys.shcl",
+				std::process::id()
+			));
+			let mut d = Dialog::open(path.clone()).unwrap();
+			d.set("width", &Value::Float(120.0));
+			let got = ffi::footer_keys(&mut d);
+			let mnemonics: Vec<&String> = got.iter().filter(|g| !g.starts_with("Alt+")).collect();
+			for (top, key, text) in [
+				("window", "Alt+C", "Cancel"),
+				("window", "Alt+A", "Apply"),
+				("window", "Alt+O", "OK"),
+				("picker", "Alt+C", "Cancel"),
+				("picker", "Alt+O", "OK"),
+			] {
+				let on_key: Vec<&&String> = mnemonics
+					.iter()
+					.filter(|g| g.starts_with(&format!("{top} {key} ")))
+					.collect();
+				assert_eq!(on_key, [&&format!("{top} {key} {text}")], "{got:?}");
+			}
+			let pressed: Vec<&str> = got
+				.iter()
+				.filter(|g| g.starts_with("Alt+"))
+				.map(String::as_str)
+				.collect();
+			assert_eq!(
+				pressed,
+				["Alt+A Apply open", "Alt+C Cancel cancel", "Alt+O OK ok"],
+				"{got:?}"
+			);
+			assert!(path.exists());
+			std::fs::remove_file(&path).unwrap();
 		});
 	}
 
@@ -2275,6 +2692,56 @@ mod tests {
 				let got = ffi::tabs_by_key(&mut d, true, from_page, false);
 				assert_eq!(got, back, "from the page: {from_page}");
 			}
+		});
+	}
+
+	// Test ID: dfxsx
+	#[test]
+	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
+	fn search_finds_and_goes() {
+		on_qt(|| {
+			let path = std::env::temp_dir().join(format!(
+				"test_tukzmon-settings_{}_search_never_written.shcl",
+				std::process::id()
+			));
+			let mut d = Dialog::open(path).unwrap();
+			let got = ffi::search_steps(&mut d);
+			let step = |lead: &str| {
+				got.iter()
+					.find(|s| s.starts_with(lead))
+					.unwrap_or_else(|| panic!("no {lead}: {got:#?}"))
+					.clone()
+			};
+			assert_eq!(got[0], "open QLineEdit|Search");
+			assert_eq!(step("ctrl+f"), "ctrl+f QLineEdit|Search");
+			let found = step("results");
+			assert!(
+				found.contains("row 0 first Themes > Colors > CPU > Background > Border"),
+				"{found}"
+			);
+			assert!(found.ends_with("nomatch 0 size same"), "{found}");
+			assert_eq!(step("again"), "again QLineEdit|Search picked 'border'");
+			assert!(step("down").contains(" row 2 "), "{got:#?}");
+			assert!(step("up").contains(" row 1 "), "{got:#?}");
+			assert_eq!(
+				step("enter"),
+				"enter tab Colors focus QLineEdit|Battery Plugged in seen 1 lit 1 box '' searching 0 size same"
+			);
+			assert_eq!(step("faded"), "faded 1 after long");
+			assert_eq!(
+				step("click"),
+				"click tab General focus QCheckBox|Keep across restarts seen 1 lit 1 box '' searching 0 size same"
+			);
+			let picked = step("picked");
+			assert!(picked.starts_with("picked tab Graphs "), "{picked}");
+			assert!(picked.contains("box '' searching 0"), "{picked}");
+			let none = got.iter().rfind(|s| s.starts_with("results")).unwrap();
+			assert_eq!(none, "results 0 row -1 first  nomatch 1 size same");
+			assert_eq!(
+				step("esc box"),
+				"esc box '' searching 0 open 1 focus QLineEdit|Search"
+			);
+			assert_eq!(step("esc open"), "esc open 0 cancel");
 		});
 	}
 

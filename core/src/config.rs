@@ -151,6 +151,30 @@ pub fn shown_when(id: &str) -> Option<(&'static str, &'static str)> {
 	.map(|(_, on, key)| (on.as_str(), key.as_str()))
 }
 
+/// Other words a search finds a row by, from `aliases: "a, b"`. A heading
+/// that repeats its tab's title lends them to the tab.
+pub fn aliases(id: &str) -> &'static [String] {
+	static ALIASES: OnceLock<Vec<(String, Vec<String>)>> = OnceLock::new();
+	ALIASES
+		.get_or_init(|| {
+			row_texts("aliases")
+				.into_iter()
+				.map(|(row, v)| {
+					let words = v
+						.split(',')
+						.map(str::trim)
+						.filter(|w| !w.is_empty())
+						.map(str::to_string)
+						.collect();
+					(row, words)
+				})
+				.collect()
+		})
+		.iter()
+		.find(|(row, _)| row == id)
+		.map_or(&[], |(_, words)| words.as_slice())
+}
+
 /// Builds in the test blur radius rows, horizontal and vertical, and draws
 /// with them. Off, the settings window hides them and nothing is blurred.
 pub const BLUR_TEST: bool = true;
@@ -175,6 +199,7 @@ const KNOBS_ROW_KEYS: &[&str] = &[
 	"group",
 	"indent",
 	"label",
+	"list",
 	"option_labels",
 	"options",
 	"path",
@@ -188,6 +213,7 @@ const KNOBS_ROW_KEYS: &[&str] = &[
 	"whole",
 ];
 const OUR_ROW_KEYS: &[&str] = &[
+	"aliases",
 	"beside",
 	"graph",
 	"line_label",
@@ -1370,6 +1396,32 @@ mod tests {
 		}
 		assert_eq!(slider_range("width"), Some((24.0, 1024.0)));
 		assert_eq!(slider_range("spikes"), None);
+	}
+
+	// Test ID: dfxsq
+	#[test]
+	fn aliases_read_as_one_text() {
+		let doc = spec_doc();
+		let named: Vec<String> = doc
+			.paths()
+			.into_iter()
+			.filter_map(|p| {
+				Some(
+					p.strip_suffix(".aliases")?
+						.strip_prefix("settings.")?
+						.to_string(),
+				)
+			})
+			.collect();
+		assert!(named.len() >= 20, "{named:?}");
+		// unquoted, shcl reads a list, which get_string turns down
+		for id in &named {
+			assert!(!aliases(id).is_empty(), "{id}: quote its aliases");
+			assert!(spec().get(id).is_some(), "{id}");
+		}
+		assert_eq!(aliases("show_memory"), ["ram"]);
+		assert_eq!(aliases("theme").len(), 3);
+		assert!(aliases("spikes_no_such_row").is_empty());
 	}
 
 	// Test ID: debhh
