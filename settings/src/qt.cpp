@@ -457,8 +457,8 @@ public:
 			form->addRow(qs(state.labels[i]), box);
 		}
 
-		auto *cancel = new QPushButton("Cancel");
-		auto *ok = new QPushButton("OK");
+		auto *cancel = new QPushButton("&Cancel");
+		auto *ok = new QPushButton("&OK");
 		// Cancel stays auto default, so Enter on it cancels
 		ok->setDefault(true);
 		cancel->setToolTip("Put the color back as it was, and close.");
@@ -1015,9 +1015,9 @@ public:
 		connect(resetButton, &QPushButton::clicked, this, [this] { resetHistory(); });
 
 		// Cancel stands a little apart from the 2 that save
-		auto *cancel = new QPushButton("Cancel");
+		auto *cancel = new QPushButton("&Cancel");
 		applyButton = new QPushButton("&Apply");
-		auto *closeButton = new QPushButton("OK");
+		auto *closeButton = new QPushButton("&OK");
 		cancel->setToolTip("Discard every change and close Settings.");
 		applyButton->setToolTip("Save changes now, without closing Settings.");
 		closeButton->setToolTip("Save changes and close Settings.");
@@ -3203,6 +3203,64 @@ rust::Vec<rust::String> enter_on(Dialog &d, rust::Str button) {
 	return out;
 }
 
+rust::Vec<rust::String> footer_keys(Dialog &d) {
+	const App app("offscreen");
+	rust::Vec<rust::String> out;
+	{
+		Window w(d);
+		auto pick = w.firstPicker();
+		for (QWidget *top : std::initializer_list<QWidget *>{&w, pick.get()}) {
+			if (!top)
+				continue;
+			for (QWidget *c : top->findChildren<QWidget *>()) {
+				// the picker is the window's child
+				if (c->window() != top)
+					continue;
+				QString text;
+				if (auto *b = qobject_cast<QAbstractButton *>(c))
+					text = b->text();
+				else if (auto *l = qobject_cast<QLabel *>(c); l && l->buddy())
+					text = l->text();
+				const QKeySequence key = QKeySequence::mnemonic(text);
+				if (!key.isEmpty())
+					out.push_back(rust::String(QString("%1 %2 %3")
+							.arg(top == &w ? "window" : "picker", key.toString(), text.remove('&'))
+							.toStdString()));
+			}
+		}
+		if (pick)
+			pick->reject();
+	}
+	for (const auto &[key, name] : {std::pair{Qt::Key_A, "A"}, std::pair{Qt::Key_C, "C"}, std::pair{Qt::Key_O, "O"}}) {
+		Window w(d);
+		w.show();
+		w.activateWindow();
+		tukzmon::App::processEvents();
+		if (QWidget *box = w.firstBox(true))
+			box->setFocus();
+		tukzmon::App::processEvents();
+		QStringList clicked;
+		for (auto *b : w.findChildren<QPushButton *>())
+			QObject::connect(b, &QPushButton::clicked, &w,
+				[&clicked, b] { clicked << QString(b->text()).remove('&'); });
+		QWidget *to = QApplication::focusWidget() ? QApplication::focusWidget() : &w;
+		const QString typed = QString(name).toLower();
+		QKeyEvent down(QEvent::KeyPress, key, Qt::AltModifier, typed);
+		QKeyEvent up(QEvent::KeyRelease, key, Qt::AltModifier, typed);
+		QApplication::sendEvent(to, &down);
+		QApplication::sendEvent(to, &up);
+		// a mnemonic clicks the way animateClick does, after a moment
+		QElapsedTimer t;
+		t.start();
+		while (clicked.isEmpty() && t.elapsed() < 1000)
+			tukzmon::App::processEvents(QEventLoop::AllEvents, 20);
+		const char *closed = w.result() == QDialog::Accepted ? "ok" : "cancel";
+		out.push_back(rust::String(
+			QString("Alt+%1 %2 %3").arg(name, clicked.join(","), w.isVisible() ? "open" : closed).toStdString()));
+	}
+	return out;
+}
+
 rust::Vec<rust::String> list_head_tips(Dialog &d) {
 	const App app("offscreen");
 	const Window w(d);
@@ -3787,7 +3845,7 @@ rust::Vec<rust::String> exit_on_close(Dialog &d) {
 			closed = true;
 			if (way == "cancel") {
 				for (auto *b : w.findChildren<QPushButton *>())
-					if (b->isVisible() && b->text() == "Cancel") {
+					if (b->isVisible() && b->text() == "&Cancel") {
 						b->click();
 						return;
 					}

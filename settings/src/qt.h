@@ -25,6 +25,7 @@ rust::Vec<rust::String> tab_row_spots(Dialog &d, rust::Str tab);
 rust::Vec<rust::String> list_cells(Dialog &d);
 rust::Vec<rust::String> bottom_buttons(Dialog &d);
 rust::Vec<rust::String> enter_on(Dialog &d, rust::Str button);
+rust::Vec<rust::String> footer_keys(Dialog &d);
 rust::Vec<rust::String> list_head_tips(Dialog &d);
 rust::Vec<bool> apply_while_typing(Dialog &d, bool number);
 rust::Vec<bool> teardown_while_typing(Dialog &d);

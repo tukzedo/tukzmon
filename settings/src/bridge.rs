@@ -326,6 +326,13 @@ pub mod ffi {
 		/// "picker <text>" does the same in the first color picker.
 		#[allow(dead_code, reason = "only the tests ask")]
 		fn enter_on(d: &mut Dialog, button: &str) -> Vec<String>;
+		/// "window|picker key text" for each mnemonic in the window, on any
+		/// page, and in the first color picker, then per Alt+A, Alt+C and
+		/// Alt+O pressed in the first number box "Alt+key clicked after",
+		/// with the buttons it clicked and whether the window is "open" or
+		/// closed as "ok" or "cancel".
+		#[allow(dead_code, reason = "only the tests ask")]
+		fn footer_keys(d: &mut Dialog) -> Vec<String>;
 		/// Each graph list header with its tip, as "head: tip".
 		#[allow(dead_code, reason = "only the tests ask")]
 		fn list_head_tips(d: &mut Dialog) -> Vec<String>;
@@ -1361,7 +1368,7 @@ mod tests {
 			let mut d = Dialog::open(path).unwrap();
 			assert_eq!(
 				ffi::bottom_buttons(&mut d),
-				["Reset history", "Cancel", "&Apply", "OK"]
+				["Reset history", "&Cancel", "&Apply", "&OK"]
 			);
 		});
 	}
@@ -1377,7 +1384,7 @@ mod tests {
 			));
 			let mut d = Dialog::open(path).unwrap();
 			let got = ffi::button_gaps(&mut d);
-			for want in ["Randomize", "Cancel", "OK", "&Yes"] {
+			for want in ["Randomize", "&Cancel", "&OK", "&Yes"] {
 				assert!(
 					got.iter().any(|g| g.starts_with(&format!("{want} "))),
 					"no {want} in {got:?}"
@@ -1403,7 +1410,7 @@ mod tests {
 			));
 			let mut d = Dialog::open(path).unwrap();
 			let got = ffi::button_heights(&mut d);
-			for want in ["Randomize", "Reset history", "OK", "&Yes"] {
+			for want in ["Randomize", "Reset history", "&OK", "&Yes"] {
 				assert!(
 					got.iter().any(|g| g.starts_with(&format!("{want} "))),
 					"no {want} in {got:?}"
@@ -2051,6 +2058,47 @@ mod tests {
 					std::fs::remove_file(&path).unwrap();
 				}
 			}
+		});
+	}
+
+	// Test ID: dfxtz
+	#[test]
+	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
+	fn footer_mnemonics() {
+		on_qt(|| {
+			let path = std::env::temp_dir().join(format!(
+				"test_tukzmon-settings_{}_footer_keys.shcl",
+				std::process::id()
+			));
+			let mut d = Dialog::open(path.clone()).unwrap();
+			d.set("width", &Value::Float(120.0));
+			let got = ffi::footer_keys(&mut d);
+			let mnemonics: Vec<&String> = got.iter().filter(|g| !g.starts_with("Alt+")).collect();
+			for (top, key, text) in [
+				("window", "Alt+C", "Cancel"),
+				("window", "Alt+A", "Apply"),
+				("window", "Alt+O", "OK"),
+				("picker", "Alt+C", "Cancel"),
+				("picker", "Alt+O", "OK"),
+			] {
+				let on_key: Vec<&&String> = mnemonics
+					.iter()
+					.filter(|g| g.starts_with(&format!("{top} {key} ")))
+					.collect();
+				assert_eq!(on_key, [&&format!("{top} {key} {text}")], "{got:?}");
+			}
+			let pressed: Vec<&str> = got
+				.iter()
+				.filter(|g| g.starts_with("Alt+"))
+				.map(String::as_str)
+				.collect();
+			assert_eq!(
+				pressed,
+				["Alt+A Apply open", "Alt+C Cancel cancel", "Alt+O OK ok"],
+				"{got:?}"
+			);
+			assert!(path.exists());
+			std::fs::remove_file(&path).unwrap();
 		});
 	}
 
