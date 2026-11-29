@@ -22,6 +22,30 @@ This is a product backlog just for pre-v1.0.0 release. After that, bugs, feature
 
 Sorted per the notes in [Template](#template).
 
+- CICD gap: The default, quick and long runs don't end with a publish step
+	- ID: 2026112911490359
+	- Type: Task
+	- Status: Waiting on a full CICD run
+	- Target version: v1.0.0-beta.2
+	- Needs external testing: The next default run by hand. Its Publish step commits only what the run changed, with the message given, and pushes.
+	- Priority|Severity: Avg
+	- Opened: 20261129-114903
+	- Opened by: t00mietum
+	- Parent ID: 2026102416252892
+	- Requirements:
+		- The default run, `--quick` and `--long` end with a step that commits and pushes, with the `--message` text.
+		- It commits only the tracked files the run changed, never another session's edits.
+		- Without `--message` or `--quiet`, the run asks for the message at the start, and Ctrl+C stops it.
+	- Progress log:
+		- A Publish step runs last. It commits the files a step changed that matched HEAD before that step, then syncs again and pushes. Format may change the sources, Demo the gif, and any build `Cargo.lock`.
+		- A blank answer, `--quiet`, or no terminal takes "cicd run". `--no-publish` turns it off. The backlog and merge gate runs never publish.
+		- Verified: dfz63 passes, and failed with the check on edits from before the step taken out. The pipeline's bash tests pass.
+	- Decisions:
+		- A file edited before the step that changed it is left uncommitted, since it may be someone else's work.
+		- New files aren't committed, since no step makes one that belongs in the repo.
+	- Branch: pubstage
+	- Test case: `publish_takes_run_files` (dfz63), in `cicd/tests/guards.bash`.
+
 - Installer script for a direct install
 	- ID: 2026110310450005
 	- Type: Feature
@@ -142,22 +166,6 @@ Sorted per the notes in [Template](#template).
 		- A box that isn't there is a SKIP, and `--no-remote` turns the step off.
 		- It goes in the default run if it fits the 30 minute target, and in `--long` if it doesn't.
 	- Note: The same check was run by hand for 2026110310450006 on 20261119. Notes on it are in detail_backlog.md under this item's ID.
-
-- CICD gap: Dependabot opens pull requests against main
-	- ID: 2026112909560000
-	- Type: Task
-	- Status: Queued
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Avg
-	- Opened: 20261129-095600
-	- Opened by: t00mietum
-	- Parent ID: 2026102416252898
-	- Requirements:
-		- Take the fixes from pull requests 1 and 2 into `dev`: markdownlint-cli with the smol-toml and js-yaml that fix their advisories, in the container's lock file and the pinned version.
-		- Close both pull requests, and turn off Dependabot's security update pull requests on the repo. Its alerts can stay on.
-	- Decisions:
-		- No Dependabot pull requests, per the Rust pipeline rules. Bumps are a local pass, and the advisory scan covers the crates.
-	- Note: Both have been open since 20261108.
 
 - CICD gap: Old build output in the target folders is never pruned
 	- ID: 2026112909315899
@@ -3460,6 +3468,32 @@ Sorted per the notes in [Template](#template).
 	- Acceptance signoff: Self-closed: dfsft failed with dfsfs's ignore taken off, and passes with it. dfsfv passes with the new runner. Under Miri, df3nh passed in 34 minutes and dfsfs was skipped, and the log was kept with each module's time. The quick gate passed.
 	- Closed: 20261125-111900
 
+- CICD gap: Dependabot opens pull requests against main
+	- ID: 2026112909560000
+	- Type: Task
+	- Status: Closed
+	- Closed reason: Done
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Avg
+	- Opened: 20261129-095600
+	- Opened by: t00mietum
+	- Parent ID: 2026102416252898
+	- Requirements:
+		- Take the fixes from pull requests 1 and 2 into `dev`: markdownlint-cli with the smol-toml and js-yaml that fix their advisories, in the container's lock file and the pinned version.
+		- Close both pull requests, and turn off Dependabot's security update pull requests on the repo. Its alerts can stay on.
+	- Decisions:
+		- No Dependabot pull requests, per the Rust pipeline rules. Bumps are a local pass, and the advisory scan covers the crates.
+		- markdownlint-cli went to 0.50.1, newer than the pull requests' 0.50.0, which still had 2 moderate advisories.
+		- 4 low KaTeX advisories are left, through markdownlint's math parsing. markdownlint-cli has no release without them, short of going back to 0.43. It only reads the repo's own docs.
+	- Progress log:
+		- The container's lock file and the pinned version are at markdownlint-cli 0.50.1. Both pull requests are closed with their branches, and Dependabot's security update pull requests are off. Its alerts are still on.
+		- Verified: `npm audit` on the new lock file finds only the 4 low ones. The quick gate's lint passed in the rebuilt image.
+	- Branch: pubstage
+	- Test case: None. It's a version bump, and the Lint step runs markdownlint from the rebuilt image.
+	- Acceptance signoff: Self-closed: mechanical.
+	- Closed: 20261129-115500
+	- Note: Both had been open since 20261108.
+
 - CICD gap: Remote sync stops on a branch that has diverged from upstream
 	- ID: 2026112909315900
 	- Type: Task
@@ -6745,6 +6779,7 @@ Sorted per the notes in [Template](#template).
 		- Dogfood is `utility/dev-install.bash`. A panel plugin has to be installed where the panel loads it, so the synced dogfood folder, which is for programs a person runs, doesn't fit.
 		- There's no `dogfood_tukzmon.ps1` launcher either. The panel starts the plugin and the plugin starts tukzmon-settings, so there's nothing for a person to launch.
 		- There's no publish step yet, since none was asked for.
+			- Superseded by 2026112911490359 (20261129): the default run, `--quick` and `--long` end with a publish step.
 	- Branch: round-1025
 	- Verified: 2026-10-26, `cicd/cicd.bash` with no options passed all 13 steps in 2m08s on b23, Dogfood included, with `xfce4-panel` on PATH as a stand-in that logged `--restart` instead of restarting the live panel. b23 now has build defnz installed, and the panel loads it at its next restart.
 	- Test case: None in the repo. `cicd/cicd.bash` with no options, all 13 steps at PASS, is the check.
