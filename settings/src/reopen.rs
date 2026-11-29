@@ -30,13 +30,7 @@ pub struct Spot {
 /// `$XDG_STATE_HOME/tukzmon/settings-window.shcl`, else in
 /// `~/.local/state/tukzmon`.
 pub fn default_file() -> PathBuf {
-	std::env::var_os("XDG_STATE_HOME")
-		.filter(|v| !v.is_empty())
-		.map(PathBuf::from)
-		.or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))
-		.unwrap_or_else(|| PathBuf::from("."))
-		.join("tukzmon")
-		.join("settings-window.shcl")
+	std::env::var_os("XDG_STATE_HOME").filter(|v| !v.is_empty()).map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state"))).unwrap_or_else(|| PathBuf::from(".")).join("tukzmon").join("settings-window.shcl")
 }
 
 fn secs(t: SystemTime) -> Option<i64> {
@@ -54,11 +48,7 @@ pub fn load(file: &Path, now: SystemTime) -> Option<Spot> {
 	if !(0..=keep).contains(&age) {
 		return None;
 	}
-	Some(Spot {
-		tab: doc.get_string("tab").ok()?,
-		shown: doc.get_string("shown").unwrap_or_default(),
-		scroll: doc.get_int("scroll").unwrap_or(0).max(0),
-	})
+	Some(Spot { tab: doc.get_string("tab").ok()?, shown: doc.get_string("shown").unwrap_or_default(), scroll: doc.get_int("scroll").unwrap_or(0).max(0) })
 }
 
 /// Writes `spot` to `file` as closed at `now`, making its folder. A failure
@@ -84,10 +74,7 @@ mod tests {
 	use super::*;
 
 	fn scratch(name: &str) -> PathBuf {
-		let dir = std::env::temp_dir().join(format!(
-			"test_tukzmon-settings_{}_reopen_{name}",
-			std::process::id()
-		));
+		let dir = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_reopen_{name}", std::process::id()));
 		let _ = std::fs::remove_dir_all(&dir);
 		dir
 	}
@@ -98,11 +85,7 @@ mod tests {
 	fn kept_for_a_minute() {
 		let dir = scratch("minute");
 		let file = dir.join("state/settings-window.shcl");
-		let spot = Spot {
-			tab: "Themes".into(),
-			shown: "Themes/Outline".into(),
-			scroll: 240,
-		};
+		let spot = Spot { tab: "Themes".into(), shown: "Themes/Outline".into(), scroll: 240 };
 		let at = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
 		assert_eq!(load(&file, at), None);
 		save(&file, &spot, at);
@@ -120,14 +103,7 @@ mod tests {
 			assert_eq!(load(&file, at), None, "{junk:?}");
 		}
 		std::fs::write(&file, "tab: General\nclosed: 1800000000\nscroll: -4\n").unwrap();
-		assert_eq!(
-			load(&file, at),
-			Some(Spot {
-				tab: "General".into(),
-				shown: String::new(),
-				scroll: 0
-			})
-		);
+		assert_eq!(load(&file, at), Some(Spot { tab: "General".into(), shown: String::new(), scroll: 0 }));
 		std::fs::remove_dir_all(&dir).unwrap();
 	}
 }

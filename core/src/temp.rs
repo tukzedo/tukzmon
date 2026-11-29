@@ -11,26 +11,13 @@ const HWMON: &str = "/sys/class/hwmon";
 /// one's number and label, lowest number first. None for a driver that
 /// isn't a CPU's.
 fn package_sensors(driver: &str, sensors: &[(u32, Option<&str>)]) -> Vec<u32> {
-	let labeled = |want: &str| {
-		sensors
-			.iter()
-			.find(|(_, label)| *label == Some(want))
-			.map(|(n, _)| *n)
-	};
+	let labeled = |want: &str| sensors.iter().find(|(_, label)| *label == Some(want)).map(|(n, _)| *n);
 	let first = || sensors.first().map(|(n, _)| *n);
 	match driver {
-		"coretemp" => sensors
-			.iter()
-			.filter(|(_, label)| label.is_some_and(|l| l.starts_with("Package id")))
-			.map(|(n, _)| *n)
-			.collect(),
+		"coretemp" => sensors.iter().filter(|(_, label)| label.is_some_and(|l| l.starts_with("Package id"))).map(|(n, _)| *n).collect(),
 		// Tctl can have an offset for the fans on early Zen, and Tdie shows
 		// up only then. Before Zen there are no labels.
-		"k10temp" | "zenpower" => labeled("Tdie")
-			.or_else(|| labeled("Tctl"))
-			.or_else(first)
-			.into_iter()
-			.collect(),
+		"k10temp" | "zenpower" => labeled("Tdie").or_else(|| labeled("Tctl")).or_else(first).into_iter().collect(),
 		// Arm boards, with one sensor for the whole chip
 		"cpu_thermal" | "cpu0_thermal" | "soc_thermal" => first().into_iter().collect(),
 		_ => Vec::new(),
@@ -66,10 +53,7 @@ fn sensors_in(dir: &str, buf: &mut String) -> Vec<(u32, Option<String>)> {
 	let mut numbers: Vec<u32> = entries
 		.filter_map(|e| {
 			let name = e.ok()?.file_name().into_string().ok()?;
-			name.strip_prefix("temp")?
-				.strip_suffix("_input")?
-				.parse()
-				.ok()
+			name.strip_prefix("temp")?.strip_suffix("_input")?.parse().ok()
 		})
 		.collect();
 	numbers.sort_unstable();
@@ -113,13 +97,11 @@ impl TempReader {
 		let mut inputs = Vec::new();
 		let mut crit: Option<f32> = None;
 		for dir in hwmon_dirs(class) {
-			let Some(driver) = slurp(&format!("{dir}/name"), &mut buf).map(|s| s.trim().to_owned())
-			else {
+			let Some(driver) = slurp(&format!("{dir}/name"), &mut buf).map(|s| s.trim().to_owned()) else {
 				continue;
 			};
 			let sensors = sensors_in(&dir, &mut buf);
-			let labeled: Vec<(u32, Option<&str>)> =
-				sensors.iter().map(|(n, l)| (*n, l.as_deref())).collect();
+			let labeled: Vec<(u32, Option<&str>)> = sensors.iter().map(|(n, l)| (*n, l.as_deref())).collect();
 			for n in package_sensors(&driver, &labeled) {
 				let level = slurp(&format!("{dir}/temp{n}_crit"), &mut buf).and_then(degrees);
 				if let Some(c) = level.filter(|c| *c > 0.0) {
@@ -147,11 +129,7 @@ impl Collector<2> for TempReader {
 	fn read(&mut self) -> Option<[f32; 2]> {
 		let buf = &mut self.buf;
 		let limit = self.crit.unwrap_or(CRIT_UNKNOWN);
-		self.inputs
-			.iter_mut()
-			.filter_map(|input| input.read(buf).and_then(degrees))
-			.reduce(f32::max)
-			.map(|x| [x.min(limit), (x - limit).max(0.0)])
+		self.inputs.iter_mut().filter_map(|input| input.read(buf).and_then(degrees)).reduce(f32::max).map(|x| [x.min(limit), (x - limit).max(0.0)])
 	}
 }
 
@@ -163,11 +141,7 @@ mod tests {
 	// Test ID: defnm
 	#[test]
 	fn package_sensor_per_driver() {
-		let intel = [
-			(1, Some("Package id 0")),
-			(2, Some("Core 0")),
-			(3, Some("Core 1")),
-		];
+		let intel = [(1, Some("Package id 0")), (2, Some("Core 0")), (3, Some("Core 1"))];
 		assert_eq!(package_sensors("coretemp", &intel), [1]);
 		let zen = [(1, Some("Tctl")), (3, Some("Tccd1")), (4, Some("Tccd2"))];
 		assert_eq!(package_sensors("k10temp", &zen), [1]);
@@ -187,23 +161,7 @@ mod tests {
 	// Test ID: defnn
 	#[test]
 	fn package_only() {
-		let t = Tree::new(
-			"temp_zen",
-			&[
-				("hwmon/hwmon0/name", "acpitz\n"),
-				("hwmon/hwmon0/temp1_input", "90000\n"),
-				("hwmon/hwmon1/name", "nvme\n"),
-				("hwmon/hwmon1/temp1_input", "95000\n"),
-				("hwmon/hwmon1/temp1_crit", "84850\n"),
-				("hwmon/hwmon1/temp1_label", "Composite\n"),
-				("hwmon/hwmon5/name", "k10temp\n"),
-				("hwmon/hwmon5/temp1_input", "48250\n"),
-				("hwmon/hwmon5/temp1_label", "Tctl\n"),
-				("hwmon/hwmon5/temp3_input", "70000\n"),
-				("hwmon/hwmon5/temp3_label", "Tccd1\n"),
-				("hwmon/hwmon7/name", "hidpp_battery_1\n"),
-			],
-		);
+		let t = Tree::new("temp_zen", &[("hwmon/hwmon0/name", "acpitz\n"), ("hwmon/hwmon0/temp1_input", "90000\n"), ("hwmon/hwmon1/name", "nvme\n"), ("hwmon/hwmon1/temp1_input", "95000\n"), ("hwmon/hwmon1/temp1_crit", "84850\n"), ("hwmon/hwmon1/temp1_label", "Composite\n"), ("hwmon/hwmon5/name", "k10temp\n"), ("hwmon/hwmon5/temp1_input", "48250\n"), ("hwmon/hwmon5/temp1_label", "Tctl\n"), ("hwmon/hwmon5/temp3_input", "70000\n"), ("hwmon/hwmon5/temp3_label", "Tccd1\n"), ("hwmon/hwmon7/name", "hidpp_battery_1\n")]);
 		let mut r = TempReader::probe_at(&t.at("hwmon")).unwrap();
 		assert_eq!((r.read(), r.crit()), (Some([48.25, 0.0]), None));
 		assert_eq!(r.limit(), CRIT_UNKNOWN);
@@ -212,21 +170,7 @@ mod tests {
 	// Test ID: defnp
 	#[test]
 	fn two_sockets_hottest() {
-		let t = Tree::new(
-			"temp_intel",
-			&[
-				("hwmon/hwmon2/name", "coretemp\n"),
-				("hwmon/hwmon2/temp1_input", "41000\n"),
-				("hwmon/hwmon2/temp1_label", "Package id 0\n"),
-				("hwmon/hwmon2/temp1_crit", "100000\n"),
-				("hwmon/hwmon2/temp2_input", "99000\n"),
-				("hwmon/hwmon2/temp2_label", "Core 0\n"),
-				("hwmon/hwmon10/name", "coretemp\n"),
-				("hwmon/hwmon10/temp1_input", "57500\n"),
-				("hwmon/hwmon10/temp1_label", "Package id 1\n"),
-				("hwmon/hwmon10/temp1_crit", "95000\n"),
-			],
-		);
+		let t = Tree::new("temp_intel", &[("hwmon/hwmon2/name", "coretemp\n"), ("hwmon/hwmon2/temp1_input", "41000\n"), ("hwmon/hwmon2/temp1_label", "Package id 0\n"), ("hwmon/hwmon2/temp1_crit", "100000\n"), ("hwmon/hwmon2/temp2_input", "99000\n"), ("hwmon/hwmon2/temp2_label", "Core 0\n"), ("hwmon/hwmon10/name", "coretemp\n"), ("hwmon/hwmon10/temp1_input", "57500\n"), ("hwmon/hwmon10/temp1_label", "Package id 1\n"), ("hwmon/hwmon10/temp1_crit", "95000\n")]);
 		let mut r = TempReader::probe_at(&t.at("hwmon")).unwrap();
 		assert_eq!((r.read(), r.crit()), (Some([57.5, 0.0]), Some(95.0)));
 		// one socket's sensor going away leaves the other
@@ -239,26 +183,10 @@ mod tests {
 	// Test ID: defnq
 	#[test]
 	fn no_sensor_no_collector() {
-		let none = Tree::new(
-			"temp_none",
-			&[
-				("hwmon/hwmon0/name", "nvme\n"),
-				("hwmon/hwmon0/temp1_input", "40000\n"),
-				("hwmon/hwmon0/temp1_crit", "84850\n"),
-				("hwmon/hwmon1/temp1_input", "40000\n"),
-				("hwmon/notes/", ""),
-			],
-		);
+		let none = Tree::new("temp_none", &[("hwmon/hwmon0/name", "nvme\n"), ("hwmon/hwmon0/temp1_input", "40000\n"), ("hwmon/hwmon0/temp1_crit", "84850\n"), ("hwmon/hwmon1/temp1_input", "40000\n"), ("hwmon/notes/", "")]);
 		assert!(TempReader::probe_at(&none.at("hwmon")).is_none());
 		// a package sensor that can't be read
-		let junk = Tree::new(
-			"temp_junk",
-			&[
-				("hwmon/hwmon0/name", "k10temp\n"),
-				("hwmon/hwmon0/temp1_input", "hot\n"),
-				("hwmon/hwmon0/temp1_label", "Tctl\n"),
-			],
-		);
+		let junk = Tree::new("temp_junk", &[("hwmon/hwmon0/name", "k10temp\n"), ("hwmon/hwmon0/temp1_input", "hot\n"), ("hwmon/hwmon0/temp1_label", "Tctl\n")]);
 		assert!(TempReader::probe_at(&junk.at("hwmon")).is_none());
 		assert!(TempReader::probe_at("/proc/no/such").is_none());
 	}
@@ -266,15 +194,7 @@ mod tests {
 	// Test ID: dej0s
 	#[test]
 	fn over_crit_is_critical() {
-		let t = Tree::new(
-			"temp_hot",
-			&[
-				("hwmon/hwmon0/name", "coretemp\n"),
-				("hwmon/hwmon0/temp1_input", "103500\n"),
-				("hwmon/hwmon0/temp1_label", "Package id 0\n"),
-				("hwmon/hwmon0/temp1_crit", "100000\n"),
-			],
-		);
+		let t = Tree::new("temp_hot", &[("hwmon/hwmon0/name", "coretemp\n"), ("hwmon/hwmon0/temp1_input", "103500\n"), ("hwmon/hwmon0/temp1_label", "Package id 0\n"), ("hwmon/hwmon0/temp1_crit", "100000\n")]);
 		let mut r = TempReader::probe_at(&t.at("hwmon")).unwrap();
 		assert_eq!((r.read(), r.limit()), (Some([100.0, 3.5]), 100.0));
 		std::fs::write(t.at("hwmon/hwmon0/temp1_input"), "100000\n").unwrap();
@@ -294,10 +214,7 @@ mod tests {
 			// the box, or a container, may have no CPU sensor
 			return;
 		};
-		assert!(
-			r.read()
-				.is_some_and(|[n, c]| (-40.0..=150.0).contains(&(n + c)) && c >= 0.0)
-		);
+		assert!(r.read().is_some_and(|[n, c]| (-40.0..=150.0).contains(&(n + c)) && c >= 0.0));
 		assert!(r.crit().is_none_or(|c| c > 0.0));
 	}
 
@@ -311,31 +228,18 @@ mod tests {
 				let driver = *dice.pick(&["coretemp", "k10temp", "cpu_thermal", "nvme", "acpitz"]);
 				f.put(dice, format!("hw/hwmon{n}/name"), format!("{driver}\n"));
 				for s in 1..=1 + dice.below(4) {
-					let label =
-						*dice.pick(&["Package id 0", "Core 0", "Tctl", "Tdie", "Composite"]);
+					let label = *dice.pick(&["Package id 0", "Core 0", "Tctl", "Tdie", "Composite"]);
 					let milli = match dice.below(5) {
 						0 => crate::fuzz::count(dice) as i64,
 						_ => dice.below(120_000) as i64 - 20_000,
 					};
-					f.put(
-						dice,
-						format!("hw/hwmon{n}/temp{s}_input"),
-						format!("{milli}\n"),
-					);
+					f.put(dice, format!("hw/hwmon{n}/temp{s}_input"), format!("{milli}\n"));
 					if !dice.one_in(4) {
-						f.put(
-							dice,
-							format!("hw/hwmon{n}/temp{s}_label"),
-							format!("{label}\n"),
-						);
+						f.put(dice, format!("hw/hwmon{n}/temp{s}_label"), format!("{label}\n"));
 					}
 					if dice.one_in(2) {
 						let crit = *dice.pick(&[0, 95_000, 105_000, -1, i64::MAX]);
-						f.put(
-							dice,
-							format!("hw/hwmon{n}/temp{s}_crit"),
-							format!("{crit}\n"),
-						);
+						f.put(dice, format!("hw/hwmon{n}/temp{s}_crit"), format!("{crit}\n"));
 					}
 					inputs.push(milli);
 				}
@@ -352,11 +256,7 @@ mod tests {
 				assert!(over.is_finite() && over >= 0.0, "{over}");
 				if f.whole {
 					let hottest = (normal + over) * 1000.0;
-					assert!(
-						inputs
-							.iter()
-							.any(|m| (*m as f32 - hottest).abs() <= hottest.abs() * 1e-5 + 1.0)
-					);
+					assert!(inputs.iter().any(|m| (*m as f32 - hottest).abs() <= hottest.abs() * 1e-5 + 1.0));
 				}
 			}
 			got.is_some()

@@ -21,10 +21,7 @@ pub struct Live {
 impl Live {
 	/// Every graph this box can read, shown or not.
 	pub fn new(look: Look) -> Live {
-		Live {
-			slots: Slots::new(look, |_, _| true),
-			read: [false; Which::ALL.len()],
-		}
+		Live { slots: Slots::new(look, |_, _| true), read: [false; Which::ALL.len()] }
 	}
 
 	// None for a name that isn't a graph's, too
@@ -100,9 +97,7 @@ impl Live {
 	/// isn't drawn here.
 	pub fn width(&self, name: &str) -> u32 {
 		let l = self.slots.look();
-		Which::named(name)
-			.filter(|&w| self.slots.get(w).is_some())
-			.map_or(0, |w| l.share(l[w].width))
+		Which::named(name).filter(|&w| self.slots.get(w).is_some()).map_or(0, |w| l.share(l[w].width))
 	}
 
 	/// Cairo ARGB32 pixels, `w` by `h`, or empty for a name that isn't drawn.
@@ -134,9 +129,7 @@ impl Live {
 	/// the panel does. None takes it off every graph. True when the drawing
 	/// changed.
 	pub fn hover(&mut self, name: &str, x: Option<usize>, w: usize) -> bool {
-		let hit = Which::named(name)
-			.zip(x.zip(w.checked_sub(1)))
-			.map(|(which, (x, last))| (which, x.min(last)));
+		let hit = Which::named(name).zip(x.zip(w.checked_sub(1))).map(|(which, (x, last))| (which, x.min(last)));
 		graphs::point(self.all_mut(), hit)
 	}
 
@@ -174,10 +167,7 @@ mod tests {
 	#[test]
 	fn rows_share_look() {
 		fn looks(l: &Live) -> Vec<&Rc<Look>> {
-			Which::ALL
-				.into_iter()
-				.filter_map(|w| l.slots.get(w).map(Drawn::look))
-				.collect()
+			Which::ALL.into_iter().filter_map(|w| l.slots.get(w).map(Drawn::look)).collect()
 		}
 		let mut live = Live::new(Look::default());
 		// net is read from /proc on any Linux box, so one is always there
@@ -186,10 +176,7 @@ mod tests {
 			assert!(Rc::ptr_eq(l, live.slots.look()));
 		}
 		let was = Rc::clone(live.slots.look());
-		live.set_look(Look {
-			width: 77,
-			..Look::default()
-		});
+		live.set_look(Look { width: 77, ..Look::default() });
 		assert_eq!(live.slots.look().width, 77);
 		for l in looks(&live) {
 			assert!(Rc::ptr_eq(l, live.slots.look()));
@@ -217,10 +204,7 @@ mod tests {
 	// Test ID: defmj
 	#[test]
 	fn rows_draw_at_width() {
-		let path = std::env::temp_dir().join(format!(
-			"test_tukzmon-settings_{}_live_never_written.shcl",
-			std::process::id()
-		));
+		let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_live_never_written.shcl", std::process::id()));
 		let mut d = Dialog::open(path).unwrap();
 		let mut live = Live::new(d.look());
 		live.sample();
@@ -249,21 +233,14 @@ mod tests {
 			live.set_look(d.look());
 			assert_eq!(live.width("mem"), 100);
 			assert_eq!(live.render("mem", 100, 24, 1).len(), 100 * 24);
-			assert!(
-				live.tip("mem").starts_with("Memory "),
-				"{}",
-				live.tip("mem")
-			);
+			assert!(live.tip("mem").starts_with("Memory "), "{}", live.tip("mem"));
 		}
 	}
 
 	// Test ID: defwm
 	#[test]
 	fn hover_line_follows_pointer() {
-		let path = std::env::temp_dir().join(format!(
-			"test_tukzmon-settings_{}_live_hover_never_written.shcl",
-			std::process::id()
-		));
+		let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_live_hover_never_written.shcl", std::process::id()));
 		let d = Dialog::open(path).unwrap();
 		let mut look = d.look();
 		look.hover = tukzmon_core::config::Rgb(1, 2, 3);
@@ -275,10 +252,7 @@ mod tests {
 		let (w, h) = (40, 24);
 		// the columns drawn in the hover color, with rows `w` wide
 		let lit = |px: &[u32], w: usize| -> Vec<usize> {
-			let mut cols: Vec<usize> = (0..px.len())
-				.filter(|&i| px[i] == 0xff01_0203)
-				.map(|i| i % w)
-				.collect();
+			let mut cols: Vec<usize> = (0..px.len()).filter(|&i| px[i] == 0xff01_0203).map(|i| i % w).collect();
 			cols.sort_unstable();
 			cols.dedup();
 			cols
@@ -317,10 +291,7 @@ mod tests {
 	#[test]
 	#[cfg_attr(miri, ignore = "Miri runs too slow for the real clock's margins")]
 	fn time_axis_eases_in() {
-		let path = std::env::temp_dir().join(format!(
-			"test_tukzmon-settings_{}_live_ease_never_written.shcl",
-			std::process::id()
-		));
+		let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_live_ease_never_written.shcl", std::process::id()));
 		let mut d = Dialog::open(path).unwrap();
 		let mut live = Live::new(d.look());
 		live.sample();
@@ -338,10 +309,7 @@ mod tests {
 	// Test ID: dezcb
 	#[test]
 	fn tick_reports_graphs_read() {
-		let path = std::env::temp_dir().join(format!(
-			"test_tukzmon-settings_{}_live_read_never_written.shcl",
-			std::process::id()
-		));
+		let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_live_read_never_written.shcl", std::process::id()));
 		let mut d = Dialog::open(path).unwrap();
 		d.set("sample_ms", &Value::Float(1000.0));
 		d.set("cpu_sample", &Value::Float(100.0));
@@ -366,10 +334,7 @@ mod tests {
 	// Test ID: deja2
 	#[test]
 	fn row_sample_rate_sets_reads() {
-		let path = std::env::temp_dir().join(format!(
-			"test_tukzmon-settings_{}_live_rate_never_written.shcl",
-			std::process::id()
-		));
+		let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_live_rate_never_written.shcl", std::process::id()));
 		let mut d = Dialog::open(path).unwrap();
 		d.set("cpu_sample", &Value::Float(100.0));
 		let mut live = Live::new(d.look());
@@ -394,10 +359,7 @@ mod tests {
 	// Test ID: defq8
 	#[test]
 	fn swap_row_width() {
-		let path = std::env::temp_dir().join(format!(
-			"test_tukzmon-settings_{}_live_swap_never_written.shcl",
-			std::process::id()
-		));
+		let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_live_swap_never_written.shcl", std::process::id()));
 		let mut d = Dialog::open(path).unwrap();
 		let mut live = Live::new(d.look());
 		if !live.has(Which::Swap) {
@@ -416,20 +378,13 @@ mod tests {
 		live.set_look(d.look());
 		assert_eq!(live.width("swap"), 60);
 		assert_eq!(live.render("swap", 60, 24, 1).len(), 60 * 24);
-		assert!(
-			live.tip("swap").starts_with("Swap "),
-			"{}",
-			live.tip("swap")
-		);
+		assert!(live.tip("swap").starts_with("Swap "), "{}", live.tip("swap"));
 	}
 
 	// Test ID: defqe
 	#[test]
 	fn battery_row_needs_battery() {
-		let path = std::env::temp_dir().join(format!(
-			"test_tukzmon-settings_{}_live_battery_never_written.shcl",
-			std::process::id()
-		));
+		let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_live_battery_never_written.shcl", std::process::id()));
 		let mut d = Dialog::open(path).unwrap();
 		let mut live = Live::new(d.look());
 		if !live.has(Which::Battery) {
@@ -442,20 +397,13 @@ mod tests {
 		live.set_look(d.look());
 		assert_eq!(live.width("battery"), 50);
 		assert_eq!(live.render("battery", 50, 24, 1).len(), 50 * 24);
-		assert!(
-			live.tip("battery").starts_with("Battery"),
-			"{}",
-			live.tip("battery")
-		);
+		assert!(live.tip("battery").starts_with("Battery"), "{}", live.tip("battery"));
 	}
 
 	// Test ID: dehy5
 	#[test]
 	fn zswap_row_needs_zswap() {
-		let path = std::env::temp_dir().join(format!(
-			"test_tukzmon-settings_{}_live_zswap_never_written.shcl",
-			std::process::id()
-		));
+		let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_live_zswap_never_written.shcl", std::process::id()));
 		let mut d = Dialog::open(path).unwrap();
 		let mut live = Live::new(d.look());
 		if !live.has(Which::Zswap) {
@@ -477,10 +425,7 @@ mod tests {
 	// Test ID: dej08
 	#[test]
 	fn load_disk_row_width() {
-		let path = std::env::temp_dir().join(format!(
-			"test_tukzmon-settings_{}_live_load_never_written.shcl",
-			std::process::id()
-		));
+		let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_live_load_never_written.shcl", std::process::id()));
 		let mut d = Dialog::open(path).unwrap();
 		let mut live = Live::new(d.look());
 		assert!(live.has(Which::Load), "every Linux box has /proc/loadavg");
@@ -508,10 +453,7 @@ mod tests {
 	// Test ID: dej0w
 	#[test]
 	fn temp_row_width() {
-		let path = std::env::temp_dir().join(format!(
-			"test_tukzmon-settings_{}_live_temp_never_written.shcl",
-			std::process::id()
-		));
+		let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_live_temp_never_written.shcl", std::process::id()));
 		let mut d = Dialog::open(path).unwrap();
 		let mut live = Live::new(d.look());
 		assert!(d.look()[Which::Temp].show);
@@ -540,10 +482,7 @@ mod tests {
 			// a card asleep since start doesn't give a total, so its tip has no GiB
 			return;
 		}
-		let path = std::env::temp_dir().join(format!(
-			"test_tukzmon-settings_{}_live_gpu_never_written.shcl",
-			std::process::id()
-		));
+		let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_live_gpu_never_written.shcl", std::process::id()));
 		let mut d = Dialog::open(path).unwrap();
 		let mut live = Live::new(d.look());
 		assert!(!d.look()[Which::Gpu].show && d.look()[Which::Vram].show);
@@ -552,10 +491,7 @@ mod tests {
 		d.set("vram_width", &Value::Float(40.0));
 		live.set_look(d.look());
 		// an amdgpu card can have a busy share and no memory files
-		let rows = [
-			("gpu", 30, "GPU", "GPU ", live.has(Which::Gpu)),
-			("vram", 40, "GPU memory", " GiB", live.has(Which::Vram)),
-		];
+		let rows = [("gpu", 30, "GPU", "GPU ", live.has(Which::Gpu)), ("vram", 40, "GPU memory", " GiB", live.has(Which::Vram))];
 		for (name, _, _, _, there) in rows {
 			if !there {
 				assert_eq!(live.width(name), 0);
@@ -588,10 +524,7 @@ mod tests {
 	#[test]
 	#[cfg_attr(miri, ignore = "Miri doesn't have a CPU time clock")]
 	fn own_row_width() {
-		let path = std::env::temp_dir().join(format!(
-			"test_tukzmon-settings_{}_live_self_never_written.shcl",
-			std::process::id()
-		));
+		let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_live_self_never_written.shcl", std::process::id()));
 		let mut d = Dialog::open(path).unwrap();
 		let mut live = Live::new(d.look());
 		assert!(!d.look()[Which::Own].show);
@@ -606,20 +539,14 @@ mod tests {
 		assert_eq!(live.render("self", 40, 24, 1).len(), 40 * 24);
 		// the test binary's name isn't the settings window's
 		let tip = live.tip("self");
-		assert!(
-			tip.starts_with("tukzmon ") && tip.contains(" of all CPUs\n"),
-			"{tip}"
-		);
+		assert!(tip.starts_with("tukzmon ") && tip.contains(" of all CPUs\n"), "{tip}");
 	}
 
 	// Test ID: dep49
 	#[test]
 	#[cfg_attr(miri, ignore = "Miri can't list /proc")]
 	fn procs_row_counts_self() {
-		let path = std::env::temp_dir().join(format!(
-			"test_tukzmon-settings_{}_live_procs_never_written.shcl",
-			std::process::id()
-		));
+		let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_live_procs_never_written.shcl", std::process::id()));
 		let mut d = Dialog::open(path).unwrap();
 		let mut live = Live::new(d.look());
 		assert!(!d.look()[Which::Procs].show);
@@ -632,19 +559,13 @@ mod tests {
 		live.sample();
 		assert_eq!(live.render("procs", 30, 24, 1).len(), 30 * 24);
 		let tip = live.tip("procs");
-		assert!(
-			tip.starts_with("Processes ") && !tip.contains("\nYours 0\n"),
-			"{tip}"
-		);
+		assert!(tip.starts_with("Processes ") && !tip.contains("\nYours 0\n"), "{tip}");
 	}
 
 	// Test ID: dehzq
 	#[test]
 	fn net_row_width() {
-		let path = std::env::temp_dir().join(format!(
-			"test_tukzmon-settings_{}_live_net_never_written.shcl",
-			std::process::id()
-		));
+		let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_live_net_never_written.shcl", std::process::id()));
 		let mut d = Dialog::open(path).unwrap();
 		let mut live = Live::new(d.look());
 		assert!(live.has(Which::Net), "every Linux box has /proc/net/dev");

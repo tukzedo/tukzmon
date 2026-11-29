@@ -55,11 +55,7 @@ struct Picker {
 
 impl Picker {
 	fn new(drives: Drives, block: &str, class: &str) -> Self {
-		Picker {
-			drives,
-			block: block.to_owned(),
-			class: class.to_owned(),
-		}
+		Picker { drives, block: block.to_owned(), class: class.to_owned() }
 	}
 
 	/// What's counted now, sorted for [`Drives::All`].
@@ -109,13 +105,7 @@ impl DiskReader {
 
 	fn new_at(drives: Drives, block: &str, class: &str, at: Instant) -> Option<Self> {
 		let all = drives == Drives::All;
-		let mut r = DiskReader {
-			picker: Picker::new(drives, block, class),
-			disks: Vec::new(),
-			listed: None,
-			climb: Climb::default(),
-			buf: String::new(),
-		};
+		let mut r = DiskReader { picker: Picker::new(drives, block, class), disks: Vec::new(), listed: None, climb: Climb::default(), buf: String::new() };
 		r.read_at(at);
 		let any = !all || !r.climb.last().is_empty();
 		(r.climb.primed() && any).then_some(r)
@@ -135,10 +125,7 @@ impl DiskReader {
 	}
 
 	fn read_at(&mut self, at: Instant) -> Option<[f32; 2]> {
-		if self
-			.listed
-			.is_none_or(|then| at.saturating_duration_since(then) >= RELIST)
-		{
+		if self.listed.is_none_or(|then| at.saturating_duration_since(then) >= RELIST) {
 			self.list(at);
 		}
 		let rows = self.climb.next();
@@ -187,10 +174,7 @@ mod tests {
 	fn drive_stat_read() {
 		assert_eq!(parse_stat(&stat(8, 16)), Some([8, 16]));
 		// kernels before 4.18 have 11 columns
-		assert_eq!(
-			parse_stat("100 0 200 0 50 0 400 0 0 0 0\n"),
-			Some([200, 400])
-		);
+		assert_eq!(parse_stat("100 0 200 0 50 0 400 0 0 0 0\n"), Some([200, 400]));
 		for junk in ["1 0 2 0 3 0\n", "1 0 x 0 3 0 4\n", ""] {
 			assert_eq!(parse_stat(junk), None, "{junk}");
 		}
@@ -199,45 +183,18 @@ mod tests {
 	// Test ID: defnf
 	#[test]
 	fn all_skips_partitions() {
-		let t = Tree::new(
-			"disk_all",
-			&[
-				("sda/device", ""),
-				("dm-0/", ""),
-				("loop0/", ""),
-				("zram0/", ""),
-				("nvme0n1/device", ""),
-			],
-		);
+		let t = Tree::new("disk_all", &[("sda/device", ""), ("dm-0/", ""), ("loop0/", ""), ("zram0/", ""), ("nvme0n1/device", "")]);
 		let all = Picker::new(Drives::All, &t.at(""), "/proc/no/such");
 		assert_eq!(all.names(), ["nvme0n1", "sda"]);
-		let only = Picker::new(
-			Drives::Only(vec!["sda1".into(), "dm-0".into()]),
-			"/proc/no/such",
-			"/proc/no/such",
-		);
+		let only = Picker::new(Drives::Only(vec!["sda1".into(), "dm-0".into()]), "/proc/no/such", "/proc/no/such");
 		assert_eq!(only.names(), ["sda1", "dm-0"]);
-		assert!(
-			Picker::new(Drives::All, "/proc/no/such", "")
-				.names()
-				.is_empty()
-		);
+		assert!(Picker::new(Drives::All, "/proc/no/such", "").names().is_empty());
 	}
 
 	// Test ID: defng
 	#[test]
 	fn picked_drives_sum_and_gap() {
-		let t = Tree::new(
-			"disk_rates",
-			&[
-				("sda/device", ""),
-				("sda/stat", &stat(0, 0)),
-				("sda1/stat", &stat(0, 0)),
-				("sdb/device", ""),
-				("sdb/stat", &stat(100, 100)),
-				("sdc/stat", &stat(0, 0)),
-			],
-		);
+		let t = Tree::new("disk_rates", &[("sda/device", ""), ("sda/stat", &stat(0, 0)), ("sda1/stat", &stat(0, 0)), ("sdb/device", ""), ("sdb/stat", &stat(100, 100)), ("sdc/stat", &stat(0, 0))]);
 		let set = |name: &str, read: u64, written: u64| {
 			std::fs::write(t.at(&format!("{name}/stat")), stat(read, written)).unwrap();
 		};
@@ -284,16 +241,8 @@ mod tests {
 		};
 		// every disk the box lists, and none of its partitions
 		let block = std::fs::read_dir(CLASS).unwrap();
-		let partitions: Vec<String> = block
-			.filter_map(|e| e.ok()?.file_name().into_string().ok())
-			.filter(|n| Path::new(CLASS).join(n).join("partition").exists())
-			.collect();
-		assert!(
-			partitions
-				.iter()
-				.all(|p| r.disks.iter().all(|(n, _)| n != p)),
-			"{partitions:?}"
-		);
+		let partitions: Vec<String> = block.filter_map(|e| e.ok()?.file_name().into_string().ok()).filter(|n| Path::new(CLASS).join(n).join("partition").exists()).collect();
+		assert!(partitions.iter().all(|p| r.disks.iter().all(|(n, _)| n != p)), "{partitions:?}");
 		std::thread::sleep(Duration::from_millis(20));
 		if let Some(v) = r.read() {
 			assert!(v.iter().all(|x| x.is_finite() && *x >= 0.0), "{v:?}");

@@ -22,9 +22,7 @@ const RELIST: Duration = Duration::from_secs(10);
 
 fn names(text: &str) -> impl Iterator<Item = &str> {
 	// the 2 header lines have no colon, and a name can't contain one
-	text.lines()
-		.filter_map(|line| line.split_once(':'))
-		.map(|(name, _)| name.trim())
+	text.lines().filter_map(|line| line.split_once(':')).map(|(name, _)| name.trim())
 }
 
 /// What an interface is to [`Wired`].
@@ -56,18 +54,12 @@ struct Wired {
 
 impl Wired {
 	fn new(class: &str) -> Self {
-		Wired {
-			class: class.to_owned(),
-			known: Vec::new(),
-			any: false,
-			looks: 0,
-		}
+		Wired { class: class.to_owned(), known: Vec::new(), any: false, looks: 0 }
 	}
 
 	/// Looks again only when the interfaces changed.
 	fn sort(&mut self, text: &str) {
-		let same = names(text).count() == self.known.len()
-			&& names(text).zip(&self.known).all(|(n, (k, _))| n == k);
+		let same = names(text).count() == self.known.len() && names(text).zip(&self.known).all(|(n, (k, _))| n == k);
 		if same {
 			return;
 		}
@@ -76,30 +68,17 @@ impl Wired {
 		self.known = names(text)
 			.map(|n| {
 				let hw = n != "lo" && class.join(n).join("device").exists();
-				(
-					n.to_owned(),
-					if hw { Link::Hardware } else { Link::Virtual },
-				)
+				(n.to_owned(), if hw { Link::Hardware } else { Link::Virtual })
 			})
 			.collect();
 		self.any = self.known.iter().any(|(_, link)| *link == Link::Hardware);
 		// each one's upper_ links name what's stacked on it, such as br0 on
 		// enp8s0 and br0.5 on br0
-		let mut todo: Vec<usize> = (0..self.known.len())
-			.filter(|i| self.known[*i].1 == Link::Hardware)
-			.collect();
+		let mut todo: Vec<usize> = (0..self.known.len()).filter(|i| self.known[*i].1 == Link::Hardware).collect();
 		while let Some(at) = todo.pop() {
-			let uppers = std::fs::read_dir(class.join(&self.known[at].0))
-				.into_iter()
-				.flatten()
-				.flatten()
-				.filter_map(|e| Some(e.file_name().to_str()?.strip_prefix("upper_")?.to_owned()));
+			let uppers = std::fs::read_dir(class.join(&self.known[at].0)).into_iter().flatten().flatten().filter_map(|e| Some(e.file_name().to_str()?.strip_prefix("upper_")?.to_owned()));
 			for up in uppers {
-				if let Some(i) = self
-					.known
-					.iter()
-					.position(|(n, link)| *n == up && *link == Link::Virtual)
-				{
+				if let Some(i) = self.known.iter().position(|(n, link)| *n == up && *link == Link::Virtual) {
 					self.known[i].1 = Link::Stacked;
 					todo.push(i);
 				}
@@ -108,10 +87,7 @@ impl Wired {
 	}
 
 	fn link(&self, name: &str) -> Option<Link> {
-		self.known
-			.iter()
-			.find(|(n, _)| n == name)
-			.map(|(_, link)| *link)
+		self.known.iter().find(|(n, _)| n == name).map(|(_, link)| *link)
 	}
 
 	fn counts(&self, name: &str) -> bool {
@@ -129,13 +105,7 @@ impl Wired {
 /// `brif` folder.
 fn virtual_ports(wired: &Wired, bridge: &str) -> Vec<u16> {
 	let brif = Path::new(&wired.class).join(bridge).join("brif");
-	std::fs::read_dir(brif)
-		.into_iter()
-		.flatten()
-		.flatten()
-		.filter(|port| port.file_name().to_str().and_then(|n| wired.link(n)) == Some(Link::Virtual))
-		.filter_map(|port| port_number(&std::fs::read_to_string(port.path().join("port_no")).ok()?))
-		.collect()
+	std::fs::read_dir(brif).into_iter().flatten().flatten().filter(|port| port.file_name().to_str().and_then(|n| wired.link(n)) == Some(Link::Virtual)).filter_map(|port| port_number(&std::fs::read_to_string(port.path().join("port_no")).ok()?)).collect()
 }
 
 /// A bridge port's `port_no`, which sysfs writes in hex, as `0x1`.
@@ -147,10 +117,7 @@ fn port_number(text: &str) -> Option<u16> {
 fn on_ports(fdb: &[u8], ports: &[u16]) -> Vec<[u8; 6]> {
 	// struct __fdb_entry: the address, the port's low byte, is_local, the
 	// ageing timer, the port's high byte
-	fdb.chunks_exact(16)
-		.filter(|e| e[7] == 0 && ports.contains(&(u16::from(e[12]) << 8 | u16::from(e[6]))))
-		.filter_map(|e| e[..6].try_into().ok())
-		.collect()
+	fdb.chunks_exact(16).filter(|e| e[7] == 0 && ports.contains(&(u16::from(e[12]) << 8 | u16::from(e[6])))).filter_map(|e| e[..6].try_into().ok()).collect()
 }
 
 /// Adds the addresses behind a virtual port of a bridge that also has a
@@ -159,11 +126,7 @@ fn on_ports(fdb: &[u8], ports: &[u16]) -> Vec<[u8; 6]> {
 /// neighbors can't be read.
 fn guests(wired: &Wired, out: &mut Vec<IpAddr>) -> bool {
 	let mut macs = Vec::new();
-	for (bridge, _) in wired
-		.known
-		.iter()
-		.filter(|(_, link)| *link == Link::Stacked)
-	{
+	for (bridge, _) in wired.known.iter().filter(|(_, link)| *link == Link::Stacked) {
 		let ports = virtual_ports(wired, bridge);
 		if ports.is_empty() {
 			continue;
@@ -222,11 +185,7 @@ fn addresses(mut each: impl FnMut(&str, IpAddr)) -> bool {
 
 /// Received and sent bytes for each interface `keep` accepts. None when a
 /// row doesn't parse.
-pub(crate) fn parse_net_dev(
-	text: &str,
-	out: &mut Counts<2>,
-	keep: impl Fn(&str) -> bool,
-) -> Option<()> {
+pub(crate) fn parse_net_dev(text: &str, out: &mut Counts<2>, keep: impl Fn(&str) -> bool) -> Option<()> {
 	for line in text.lines() {
 		let Some((name, rest)) = line.split_once(':') else {
 			continue;
@@ -271,12 +230,7 @@ pub struct NetReader {
 
 impl Default for NetReader {
 	fn default() -> Self {
-		NetReader {
-			climb: Climb::default(),
-			wired: Wired::new(CLASS),
-			dev: Kept::new(NET_DEV),
-			buf: String::new(),
-		}
+		NetReader { climb: Climb::default(), wired: Wired::new(CLASS), dev: Kept::new(NET_DEV), buf: String::new() }
 	}
 }
 
@@ -291,12 +245,7 @@ impl Collector<3> for NetReader {
 
 	/// Rates since the last call. The first call only primes the reader.
 	fn read(&mut self) -> Option<[f32; 3]> {
-		rates(
-			&mut self.climb,
-			&mut self.wired,
-			self.dev.read(&mut self.buf)?,
-			Instant::now(),
-		)
+		rates(&mut self.climb, &mut self.wired, self.dev.read(&mut self.buf)?, Instant::now())
 	}
 }
 
@@ -336,11 +285,7 @@ impl Collector<5> for Traffic {
 	const SERIES: [&'static str; 5] = ["local", "LAN sent", "LAN received", "sent", "received"];
 
 	fn probe() -> Option<Self> {
-		NetReader::probe().map(|net| Traffic {
-			net,
-			lan: None,
-			listed: None,
-		})
+		NetReader::probe().map(|net| Traffic { net, lan: None, listed: None })
 	}
 
 	/// A failed LAN poll is a gap, like a failed `/proc/net/dev` read, so
@@ -353,9 +298,7 @@ impl Collector<5> for Traffic {
 			Some(r) => {
 				let wired = &self.net.wired;
 				let at = Instant::now();
-				let due = self.listed.is_none_or(|(then, looks)| {
-					looks != wired.looks || at.saturating_duration_since(then) >= RELIST
-				});
+				let due = self.listed.is_none_or(|(then, looks)| looks != wired.looks || at.saturating_duration_since(then) >= RELIST);
 				let mut fresh = Away::default();
 				// keep the last lists when there are no new ones, or the
 				// away sockets would count all they have once they're left
@@ -396,11 +339,7 @@ mod tests {
 			 face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed\n",
 		);
 		for (name, received, sent) in rows {
-			writeln!(
-				text,
-				"{name:>6}: {received} 9 0 0 0 0 0 0 {sent} 7 0 0 0 0 0 0"
-			)
-			.unwrap();
+			writeln!(text, "{name:>6}: {received} 9 0 0 0 0 0 0 {sent} 7 0 0 0 0 0 0").unwrap();
 		}
 		text
 	}
@@ -409,53 +348,18 @@ mod tests {
 	#[test]
 	fn net_dev_read() {
 		let mut c = Counts::default();
-		assert_eq!(
-			parse_net_dev(
-				&net_dev(&[("lo", 5, 5), ("enp8s0", 300, 40)]),
-				&mut c,
-				|_| true
-			),
-			Some(())
-		);
+		assert_eq!(parse_net_dev(&net_dev(&[("lo", 5, 5), ("enp8s0", 300, 40)]), &mut c, |_| true), Some(()));
 		assert_eq!(c.len(), 2);
 		// old kernels ran a long count into the colon
 		let mut c = Counts::default();
-		assert_eq!(
-			parse_net_dev(
-				"eth0:4294967296 1 0 0 0 0 0 0 12 1 0 0 0 0 0 0\n",
-				&mut c,
-				|_| true
-			),
-			Some(())
-		);
+		assert_eq!(parse_net_dev("eth0:4294967296 1 0 0 0 0 0 0 12 1 0 0 0 0 0 0\n", &mut c, |_| true), Some(()));
 		let mut climb = Climb::default();
 		let mut w = all();
 		let t = Instant::now();
-		rates(
-			&mut climb,
-			&mut w,
-			"eth0:1 1 0 0 0 0 0 0 1 1 0 0 0 0 0 0\n",
-			t,
-		);
-		assert_eq!(
-			rates(
-				&mut climb,
-				&mut w,
-				"eth0:4294967297 1 0 0 0 0 0 0 13 1 0 0 0 0 0 0\n",
-				t + Duration::from_secs(1)
-			),
-			Some([0.0, 12.0, 4_294_967_296.0])
-		);
-		for junk in [
-			"lo: 1 2 3\n",
-			"lo: x 0 0 0 0 0 0 0 1\n",
-			"lo: 1 0 0 0 0 0 0 0 -1\n",
-		] {
-			assert_eq!(
-				parse_net_dev(junk, &mut Counts::default(), |_| true),
-				None,
-				"{junk}"
-			);
+		rates(&mut climb, &mut w, "eth0:1 1 0 0 0 0 0 0 1 1 0 0 0 0 0 0\n", t);
+		assert_eq!(rates(&mut climb, &mut w, "eth0:4294967297 1 0 0 0 0 0 0 13 1 0 0 0 0 0 0\n", t + Duration::from_secs(1)), Some([0.0, 12.0, 4_294_967_296.0]));
+		for junk in ["lo: 1 2 3\n", "lo: x 0 0 0 0 0 0 0 1\n", "lo: 1 0 0 0 0 0 0 0 -1\n"] {
+			assert_eq!(parse_net_dev(junk, &mut Counts::default(), |_| true), None, "{junk}");
 		}
 		let mut c = Counts::default();
 		assert_eq!(parse_net_dev("", &mut c, |_| true), Some(()));
@@ -470,20 +374,8 @@ mod tests {
 		let mut w = all();
 		let rows = [("lo", 100, 100), ("enp8s0", 1000, 500), ("wlan0", 0, 0)];
 		assert_eq!(rates(&mut climb, &mut w, &net_dev(&rows), t), None);
-		let rows = [
-			("lo", 300, 300),
-			("enp8s0", 5000, 900),
-			("wlan0", 2000, 100),
-		];
-		assert_eq!(
-			rates(
-				&mut climb,
-				&mut w,
-				&net_dev(&rows),
-				t + Duration::from_secs(2)
-			),
-			Some([100.0, 250.0, 3000.0])
-		);
+		let rows = [("lo", 300, 300), ("enp8s0", 5000, 900), ("wlan0", 2000, 100)];
+		assert_eq!(rates(&mut climb, &mut w, &net_dev(&rows), t + Duration::from_secs(2)), Some([100.0, 250.0, 3000.0]));
 	}
 
 	// Test ID: defnb
@@ -498,27 +390,18 @@ mod tests {
 		let gone = [("lo", 100, 100), ("eth0", 1010, 1010)];
 		assert_eq!(rates(&mut climb, &mut w, &net_dev(&gone), t + s(1)), None);
 		let gone = [("lo", 100, 100), ("eth0", 1020, 1030)];
-		assert_eq!(
-			rates(&mut climb, &mut w, &net_dev(&gone), t + s(2)),
-			Some([0.0, 20.0, 10.0])
-		);
+		assert_eq!(rates(&mut climb, &mut w, &net_dev(&gone), t + s(2)), Some([0.0, 20.0, 10.0]));
 		// back with its counters from 0
 		let back = [("lo", 100, 100), ("eth0", 1020, 1030), ("tun0", 5, 5)];
 		assert_eq!(rates(&mut climb, &mut w, &net_dev(&back), t + s(3)), None);
 		let reset = [("lo", 100, 100), ("eth0", 3, 1030), ("tun0", 5, 5)];
 		assert_eq!(rates(&mut climb, &mut w, &net_dev(&reset), t + s(4)), None);
 		let reset = [("lo", 100, 100), ("eth0", 4, 1030), ("tun0", 5, 5)];
-		assert_eq!(
-			rates(&mut climb, &mut w, &net_dev(&reset), t + s(5)),
-			Some([0.0, 0.0, 1.0])
-		);
+		assert_eq!(rates(&mut climb, &mut w, &net_dev(&reset), t + s(5)), Some([0.0, 0.0, 1.0]));
 		// a read that doesn't parse leaves the last good one to rate from
 		assert_eq!(rates(&mut climb, &mut w, "lo: junk\n", t + s(6)), None);
 		let later = [("lo", 100, 100), ("eth0", 14, 1030), ("tun0", 5, 5)];
-		assert_eq!(
-			rates(&mut climb, &mut w, &net_dev(&later), t + s(7)),
-			Some([0.0, 0.0, 5.0])
-		);
+		assert_eq!(rates(&mut climb, &mut w, &net_dev(&later), t + s(7)), Some([0.0, 0.0, 5.0]));
 	}
 
 	// Test ID: defnc
@@ -538,24 +421,10 @@ mod tests {
 	fn hardware_interfaces_only() {
 		let t = Instant::now();
 		let s = Duration::from_secs;
-		let sys = Tree::new(
-			"net_wired",
-			&[
-				("enp8s0/device/", ""),
-				("wlan0/device/", ""),
-				("virbr0/", ""),
-			],
-		);
+		let sys = Tree::new("net_wired", &[("enp8s0/device/", ""), ("wlan0/device/", ""), ("virbr0/", "")]);
 		let mut w = Wired::new(&sys.at(""));
 		let mut climb = Climb::default();
-		let mut rows = vec![
-			("lo", 100, 100),
-			("enp8s0", 1000, 500),
-			("wlan0", 0, 0),
-			("virbr0", 0, 0),
-			("vnet3", 0, 0),
-			("tun0", 0, 0),
-		];
+		let mut rows = vec![("lo", 100, 100), ("enp8s0", 1000, 500), ("wlan0", 0, 0), ("virbr0", 0, 0), ("vnet3", 0, 0), ("tun0", 0, 0)];
 		rates(&mut climb, &mut w, &net_dev(&rows), t);
 		// a VM pulling through the bridge, and a VPN, cross the NIC too
 		rows[1] = ("enp8s0", 3000, 900);
@@ -563,26 +432,17 @@ mod tests {
 		rows[3] = ("virbr0", 50_000, 2000);
 		rows[4] = ("vnet3", 2000, 50_000);
 		rows[5] = ("tun0", 1500, 300);
-		assert_eq!(
-			rates(&mut climb, &mut w, &net_dev(&rows), t + s(1)),
-			Some([0.0, 410.0, 2010.0])
-		);
+		assert_eq!(rates(&mut climb, &mut w, &net_dev(&rows), t + s(1)), Some([0.0, 410.0, 2010.0]));
 		// a container's link coming up is no gap
 		rows.push(("veth1a2b", 7, 7));
-		assert_eq!(
-			rates(&mut climb, &mut w, &net_dev(&rows), t + s(2)),
-			Some([0.0, 0.0, 0.0])
-		);
+		assert_eq!(rates(&mut climb, &mut w, &net_dev(&rows), t + s(2)), Some([0.0, 0.0, 0.0]));
 		// in a container, all there is counts
 		let mut w = Wired::new(&sys.at("none"));
 		let mut climb = Climb::default();
 		let rows = [("lo", 0, 0), ("eth0", 100, 100), ("tun0", 0, 0)];
 		rates(&mut climb, &mut w, &net_dev(&rows), t);
 		let rows = [("lo", 0, 0), ("eth0", 300, 100), ("tun0", 50, 0)];
-		assert_eq!(
-			rates(&mut climb, &mut w, &net_dev(&rows), t + s(1)),
-			Some([0.0, 0.0, 250.0])
-		);
+		assert_eq!(rates(&mut climb, &mut w, &net_dev(&rows), t + s(1)), Some([0.0, 0.0, 250.0]));
 	}
 
 	// Test ID: deqt3
@@ -590,29 +450,8 @@ mod tests {
 	fn virtual_is_away() {
 		// br0 bridges the NIC and the VMs on vnet0, and br0.5 is a VLAN on
 		// it. virbr0 is a NAT bridge, and nordlynx a VPN.
-		let sys = Tree::new(
-			"net_away",
-			&[
-				("br0.5/", ""),
-				("enp8s0/device/", ""),
-				("enp8s0/upper_br0", ""),
-				("br0/upper_br0.5", ""),
-				("vnet0/upper_br0", ""),
-				("virbr0/", ""),
-				("vnet1/upper_virbr0", ""),
-				("nordlynx/", ""),
-			],
-		);
-		let rows = [
-			("lo", 0, 0),
-			("br0.5", 0, 0),
-			("enp8s0", 0, 0),
-			("br0", 0, 0),
-			("vnet0", 0, 0),
-			("virbr0", 0, 0),
-			("vnet1", 0, 0),
-			("nordlynx", 0, 0),
-		];
+		let sys = Tree::new("net_away", &[("br0.5/", ""), ("enp8s0/device/", ""), ("enp8s0/upper_br0", ""), ("br0/upper_br0.5", ""), ("vnet0/upper_br0", ""), ("virbr0/", ""), ("vnet1/upper_virbr0", ""), ("nordlynx/", "")]);
+		let rows = [("lo", 0, 0), ("br0.5", 0, 0), ("enp8s0", 0, 0), ("br0", 0, 0), ("vnet0", 0, 0), ("virbr0", 0, 0), ("vnet1", 0, 0), ("nordlynx", 0, 0)];
 		let mut w = Wired::new(&sys.at(""));
 		w.sort(&net_dev(&rows));
 		let away: Vec<&str> = rows.iter().map(|r| r.0).filter(|n| w.away(n)).collect();
@@ -629,25 +468,8 @@ mod tests {
 	// Test ID: deqt8
 	#[test]
 	fn bridge_vm_by_port() {
-		let sys = Tree::new(
-			"net_guests",
-			&[
-				("enp8s0/device/", ""),
-				("enp8s0/upper_br0", ""),
-				("br0/brif/enp8s0/port_no", "0x1\n"),
-				("br0/brif/vnet0/port_no", "0x2\n"),
-				("br0/brif/vnet1/port_no", "0x104\n"),
-				("vnet0/upper_br0", ""),
-				("vnet1/upper_br0", ""),
-			],
-		);
-		let rows = [
-			("lo", 0, 0),
-			("enp8s0", 0, 0),
-			("br0", 0, 0),
-			("vnet0", 0, 0),
-			("vnet1", 0, 0),
-		];
+		let sys = Tree::new("net_guests", &[("enp8s0/device/", ""), ("enp8s0/upper_br0", ""), ("br0/brif/enp8s0/port_no", "0x1\n"), ("br0/brif/vnet0/port_no", "0x2\n"), ("br0/brif/vnet1/port_no", "0x104\n"), ("vnet0/upper_br0", ""), ("vnet1/upper_br0", "")]);
+		let rows = [("lo", 0, 0), ("enp8s0", 0, 0), ("br0", 0, 0), ("vnet0", 0, 0), ("vnet1", 0, 0)];
 		let mut w = Wired::new(&sys.at(""));
 		w.sort(&net_dev(&rows));
 		let mut ports = virtual_ports(&w, "br0");
@@ -661,14 +483,7 @@ mod tests {
 			e[12] = (port >> 8) as u8;
 			e
 		};
-		let fdb: Vec<u8> = [
-			entry(1, 1, false),
-			entry(2, 2, false),
-			entry(3, 2, true),
-			entry(4, 0x104, false),
-			entry(5, 4, false),
-		]
-		.concat();
+		let fdb: Vec<u8> = [entry(1, 1, false), entry(2, 2, false), entry(3, 2, true), entry(4, 0x104, false), entry(5, 4, false)].concat();
 		let macs: Vec<u8> = on_ports(&fdb, &ports).iter().map(|m| m[5]).collect();
 		assert_eq!(macs, [2, 4]);
 	}
@@ -704,18 +519,12 @@ mod tests {
 	#[test]
 	fn fuzz_brforward_whole_entries() {
 		let tally = crate::fuzz::run("brforward", |dice| {
-			let ports: Vec<u16> = (0..dice.below(4))
-				.map(|_| *dice.pick(&[1, 2, 0xff, 0x100, 0x104, u16::MAX]))
-				.collect();
+			let ports: Vec<u16> = (0..dice.below(4)).map(|_| *dice.pick(&[1, 2, 0xff, 0x100, 0x104, u16::MAX])).collect();
 			let (mut fdb, mut want, mut fields) = (Vec::new(), Vec::new(), Vec::new());
 			for _ in 0..dice.below(12) {
 				let at = fdb.len();
 				let mut e = dice.next().to_le_bytes().repeat(2);
-				let port = if dice.one_in(2) && !ports.is_empty() {
-					*dice.pick(&ports)
-				} else {
-					dice.next() as u16
-				};
+				let port = if dice.one_in(2) && !ports.is_empty() { *dice.pick(&ports) } else { dice.next() as u16 };
 				e[6] = port as u8;
 				e[7] = u8::from(dice.one_in(3));
 				e[12] = (port >> 8) as u8;
@@ -740,10 +549,7 @@ mod tests {
 			for mac in &got {
 				// each from a whole entry of its own, in order, on one of the
 				// ports and not one of the box's own
-				let found = left.find(|e| {
-					e[..6] == mac[..]
-						&& e[7] == 0 && ports.contains(&u16::from_le_bytes([e[6], e[12]]))
-				});
+				let found = left.find(|e| e[..6] == mac[..] && e[7] == 0 && ports.contains(&u16::from_le_bytes([e[6], e[12]])));
 				assert!(found.is_some(), "{mac:?} isn't from an entry on {ports:?}");
 			}
 			!got.is_empty()
@@ -759,10 +565,7 @@ mod tests {
 		let tally = crate::fuzz::run("net dev", |dice| {
 			let mut names = vec!["lo", "enp8s0", "wlan0", "br0", "veth1a2b", "wg0", "eth0.5"];
 			names.truncate(1 + dice.below(names.len()));
-			let mut rows: Vec<[u64; 16]> = names
-				.iter()
-				.map(|_| std::array::from_fn(|_| crate::fuzz::count(dice)))
-				.collect();
+			let mut rows: Vec<[u64; 16]> = names.iter().map(|_| std::array::from_fn(|_| crate::fuzz::count(dice))).collect();
 			let mut climb = Climb::<2>::default();
 			let t0 = Instant::now();
 			let mut good = true;
@@ -778,12 +581,7 @@ mod tests {
 				let (text, whole) = crate::fuzz::maybe_hurt(dice, text);
 				let got = parse_net_dev(&text, climb.next(), |n| n != "wg0");
 				if whole {
-					let want: Vec<(&str, [u64; 2])> = names
-						.iter()
-						.zip(&rows)
-						.filter(|(n, _)| **n != "wg0")
-						.map(|(n, r)| (*n, [r[0], r[8]]))
-						.collect();
+					let want: Vec<(&str, [u64; 2])> = names.iter().zip(&rows).filter(|(n, _)| **n != "wg0").map(|(n, r)| (*n, [r[0], r[8]])).collect();
 					assert!(got.is_some(), "{text:?}");
 					assert_eq!(climb.next_rows(), want, "{text:?}");
 				}

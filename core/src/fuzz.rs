@@ -50,30 +50,13 @@ impl Dice {
 }
 
 // numbers a length or count field is most likely to trip on
-const LIARS: [u64; 9] = [
-	0,
-	1,
-	2,
-	0x7f,
-	0xff,
-	0xffff,
-	0x7fff_ffff,
-	0xffff_ffff,
-	u64::MAX,
-];
+const LIARS: [u64; 9] = [0, 1, 2, 0x7f, 0xff, 0xffff, 0x7fff_ffff, 0xffff_ffff, u64::MAX];
 
 /// Writes a number a count or length is likely to trip on into the `width`
 /// bytes at `at`, cut short at the end of `bytes`.
 pub(crate) fn lie(dice: &mut Dice, bytes: &mut [u8], at: usize, width: usize) {
-	let lie = dice
-		.pick(&LIARS)
-		.wrapping_add(dice.below(3) as u64)
-		.wrapping_sub(1);
-	for (b, l) in bytes
-		.iter_mut()
-		.skip(at)
-		.zip(lie.to_le_bytes().iter().take(width))
-	{
+	let lie = dice.pick(&LIARS).wrapping_add(dice.below(3) as u64).wrapping_sub(1);
+	for (b, l) in bytes.iter_mut().skip(at).zip(lie.to_le_bytes().iter().take(width)) {
 		*b = *l;
 	}
 }
@@ -106,24 +89,7 @@ pub(crate) fn mangle(dice: &mut Dice, bytes: &mut Vec<u8>) {
 }
 
 // what a text field is most likely to trip a parser with
-const WORDS: [&str; 16] = [
-	"",
-	"-1",
-	"-0",
-	"+5",
-	"3.5",
-	"0x10",
-	"1e308",
-	"NaN",
-	"inf",
-	"4294967296",
-	"9223372036854775807",
-	"18446744073709551615",
-	"18446744073709551616",
-	"-9223372036854775809",
-	":",
-	"\n",
-];
+const WORDS: [&str; 16] = ["", "-1", "-0", "+5", "3.5", "0x10", "1e308", "NaN", "inf", "4294967296", "9223372036854775807", "18446744073709551615", "18446744073709551616", "-9223372036854775809", ":", "\n"];
 
 /// A counter as the kernel writes it. It's mostly in range, and now and then
 /// at a limit a sum can trip on.
@@ -179,11 +145,7 @@ pub(crate) fn hurt_text(dice: &mut Dice, text: &str) -> String {
 
 /// The text whole, or [`hurt_text`] half the time, and whether it's whole.
 pub(crate) fn maybe_hurt(dice: &mut Dice, text: String) -> (String, bool) {
-	if dice.one_in(2) {
-		(text, true)
-	} else {
-		(hurt_text(dice, &text), false)
-	}
+	if dice.one_in(2) { (text, true) } else { (hurt_text(dice, &text), false) }
 }
 
 /// The files of a made-up `/proc` or `/sys`. In half the cases some of
@@ -197,19 +159,10 @@ pub(crate) struct Files {
 
 impl Files {
 	pub(crate) fn new(dice: &mut Dice) -> Self {
-		Files {
-			list: Vec::new(),
-			hurt: dice.one_in(2),
-			whole: true,
-		}
+		Files { list: Vec::new(), hurt: dice.one_in(2), whole: true }
 	}
 
-	pub(crate) fn put(
-		&mut self,
-		dice: &mut Dice,
-		path: impl Into<String>,
-		text: impl Into<String>,
-	) {
+	pub(crate) fn put(&mut self, dice: &mut Dice, path: impl Into<String>, text: impl Into<String>) {
 		let mut text = text.into();
 		if self.hurt && dice.one_in(3) {
 			text = hurt_text(dice, &text);
@@ -219,11 +172,7 @@ impl Files {
 	}
 
 	pub(crate) fn tree(&self, name: &str) -> crate::collect::Tree {
-		let files: Vec<(&str, &str)> = self
-			.list
-			.iter()
-			.map(|(p, t)| (p.as_str(), t.as_str()))
-			.collect();
+		let files: Vec<(&str, &str)> = self.list.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
 		crate::collect::Tree::new(name, &files)
 	}
 }
@@ -260,14 +209,9 @@ fn env_number<T: std::str::FromStr>(name: &str) -> Option<T> {
 /// fails the test with its seed.
 pub(crate) fn run(name: &str, case: impl Fn(&mut Dice) -> bool) -> Tally {
 	let first: u64 = env_number("TUKZMON_FUZZ_SEED").unwrap_or(0);
-	let budget = env_number::<f64>("TUKZMON_FUZZ_SECONDS")
-		.filter(|_| !cfg!(miri))
-		.map_or(Duration::ZERO, |s| Duration::from_secs_f64(s.max(0.0)));
+	let budget = env_number::<f64>("TUKZMON_FUZZ_SECONDS").filter(|_| !cfg!(miri)).map_or(Duration::ZERO, |s| Duration::from_secs_f64(s.max(0.0)));
 	let start = Instant::now();
-	let mut tally = Tally {
-		cases: 0,
-		accepted: 0,
-	};
+	let mut tally = Tally { cases: 0, accepted: 0 };
 	while tally.cases < CASES || start.elapsed() < budget {
 		let seed = first.wrapping_add(tally.cases);
 		let Ok(good) = catch_unwind(AssertUnwindSafe(|| case(&mut Dice(seed)))) else {
@@ -318,11 +262,7 @@ mod tests {
 		assert!(tally.cases >= CASES);
 		// a timed run can stop on an odd count, from any first seed
 		let first: u64 = env_number("TUKZMON_FUZZ_SEED").unwrap_or(0);
-		let evens = if first.is_multiple_of(2) {
-			tally.cases.div_ceil(2)
-		} else {
-			tally.cases / 2
-		};
+		let evens = if first.is_multiple_of(2) { tally.cases.div_ceil(2) } else { tally.cases / 2 };
 		assert_eq!(tally.accepted, evens, "{tally:?}");
 		let all = run("all", |_| true);
 		assert!(cfg!(miri) || catch_unwind(|| all.assert_mixed()).is_err());
@@ -332,16 +272,8 @@ mod tests {
 				true
 			})
 		});
-		let text = failed
-			.err()
-			.and_then(|e| e.downcast_ref::<String>().cloned())
-			.unwrap_or_default();
-		let seed = text
-			.split_once("TUKZMON_FUZZ_SEED=")
-			.and_then(|(_, s)| s.split(' ').next()?.parse::<u64>().ok());
-		assert!(
-			seed.is_some_and(|s| s % 4 == 3),
-			"a panic in a case names its seed: '{text}'"
-		);
+		let text = failed.err().and_then(|e| e.downcast_ref::<String>().cloned()).unwrap_or_default();
+		let seed = text.split_once("TUKZMON_FUZZ_SEED=").and_then(|(_, s)| s.split(' ').next()?.parse::<u64>().ok());
+		assert!(seed.is_some_and(|s| s % 4 == 3), "a panic in a case names its seed: '{text}'");
 	}
 }

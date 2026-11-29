@@ -38,11 +38,7 @@ pub struct ProcsReader {
 impl ProcsReader {
 	/// Counts the numbered folders under `root`, with `me` as the user.
 	pub fn at(root: impl Into<PathBuf>, me: u32) -> Self {
-		ProcsReader {
-			root: root.into(),
-			me,
-			dir: None,
-		}
+		ProcsReader { root: root.into(), me, dir: None }
 	}
 }
 
@@ -76,14 +72,7 @@ impl Listing {
 			}
 			let mut st = MaybeUninit::<libc::stat>::uninit();
 			// SAFETY: name is a C string under fd, and st is room for a stat.
-			let gone = unsafe {
-				libc::fstatat(
-					fd,
-					name.as_ptr(),
-					st.as_mut_ptr(),
-					libc::AT_SYMLINK_NOFOLLOW,
-				)
-			} != 0;
+			let gone = unsafe { libc::fstatat(fd, name.as_ptr(), st.as_mut_ptr(), libc::AT_SYMLINK_NOFOLLOW) } != 0;
 			// gone since the listing
 			if gone {
 				continue;
@@ -150,10 +139,7 @@ mod tests {
 	#[test]
 	#[cfg_attr(miri, ignore = "Miri has no rewinddir")]
 	fn numbered_entries_only() {
-		let dir = std::env::temp_dir().join(format!(
-			"test_tukzmon-core_{}_procs_numbered",
-			std::process::id()
-		));
+		let dir = std::env::temp_dir().join(format!("test_tukzmon-core_{}_procs_numbered", std::process::id()));
 		let _ = std::fs::remove_dir_all(&dir);
 		for name in ["1", "42", "self", "sys", "4x2", "net"] {
 			std::fs::create_dir_all(dir.join(name)).unwrap();
@@ -172,10 +158,7 @@ mod tests {
 	#[test]
 	#[cfg_attr(miri, ignore = "Miri has no rewinddir")]
 	fn relists_each_read() {
-		let dir = std::env::temp_dir().join(format!(
-			"test_tukzmon-core_{}_procs_again",
-			std::process::id()
-		));
+		let dir = std::env::temp_dir().join(format!("test_tukzmon-core_{}_procs_again", std::process::id()));
 		let _ = std::fs::remove_dir_all(&dir);
 		std::fs::create_dir_all(dir.join("1")).unwrap();
 		let me = std::fs::metadata(&dir).unwrap().uid();

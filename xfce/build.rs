@@ -5,15 +5,7 @@
 // build. The wrapper process has them all loaded already anyway.
 
 fn main() {
-	for lib in [
-		"libxfce4panel-2.0.so.4",
-		"libgtk-3.so.0",
-		"libgdk-3.so.0",
-		"libcairo.so.2",
-		"libgio-2.0.so.0",
-		"libgobject-2.0.so.0",
-		"libglib-2.0.so.0",
-	] {
+	for lib in ["libxfce4panel-2.0.so.4", "libgtk-3.so.0", "libgdk-3.so.0", "libcairo.so.2", "libgio-2.0.so.0", "libgobject-2.0.so.0", "libglib-2.0.so.0"] {
 		println!("cargo:rustc-link-lib=dylib:+verbatim={lib}");
 	}
 }

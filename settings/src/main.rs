@@ -59,10 +59,7 @@ fn asked(args: impl IntoIterator<Item = OsString>) -> Result<Asked, String> {
 	let mut args = args.into_iter();
 	while let Some(a) = args.next() {
 		let Some(a) = a.to_str() else {
-			return Err(format!(
-				"Unknown option: {}\n\n{USAGE}",
-				a.to_string_lossy()
-			));
+			return Err(format!("Unknown option: {}\n\n{USAGE}", a.to_string_lossy()));
 		};
 		match a {
 			"--config" | "--snapshot" => {
@@ -70,12 +67,7 @@ fn asked(args: impl IntoIterator<Item = OsString>) -> Result<Asked, String> {
 					return Err(format!("{a} needs a value.\n\n{USAGE}"));
 				};
 				// shcl writes only to a path that's text
-				let v = v.into_string().map_err(|v| {
-					format!(
-						"{a}: {} isn't UTF-8, so it can't be used.",
-						v.to_string_lossy()
-					)
-				})?;
+				let v = v.into_string().map_err(|v| format!("{a}: {} isn't UTF-8, so it can't be used.", v.to_string_lossy()))?;
 				if a == "--config" {
 					config = Some(PathBuf::from(v));
 				} else {
@@ -95,10 +87,7 @@ fn main() -> ExitCode {
 		Ok(Asked::Open { config, snapshot }) => (config, snapshot),
 		Ok(Asked::Help) => return print_text(&mut io::stdout().lock(), USAGE),
 		Ok(Asked::Version) => {
-			return print_text(
-				&mut io::stdout().lock(),
-				&format!("{}\n{COPYRIGHT}", version()),
-			);
+			return print_text(&mut io::stdout().lock(), &format!("{}\n{COPYRIGHT}", version()));
 		}
 		Err(e) => {
 			complain(&e);
@@ -150,10 +139,7 @@ const COPYRIGHT: &str = "Copyright © 2026 t00mietum (CryptogID: ปʬϝღถɔ
 
 /// This build's `version_line`.
 fn version() -> String {
-	version_line(
-		env!("TUKZMON_BUILT_MIN").parse().unwrap_or(0),
-		env!("TUKZMON_RELEASE") == "1",
-	)
+	version_line(env!("TUKZMON_BUILT_MIN").parse().unwrap_or(0), env!("TUKZMON_RELEASE") == "1")
 }
 
 /// Such as "tukzmon-settings v0.1.0 build decp8 (2026-10-24)". The build number
@@ -171,14 +157,8 @@ fn version_line(minutes: u64, release: bool) -> String {
 		}
 	}
 	build.reverse();
-	let mut line = format!(
-		"tukzmon-settings v{} build {}",
-		env!("CARGO_PKG_VERSION"),
-		String::from_utf8_lossy(&build)
-	);
-	let day = i64::try_from(minutes)
-		.ok()
-		.and_then(|m| local_date(946_684_800 + m * 60));
+	let mut line = format!("tukzmon-settings v{} build {}", env!("CARGO_PKG_VERSION"), String::from_utf8_lossy(&build));
+	let day = i64::try_from(minutes).ok().and_then(|m| local_date(946_684_800 + m * 60));
 	if let (false, Some(d)) = (release, day) {
 		let _ = write!(line, " ({d})");
 	}
@@ -196,12 +176,7 @@ fn local_date(secs: i64) -> Option<String> {
 		}
 		tm
 	};
-	Some(format!(
-		"{:04}-{:02}-{:02}",
-		tm.tm_year + 1900,
-		tm.tm_mon + 1,
-		tm.tm_mday
-	))
+	Some(format!("{:04}-{:02}-{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday))
 }
 
 /// Shows the window, or saves pictures of it to `snapshot`.
@@ -237,15 +212,10 @@ mod tests {
 		let v = env!("CARGO_PKG_VERSION");
 		// 2026-10-24 22:00 UTC, the 24th or 25th in every time zone.
 		let line = version_line(14_103_240, false);
-		let day = line
-			.strip_prefix(&format!("tukzmon-settings v{v} build decp8"))
-			.unwrap_or_else(|| panic!("{line}"));
+		let day = line.strip_prefix(&format!("tukzmon-settings v{v} build decp8")).unwrap_or_else(|| panic!("{line}"));
 		assert!([" (2026-10-24)", " (2026-10-25)"].contains(&day), "{line}");
 		assert_eq!(day, format!(" ({})", local_date(1_792_879_200).unwrap()));
-		assert_eq!(
-			version_line(14_103_240, true),
-			format!("tukzmon-settings v{v} build decp8")
-		);
+		assert_eq!(version_line(14_103_240, true), format!("tukzmon-settings v{v} build decp8"));
 		assert!(version_line(0, true).ends_with(" build 0"));
 		assert!(version().starts_with(&format!("tukzmon-settings v{v} build ")));
 	}
@@ -262,13 +232,7 @@ mod tests {
 		assert!(args(&[b"--snapshot", bad]).is_err());
 		assert!(args(&[bad]).unwrap_err().starts_with("Unknown option: "));
 		assert!(args(&[b"--config"]).is_err());
-		assert_eq!(
-			args(&[b"--config", b"/tmp/x.shcl"]),
-			Ok(Asked::Open {
-				config: Some(PathBuf::from("/tmp/x.shcl")),
-				snapshot: String::new()
-			})
-		);
+		assert_eq!(args(&[b"--config", b"/tmp/x.shcl"]), Ok(Asked::Open { config: Some(PathBuf::from("/tmp/x.shcl")), snapshot: String::new() }));
 		assert_eq!(args(&[b"--version", bad]), Ok(Asked::Version));
 	}
 

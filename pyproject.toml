@@ -1,11 +1,11 @@
 # Settings for black and ruff over the cicd's Python. tukzmon itself is Rust.
 
 [tool.black]
-line-length = 120
+line-length = 320
 target-version = ["py311"]
 
 [tool.ruff]
-line-length = 120
+line-length = 320
 target-version = "py311"
 
 [tool.ruff.lint]

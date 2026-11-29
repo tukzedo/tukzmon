@@ -16,12 +16,7 @@ use std::time::{Duration, Instant};
 
 /// Variables set by xrdp, X2Go, Chrome Remote Desktop, and the classic
 /// vncserver script in the sessions they start.
-const REMOTE_VARS: [&str; 4] = [
-	"XRDP_SESSION",
-	"X2GO_SESSION",
-	"CHROME_REMOTE_DESKTOP_SESSION",
-	"VNCDESKTOP",
-];
+const REMOTE_VARS: [&str; 4] = ["XRDP_SESSION", "X2GO_SESSION", "CHROME_REMOTE_DESKTOP_SESSION", "VNCDESKTOP"];
 
 /// The PAM services logind names for sessions opened by NoMachine's virtual
 /// desktops and xrdp.
@@ -42,21 +37,14 @@ pub enum Session {
 
 /// The session this process was started in.
 pub fn session() -> Session {
-	if detected() {
-		Session::Remote
-	} else {
-		Session::Local
-	}
+	if detected() { Session::Remote } else { Session::Local }
 }
 
 /// True when this process was started in a remote desktop session.
 pub fn detected() -> bool {
 	let var = |name: &str| std::env::var_os(name).is_some_and(|v| !v.is_empty());
 	// logind's own record of the session, as sd_session_is_remote reads it
-	let session = std::env::var("XDG_SESSION_ID")
-		.ok()
-		.filter(|id| !id.is_empty() && !id.contains('/'))
-		.and_then(|id| std::fs::read_to_string(format!("/run/systemd/sessions/{id}")).ok());
+	let session = std::env::var("XDG_SESSION_ID").ok().filter(|id| !id.is_empty() && !id.contains('/')).and_then(|id| std::fs::read_to_string(format!("/run/systemd/sessions/{id}")).ok());
 	detected_by(var, session.as_deref())
 }
 
@@ -99,13 +87,7 @@ impl Watch {
 	}
 
 	fn of(started: Session, display: Option<u32>) -> Self {
-		Self {
-			started,
-			display,
-			checked: None,
-			viewed: Session::Local,
-			probe: Probe::default(),
-		}
+		Self { started, display, checked: None, viewed: Session::Local, probe: Probe::default() }
 	}
 
 	/// The session at `now`. It looks for a viewer again only once
@@ -128,16 +110,9 @@ impl Watch {
 		// a timer set to CHECK_EVERY, as the settings window's, can wake a
 		// little early, and waiting for the next one would double the wait
 		let due = CHECK_EVERY.saturating_sub(CHECK_EVERY / 10);
-		if self
-			.checked
-			.is_none_or(|t| now.saturating_duration_since(t) >= due)
-		{
+		if self.checked.is_none_or(|t| now.saturating_duration_since(t) >= due) {
 			self.checked = Some(now);
-			self.viewed = if viewed(display) {
-				Session::Remote
-			} else {
-				Session::Local
-			};
+			self.viewed = if viewed(display) { Session::Remote } else { Session::Local };
 		}
 		self.viewed
 	}
@@ -160,14 +135,7 @@ enum Sign {
 
 /// The servers that share a desktop that's already up, by process name, and
 /// the sign of a peer for each.
-const SHARERS: [(&str, Sign); 6] = [
-	("x11vnc", Sign::Holds),
-	("x0vncserver", Sign::Holds),
-	("krfb", Sign::Holds),
-	("freerdp-shadow-cli", Sign::Holds),
-	("rustdesk", Sign::RustDeskCm),
-	("nxrunner.bin", Sign::NoMachineMonitor),
-];
+const SHARERS: [(&str, Sign); 6] = [("x11vnc", Sign::Holds), ("x0vncserver", Sign::Holds), ("krfb", Sign::Holds), ("freerdp-shadow-cli", Sign::Holds), ("rustdesk", Sign::RustDeskCm), ("nxrunner.bin", Sign::NoMachineMonitor)];
 
 /// The kind of server a connection is for, by its usual ports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -222,12 +190,7 @@ fn display_number(name: &str) -> Option<u32> {
 /// The display a process shows, from its `-display` argument as x11vnc takes
 /// it, or else from its `DISPLAY`.
 fn display_of(args: &[String], env: Option<&str>) -> Option<u32> {
-	args.iter()
-		.position(|a| a == "-display" || a == "--display")
-		.and_then(|i| args.get(i + 1))
-		.map(String::as_str)
-		.or(env)
-		.and_then(display_number)
+	args.iter().position(|a| a == "-display" || a == "--display").and_then(|i| args.get(i + 1)).map(String::as_str).or(env).and_then(display_number)
 }
 
 /// A process of a server in [`SHARERS`], as read from `/proc`.
@@ -245,18 +208,12 @@ struct Sharer {
 fn viewed_by(display: u32, links: &[Link], sharers: &[Sharer]) -> bool {
 	let has = |server: Server| links.iter().any(|l| l.server == server);
 	let arg = |p: &Sharer, a: &str| p.args.iter().any(|x| x == a);
-	sharers
-		.iter()
-		.filter(|p| p.display == Some(display))
-		.any(|p| match p.sign {
-			Sign::Holds => p
-				.sockets
-				.iter()
-				.any(|s| links.iter().any(|l| l.inode == *s)),
-			// --cm-no-ui is for a desktop RustDesk started itself
-			Sign::RustDeskCm => arg(p, "--cm") || arg(p, "--cm-no-ui"),
-			Sign::NoMachineMonitor => has(Server::NoMachine) && arg(p, "--monitor"),
-		})
+	sharers.iter().filter(|p| p.display == Some(display)).any(|p| match p.sign {
+		Sign::Holds => p.sockets.iter().any(|s| links.iter().any(|l| l.inode == *s)),
+		// --cm-no-ui is for a desktop RustDesk started itself
+		Sign::RustDeskCm => arg(p, "--cm") || arg(p, "--cm-no-ui"),
+		Sign::NoMachineMonitor => has(Server::NoMachine) && arg(p, "--monitor"),
+	})
 }
 
 /// The TCP opens since boot, and the connections up now, from the text of
@@ -265,13 +222,7 @@ fn viewed_by(display: u32, links: &[Link], sharers: &[Sharer]) -> bool {
 fn tcp_counts(snmp: &str) -> Option<[u64; 2]> {
 	let mut rows = snmp.lines().filter_map(|l| l.strip_prefix("Tcp:"));
 	let (names, values) = (rows.next()?, rows.next()?);
-	let established = names
-		.split_whitespace()
-		.zip(values.split_whitespace())
-		.find(|(name, _)| *name == "CurrEstab")?
-		.1
-		.parse()
-		.ok()?;
+	let established = names.split_whitespace().zip(values.split_whitespace()).find(|(name, _)| *name == "CurrEstab")?.1.parse().ok()?;
 	Some([crate::lan::opens(snmp)?, established])
 }
 
@@ -301,10 +252,7 @@ impl Probe {
 	/// desktop server's port, and otherwise once each [`FIND_EVERY`]. In
 	/// between, only RustDesk's are.
 	fn viewed(&mut self, display: u32, names: &[(&str, Sign)], now: Instant) -> bool {
-		let counts = std::fs::read_to_string("/proc/net/snmp")
-			.ok()
-			.as_deref()
-			.and_then(tcp_counts);
+		let counts = std::fs::read_to_string("/proc/net/snmp").ok().as_deref().and_then(tcp_counts);
 		if counts.is_none() || counts != self.counts {
 			self.counts = counts;
 			self.links.clear();
@@ -314,26 +262,13 @@ impl Probe {
 				}
 			}
 		}
-		self.look(
-			display,
-			now,
-			|| sharers(names),
-			|pids| followed(pids, names),
-		)
+		self.look(display, now, || sharers(names), |pids| followed(pids, names))
 	}
 
 	/// As [`Probe::viewed`], once the links are read, with `walk` reading all
 	/// of this user's sharers and `follow` the ones given and what they started.
-	fn look(
-		&mut self,
-		display: u32,
-		now: Instant,
-		walk: impl FnOnce() -> Vec<Sharer>,
-		follow: impl FnOnce(&[u32]) -> Vec<Sharer>,
-	) -> bool {
-		let due = self
-			.walked
-			.is_none_or(|t| now.saturating_duration_since(t) >= FIND_EVERY);
+	fn look(&mut self, display: u32, now: Instant, walk: impl FnOnce() -> Vec<Sharer>, follow: impl FnOnce(&[u32]) -> Vec<Sharer>) -> bool {
+		let due = self.walked.is_none_or(|t| now.saturating_duration_since(t) >= FIND_EVERY);
 		let sharers = if due || !self.links.is_empty() {
 			self.walked = Some(now);
 			walk()
@@ -344,11 +279,7 @@ impl Probe {
 			return false;
 		};
 		// on any display, since the server's may not be readable
-		self.rustdesk = sharers
-			.iter()
-			.filter(|p| p.sign == Sign::RustDeskCm)
-			.map(|p| p.pid)
-			.collect();
+		self.rustdesk = sharers.iter().filter(|p| p.sign == Sign::RustDeskCm).map(|p| p.pid).collect();
 		viewed_by(display, &self.links, &sharers)
 	}
 }
@@ -361,11 +292,7 @@ fn sharers(names: &[(&str, Sign)]) -> Vec<Sharer> {
 	let Ok(dir) = std::fs::read_dir("/proc") else {
 		return Vec::new();
 	};
-	dir.flatten()
-		.filter_map(|e| Some((e.file_name().to_str()?.parse::<u32>().ok()?, e)))
-		.filter(|(_, e)| e.metadata().is_ok_and(|m| m.uid() == me))
-		.filter_map(|(pid, e)| sharer(&e.path(), pid, names))
-		.collect()
+	dir.flatten().filter_map(|e| Some((e.file_name().to_str()?.parse::<u32>().ok()?, e))).filter(|(_, e)| e.metadata().is_ok_and(|m| m.uid() == me)).filter_map(|(pid, e)| sharer(&e.path(), pid, names)).collect()
 }
 
 /// The processes of this user named in `names` that are in `pids`, or were
@@ -394,48 +321,24 @@ fn children_of(pid: u32) -> Vec<u32> {
 	let Ok(tasks) = std::fs::read_dir(format!("/proc/{pid}/task")) else {
 		return Vec::new();
 	};
-	tasks
-		.flatten()
-		.filter_map(|t| std::fs::read_to_string(t.path().join("children")).ok())
-		.flat_map(|text| {
-			text.split_whitespace()
-				.filter_map(|p| p.parse().ok())
-				.collect::<Vec<u32>>()
-		})
-		.collect()
+	tasks.flatten().filter_map(|t| std::fs::read_to_string(t.path().join("children")).ok()).flat_map(|text| text.split_whitespace().filter_map(|p| p.parse().ok()).collect::<Vec<u32>>()).collect()
 }
 
 fn sharer(dir: &Path, pid: u32, names: &[(&str, Sign)]) -> Option<Sharer> {
 	let comm = std::fs::read_to_string(dir.join("comm")).ok()?;
 	let comm = comm.trim_end_matches('\n');
 	// the kernel cuts a process name to 15 bytes
-	let &(_, sign) = names
-		.iter()
-		.find(|(name, _)| name.get(..name.len().min(15)) == Some(comm))?;
-	let nul_split = |bytes: &[u8]| -> Vec<String> {
-		bytes
-			.split(|b| *b == 0)
-			.filter(|s| !s.is_empty())
-			.map(|s| String::from_utf8_lossy(s).into_owned())
-			.collect()
-	};
+	let &(_, sign) = names.iter().find(|(name, _)| name.get(..name.len().min(15)) == Some(comm))?;
+	let nul_split = |bytes: &[u8]| -> Vec<String> { bytes.split(|b| *b == 0).filter(|s| !s.is_empty()).map(|s| String::from_utf8_lossy(s).into_owned()).collect() };
 	let args = nul_split(&std::fs::read(dir.join("cmdline")).ok()?);
-	let env = std::fs::read(dir.join("environ"))
-		.map(|e| nul_split(&e))
-		.unwrap_or_default();
+	let env = std::fs::read(dir.join("environ")).map(|e| nul_split(&e)).unwrap_or_default();
 	let env_display = env.iter().find_map(|v| v.strip_prefix("DISPLAY="));
 	let display = display_of(&args, env_display);
 	let sockets = match sign {
 		Sign::Holds => sockets_of(dir),
 		Sign::RustDeskCm | Sign::NoMachineMonitor => Vec::new(),
 	};
-	Some(Sharer {
-		pid,
-		sign,
-		args,
-		display,
-		sockets,
-	})
+	Some(Sharer { pid, sign, args, display, sockets })
 }
 
 fn sockets_of(dir: &Path) -> Vec<u64> {
@@ -445,12 +348,7 @@ fn sockets_of(dir: &Path) -> Vec<u64> {
 	fds.flatten()
 		.filter_map(|fd| {
 			let target = std::fs::read_link(fd.path()).ok()?;
-			target
-				.to_str()?
-				.strip_prefix("socket:[")?
-				.strip_suffix(']')?
-				.parse()
-				.ok()
+			target.to_str()?.strip_prefix("socket:[")?.strip_suffix(']')?.parse().ok()
 		})
 		.collect()
 }
@@ -491,49 +389,19 @@ mod tests {
 	#[test]
 	fn tcp_table_established_ports() {
 		let links: Vec<Link> = links_in(TCP).collect();
-		assert_eq!(
-			links,
-			[
-				Link {
-					server: Server::Vnc,
-					inode: 501,
-				},
-				Link {
-					server: Server::NoMachine,
-					inode: 502,
-				},
-				Link {
-					server: Server::RustDesk,
-					inode: 504,
-				},
-			]
-		);
+		assert_eq!(links, [Link { server: Server::Vnc, inode: 501 }, Link { server: Server::NoMachine, inode: 502 }, Link { server: Server::RustDesk, inode: 504 },]);
 		assert_eq!(links_in("header\n").count(), 0);
 		assert_eq!(links_in("header\n   0: junk\n").count(), 0);
-		for (name, n) in [
-			(":0", Some(0)),
-			(":0.0", Some(0)),
-			("unix:1001", Some(1001)),
-			("WAIT:7", Some(7)),
-		] {
+		for (name, n) in [(":0", Some(0)), (":0.0", Some(0)), ("unix:1001", Some(1001)), ("WAIT:7", Some(7))] {
 			assert_eq!(display_number(name), n, "{name}");
 		}
 		assert_eq!(display_number("wayland-0"), None);
 		let snmp = "Tcp: RtoAlgorithm RtoMin RtoMax MaxConn ActiveOpens PassiveOpens AttemptFails EstabResets CurrEstab InSegs\nTcp: 1 200 120000 -1 310132 9 40 7 37 99\n";
 		assert_eq!(tcp_counts(snmp), Some([310_141, 37]));
-		assert_eq!(
-			tcp_counts("Tcp: ActiveOpens PassiveOpens\nTcp: 5 6\n"),
-			None
-		);
+		assert_eq!(tcp_counts("Tcp: ActiveOpens PassiveOpens\nTcp: 5 6\n"), None);
 		let args = |a: &[&str]| a.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
-		assert_eq!(
-			display_of(&args(&["x11vnc", "-display", ":3"]), Some(":0")),
-			Some(3)
-		);
-		assert_eq!(
-			display_of(&args(&["x11vnc", "-forever"]), Some(":0")),
-			Some(0)
-		);
+		assert_eq!(display_of(&args(&["x11vnc", "-display", ":3"]), Some(":0")), Some(3));
+		assert_eq!(display_of(&args(&["x11vnc", "-forever"]), Some(":0")), Some(0));
 		assert_eq!(display_of(&args(&["x11vnc", "-display"]), None), None);
 	}
 
@@ -541,13 +409,7 @@ mod tests {
 	#[test]
 	fn viewer_needs_peer_here() {
 		let links: Vec<Link> = links_in(TCP).collect();
-		let p = |sign, args: &[&str], display, sockets: &[u64]| Sharer {
-			pid: 0,
-			sign,
-			args: args.iter().map(|s| (*s).to_owned()).collect(),
-			display: Some(display),
-			sockets: sockets.to_vec(),
-		};
+		let p = |sign, args: &[&str], display, sockets: &[u64]| Sharer { pid: 0, sign, args: args.iter().map(|s| (*s).to_owned()).collect(), display: Some(display), sockets: sockets.to_vec() };
 		let vnc = |display, sockets: &[u64]| p(Sign::Holds, &["x11vnc"], display, sockets);
 		assert!(viewed_by(0, &links, &[vnc(0, &[7, 501])]));
 		assert!(!viewed_by(0, &links, &[vnc(1, &[501])]));
@@ -561,21 +423,10 @@ mod tests {
 		// a peer by ID has no link on a RustDesk port
 		assert!(viewed_by(0, &[], &[cm]));
 		// as NoMachine's node watches :0 with no client connected
-		let nx = || {
-			p(
-				Sign::NoMachineMonitor,
-				&["/usr/NX/bin/nxrunner.bin", "--monitor", "--pid", "362876"],
-				0,
-				&[],
-			)
-		};
+		let nx = || p(Sign::NoMachineMonitor, &["/usr/NX/bin/nxrunner.bin", "--monitor", "--pid", "362876"], 0, &[]);
 		assert!(viewed_by(0, &links, &[nx()]));
 		assert!(!viewed_by(1001, &links, &[nx()]));
-		let not_nx: Vec<Link> = links
-			.iter()
-			.copied()
-			.filter(|l| l.server != Server::NoMachine)
-			.collect();
+		let not_nx: Vec<Link> = links.iter().copied().filter(|l| l.server != Server::NoMachine).collect();
 		assert!(!viewed_by(0, &not_nx, &[nx()]));
 		assert!(!viewed_by(0, &links, &[]));
 	}
@@ -587,10 +438,7 @@ mod tests {
 		let mut w = Watch::of(Session::Local, Some(0));
 		assert_eq!(w.session_by(t0, |_| true), Session::Remote);
 		// not looked at again yet
-		assert_eq!(
-			w.session_by(t0 + CHECK_EVERY / 2, |_| false),
-			Session::Remote
-		);
+		assert_eq!(w.session_by(t0 + CHECK_EVERY / 2, |_| false), Session::Remote);
 		// a timer set to CHECK_EVERY that wakes a little early still looks
 		let early = CHECK_EVERY.saturating_sub(CHECK_EVERY / 20);
 		assert_eq!(w.session_by(t0 + early, |_| false), Session::Local);
@@ -604,17 +452,9 @@ mod tests {
 	// Test ID: dfh2y
 	#[test]
 	fn rustdesk_peer_by_id_seen() {
-		let p = |args: &[&str], display| Sharer {
-			pid: 0,
-			sign: Sign::RustDeskCm,
-			args: args.iter().map(|s| (*s).to_owned()).collect(),
-			display: Some(display),
-			sockets: Vec::new(),
-		};
+		let p = |args: &[&str], display| Sharer { pid: 0, sign: Sign::RustDeskCm, args: args.iter().map(|s| (*s).to_owned()).collect(), display: Some(display), sockets: Vec::new() };
 		// punched or LAN-direct, on ports no other rule knows
-		let other: Vec<Link> = links_in(TCP)
-			.filter(|l| l.server != Server::RustDesk)
-			.collect();
+		let other: Vec<Link> = links_in(TCP).filter(|l| l.server != Server::RustDesk).collect();
 		let server = || p(&["/usr/share/rustdesk/rustdesk", "--server"], 0);
 		let tray = || p(&["/usr/share/rustdesk/rustdesk", "--tray"], 0);
 		let cm = || p(&["/usr/share/rustdesk/rustdesk", "--cm"], 0);
@@ -645,11 +485,7 @@ mod tests {
 		let mut child = Command::new(exe)
 			// as `rustdesk --cm`, since libtest would refuse it as an option
 			.arg0("--cm")
-			.args([
-				"--exact",
-				"remote::tests::stand_in_rustdesk_cm_seen",
-				"--test-threads=1",
-			])
+			.args(["--exact", "remote::tests::stand_in_rustdesk_cm_seen", "--test-threads=1"])
 			.env(CHILD, "1")
 			.env("DISPLAY", ":76")
 			.stdin(Stdio::piped())
@@ -691,18 +527,7 @@ mod tests {
 		let (walks, follows) = (Cell::new(0), RefCell::new(Vec::new()));
 		// a look at step n, 5 s apart, with these RustDesk processes running
 		let look = |probe: &mut Probe, n: u32, running: &[(u32, &str)]| {
-			let found = || -> Vec<Sharer> {
-				running
-					.iter()
-					.map(|&(pid, arg)| Sharer {
-						pid,
-						sign: Sign::RustDeskCm,
-						args: vec!["rustdesk".to_owned(), arg.to_owned()],
-						display: Some(0),
-						sockets: Vec::new(),
-					})
-					.collect()
-			};
+			let found = || -> Vec<Sharer> { running.iter().map(|&(pid, arg)| Sharer { pid, sign: Sign::RustDeskCm, args: vec!["rustdesk".to_owned(), arg.to_owned()], display: Some(0), sockets: Vec::new() }).collect() };
 			probe.look(
 				0,
 				t0 + CHECK_EVERY * n,
@@ -740,10 +565,7 @@ mod tests {
 		look(&mut probe, 24, &[server]);
 		assert_eq!(walks.get(), 3);
 		// a link on a remote desktop port reads them all at once
-		probe.links.push(Link {
-			server: Server::Vnc,
-			inode: 1,
-		});
+		probe.links.push(Link { server: Server::Vnc, inode: 1 });
 		look(&mut probe, 25, &[server]);
 		assert_eq!(walks.get(), 4);
 		probe.links.clear();
@@ -770,29 +592,14 @@ mod tests {
 		}
 		let exe = std::env::current_exe().unwrap();
 		// libtest runs each test on a thread of its own
-		let mut child = Command::new(exe)
-			.arg0("--cm")
-			.args([
-				"--exact",
-				"remote::tests::stand_in_rustdesk_cm_followed",
-				"--test-threads=1",
-			])
-			.env(CHILD, "1")
-			.env("DISPLAY", ":74")
-			.stdin(Stdio::piped())
-			.stdout(Stdio::null())
-			.spawn()
-			.unwrap();
+		let mut child = Command::new(exe).arg0("--cm").args(["--exact", "remote::tests::stand_in_rustdesk_cm_followed", "--test-threads=1"]).env(CHILD, "1").env("DISPLAY", ":74").stdin(Stdio::piped()).stdout(Stdio::null()).spawn().unwrap();
 		let me = std::process::id();
 		let name = std::fs::read_to_string("/proc/self/comm").unwrap();
 		let names = [(name.trim_end(), Sign::RustDeskCm)];
 		let mut found = Vec::new();
 		for _ in 0..200 {
 			found = followed(&[me], &names);
-			if found
-				.iter()
-				.any(|p| p.pid == child.id() && p.args.first().is_some_and(|a| a == "--cm"))
-			{
+			if found.iter().any(|p| p.pid == child.id() && p.args.first().is_some_and(|a| a == "--cm")) {
 				break;
 			}
 			std::thread::sleep(Duration::from_millis(10));
@@ -818,9 +625,7 @@ mod tests {
 		use std::process::{Command, Stdio};
 		const CHILD: &str = "TUKZMON_TEST_VIEWER";
 		if std::env::var_os(CHILD).is_some() {
-			let Some(listener) =
-				(5990..=5999).find_map(|port| TcpListener::bind(("127.0.0.1", port)).ok())
-			else {
+			let Some(listener) = (5990..=5999).find_map(|port| TcpListener::bind(("127.0.0.1", port)).ok()) else {
 				return;
 			};
 			let Ok(address) = listener.local_addr() else {
@@ -839,19 +644,7 @@ mod tests {
 			return;
 		}
 		let exe = std::env::current_exe().unwrap();
-		let mut child = Command::new(exe)
-			.args([
-				"--exact",
-				"remote::tests::stand_in_vnc_viewer_seen",
-				"--nocapture",
-				"--test-threads=1",
-			])
-			.env(CHILD, "1")
-			.env("DISPLAY", ":77")
-			.stdin(Stdio::piped())
-			.stdout(Stdio::piped())
-			.spawn()
-			.unwrap();
+		let mut child = Command::new(exe).args(["--exact", "remote::tests::stand_in_vnc_viewer_seen", "--nocapture", "--test-threads=1"]).env(CHILD, "1").env("DISPLAY", ":77").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
 		let mut out = BufReader::new(child.stdout.take().unwrap());
 		let mut line = String::new();
 		while out.read_line(&mut line).unwrap() > 0 && !line.contains("ready") {
@@ -897,10 +690,7 @@ mod tests {
 				assert_eq!(opens, Some(sum), "{text:?}");
 				assert_eq!(counts, Some([sum, estab]), "{text:?}");
 			}
-			assert!(
-				counts.is_none_or(|[o, _]| Some(o) == opens),
-				"{counts:?} {opens:?}"
-			);
+			assert!(counts.is_none_or(|[o, _]| Some(o) == opens), "{counts:?} {opens:?}");
 			counts.is_some()
 		});
 		tally.assert_mixed();
@@ -910,9 +700,7 @@ mod tests {
 	#[test]
 	fn fuzz_tcp_table_established() {
 		let tally = crate::fuzz::run("tcp table", |dice| {
-			let mut text = String::from(
-				"  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n",
-			);
+			let mut text = String::from("  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n");
 			let mut want = Vec::new();
 			for sl in 0..dice.below(10) {
 				let local = *dice.pick(&[5900, 5901, 3389, 4000, 21118, 22, 443, u16::MAX]);
@@ -920,15 +708,8 @@ mod tests {
 				let st = *dice.pick(&["01", "01", "0A", "06"]);
 				let inode = crate::fuzz::count(dice);
 				let wide = dice.one_in(2);
-				let ip = if wide {
-					"00000000000000000000000001000000"
-				} else {
-					"0100007F"
-				};
-				let _ = writeln!(
-					text,
-					"{sl:>4}: {ip}:{local:04X} {ip}:{remote:04X} {st} 00000000:00000000 00:00000000 00000000  1000        0 {inode} 1 0000000000000000 20 4 0 10 -1"
-				);
+				let ip = if wide { "00000000000000000000000001000000" } else { "0100007F" };
+				let _ = writeln!(text, "{sl:>4}: {ip}:{local:04X} {ip}:{remote:04X} {st} 00000000:00000000 00:00000000 00000000  1000        0 {inode} 1 0000000000000000 20 4 0 10 -1");
 				if let (Some(server), "01") = (server_of(local, remote), st) {
 					want.push(Link { server, inode });
 				}
@@ -961,20 +742,12 @@ mod tests {
 			}
 			args.push(if dice.one_in(2) { "--cm" } else { "-shared" });
 			f.put(dice, "p/cmdline", args.join("\0") + "\0");
-			f.put(
-				dice,
-				"p/environ",
-				format!("HOME=/home/sam\0DISPLAY=:{env}.0\0LANG=C\0"),
-			);
+			f.put(dice, "p/environ", format!("HOME=/home/sam\0DISPLAY=:{env}.0\0LANG=C\0"));
 			let t = f.tree("sharer_fuzz");
 			let got = sharer(Path::new(&t.at("p")), 1, &SHARERS);
 			if f.whole {
 				let want = if args.contains(&"-display") { arg } else { env };
-				assert_eq!(
-					got.as_ref().map(|s| s.display),
-					(comm != "bash").then_some(Some(want as u32)),
-					"{args:?}"
-				);
+				assert_eq!(got.as_ref().map(|s| s.display), (comm != "bash").then_some(Some(want as u32)), "{args:?}");
 			}
 			got.is_some_and(|s| s.display.is_some())
 		});

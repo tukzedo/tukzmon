@@ -41,10 +41,7 @@ pub(crate) struct Kept {
 
 impl Kept {
 	pub(crate) fn new(path: impl Into<String>) -> Self {
-		Kept {
-			path: path.into(),
-			file: None,
-		}
+		Kept { path: path.into(), file: None }
 	}
 
 	#[cfg(test)]
@@ -61,9 +58,7 @@ impl Kept {
 		};
 		// through Take, as File's own read_to_string asks the size first,
 		// and /proc says 0
-		let read = file
-			.seek(SeekFrom::Start(0))
-			.and_then(|_| file.take(u64::MAX).read_to_string(buf));
+		let read = file.seek(SeekFrom::Start(0)).and_then(|_| file.take(u64::MAX).read_to_string(buf));
 		if read.is_err() {
 			self.file = None;
 			return None;
@@ -99,11 +94,7 @@ impl<const K: usize> Counts<K> {
 
 	#[cfg(test)]
 	pub(crate) fn rows(&self) -> Vec<(&str, [u64; K])> {
-		self.names()
-			.iter()
-			.map(String::as_str)
-			.zip(self.values.iter().copied())
-			.collect()
+		self.names().iter().map(String::as_str).zip(self.values.iter().copied()).collect()
 	}
 
 	pub(crate) fn is_empty(&self) -> bool {
@@ -116,10 +107,7 @@ impl<const K: usize> Counts<K> {
 
 	/// Each row's rise since `was`. None when the rows aren't the same ones,
 	/// or a counter went down, as when it wraps or resets.
-	fn rise_since<'a>(
-		&'a self,
-		was: &'a Self,
-	) -> Option<impl Iterator<Item = (&'a str, [u64; K])>> {
+	fn rise_since<'a>(&'a self, was: &'a Self) -> Option<impl Iterator<Item = (&'a str, [u64; K])>> {
 		if self.names() != was.names() {
 			return None;
 		}
@@ -127,12 +115,7 @@ impl<const K: usize> Counts<K> {
 		if pairs().any(|(now, then)| now.iter().zip(then).any(|(n, t)| n < t)) {
 			return None;
 		}
-		Some(
-			self.names()
-				.iter()
-				.map(String::as_str)
-				.zip(pairs().map(|(now, then)| std::array::from_fn(|i| now[i] - then[i]))),
-		)
+		Some(self.names().iter().map(String::as_str).zip(pairs().map(|(now, then)| std::array::from_fn(|i| now[i] - then[i]))))
 	}
 }
 
@@ -171,15 +154,8 @@ impl<const K: usize> Climb<K> {
 	/// Rates since the last step, with `bin` adding each row's rise into
 	/// its series. None on the first step, when no time passed, and as a
 	/// gap rather than a spike when [`Counts::rise_since`] gives none.
-	pub(crate) fn step<const N: usize>(
-		&mut self,
-		at: Instant,
-		bin: impl Fn(&str, [u64; K], &mut [f64; N]),
-	) -> Option<[f32; N]> {
-		let secs = self
-			.at
-			.replace(at)
-			.map(|then| at.saturating_duration_since(then).as_secs_f64());
+	pub(crate) fn step<const N: usize>(&mut self, at: Instant, bin: impl Fn(&str, [u64; K], &mut [f64; N])) -> Option<[f32; N]> {
+		let secs = self.at.replace(at).map(|then| at.saturating_duration_since(then).as_secs_f64());
 		let out = secs.filter(|s| *s > 0.0).and_then(|secs| {
 			let mut sum = [0.0; N];
 			for (name, rise) in self.now.rise_since(&self.was)? {
@@ -205,19 +181,11 @@ impl Tree {
 	pub(crate) fn new(name: &str, files: &[(&str, &str)]) -> Tree {
 		let root = std::env::temp_dir().join(format!("test_tukzmon_{}_{name}", std::process::id()));
 		std::fs::create_dir(&root).unwrap();
-		let mut t = Tree {
-			root,
-			made: Vec::new(),
-		};
+		let mut t = Tree { root, made: Vec::new() };
 		for (rel, text) in files {
 			let path = t.root.join(rel);
 			let is_dir = rel.ends_with('/');
-			let missing: Vec<std::path::PathBuf> = path
-				.ancestors()
-				.skip(usize::from(!is_dir))
-				.take_while(|d| *d != t.root && !d.exists())
-				.map(std::path::Path::to_path_buf)
-				.collect();
+			let missing: Vec<std::path::PathBuf> = path.ancestors().skip(usize::from(!is_dir)).take_while(|d| *d != t.root && !d.exists()).map(std::path::Path::to_path_buf).collect();
 			for dir in missing.into_iter().rev() {
 				std::fs::create_dir(&dir).unwrap();
 				t.made.push(dir);
@@ -238,8 +206,7 @@ impl Tree {
 #[cfg(test)]
 impl Drop for Tree {
 	fn drop(&mut self) {
-		self.made
-			.sort_by_key(|p| std::cmp::Reverse(p.components().count()));
+		self.made.sort_by_key(|p| std::cmp::Reverse(p.components().count()));
 		// a drop can't fail, and a leftover under temp_dir does no harm
 		for p in &self.made {
 			let _ = std::fs::remove_file(p).or_else(|_| std::fs::remove_dir(p));
@@ -320,10 +287,7 @@ mod tests {
 		let mut stat = Kept::new("/proc/self/stat");
 		let pid = std::process::id().to_string();
 		for _ in 0..2 {
-			assert!(
-				stat.read(&mut buf)
-					.is_some_and(|s| s.split(' ').next() == Some(pid.as_str()))
-			);
+			assert!(stat.read(&mut buf).is_some_and(|s| s.split(' ').next() == Some(pid.as_str())));
 		}
 	}
 }

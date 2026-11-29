@@ -79,9 +79,7 @@ fn look_no_setting_names() {
 #[test]
 #[cfg_attr(miri, ignore = "a spec parse takes about an hour under Miri")]
 fn saved_theme_loads_lean() {
-	let doc = shcl::Document::parse(
-		"themes:\n\tnight:\n\t\tname: Night\n\t\tuser: \"#102030\"\n\t\tborder_color: \"#405060\"\n",
-	);
+	let doc = shcl::Document::parse("themes:\n\tnight:\n\t\tname: Night\n\t\tuser: \"#102030\"\n\t\tborder_color: \"#405060\"\n");
 	let first = config::saved_themes(&doc);
 	assert_eq!(first[0].colors["cpu_border_color"], "#405060");
 	let members = first[0].colors.len();
@@ -97,10 +95,7 @@ fn saved_theme_loads_lean() {
 fn procs_read_no_allocs() {
 	use tukzmon_core::collect::Collector;
 	use tukzmon_core::procs::ProcsReader;
-	let dir = std::env::temp_dir().join(format!(
-		"test_tukzmon-core_{}_allocs_procs",
-		std::process::id()
-	));
+	let dir = std::env::temp_dir().join(format!("test_tukzmon-core_{}_allocs_procs", std::process::id()));
 	let _ = std::fs::remove_dir_all(&dir);
 	for pid in 1..=50 {
 		std::fs::create_dir_all(dir.join(pid.to_string())).unwrap();

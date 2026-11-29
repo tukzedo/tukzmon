@@ -123,10 +123,7 @@ impl Axis {
 	pub fn log(curve: Curve, total: f64) -> Axis {
 		let b = Axis::knots(curve, total);
 		let g = b.map(to_g);
-		Axis::Log {
-			g,
-			m: pchip_slopes(&g),
-		}
+		Axis::Log { g, m: pchip_slopes(&g) }
 	}
 
 	/// A linear axis over `seconds`, never negative.
@@ -143,10 +140,7 @@ impl Axis {
 				let k = ((u / QUARTER) as usize).min(3);
 				let t = (u - k as f64 * QUARTER) / QUARTER;
 				let (t2, t3) = (t * t, t * t * t);
-				let v = (2.0 * t3 - 3.0 * t2 + 1.0) * g[k]
-					+ (t3 - 2.0 * t2 + t) * QUARTER * m[k]
-					+ (-2.0 * t3 + 3.0 * t2) * g[k + 1]
-					+ (t3 - t2) * QUARTER * m[k + 1];
+				let v = (2.0 * t3 - 3.0 * t2 + 1.0) * g[k] + (t3 - 2.0 * t2 + t) * QUARTER * m[k] + (-2.0 * t3 + 3.0 * t2) * g[k + 1] + (t3 - t2) * QUARTER * m[k + 1];
 				(A0 * v.exp_m1()).max(0.0)
 			}
 		}
@@ -205,16 +199,7 @@ impl Basis {
 	fn jumps_to(&self, next: &Basis, dt: f64, slack: f64) -> bool {
 		match (self, next) {
 			(Basis::Linear(a), Basis::Linear(b)) => a != b,
-			(
-				Basis::Log {
-					curve: c0,
-					span: Some((f0, l0)),
-				},
-				Basis::Log {
-					curve: c1,
-					span: Some((f1, l1)),
-				},
-			) => {
+			(Basis::Log { curve: c0, span: Some((f0, l0)) }, Basis::Log { curve: c1, span: Some((f1, l1)) }) => {
 				c0 != c1
 					|| f1 < f0
 					// a trim to the max age moves the left edge by far under a pixel
@@ -264,11 +249,7 @@ impl Ease {
 		if self.from.as_ref().is_some_and(|(_, at)| t - at >= EASE) {
 			self.from = None;
 		}
-		self.drawn = Some(Drawn {
-			basis,
-			axis: *axis,
-			at: t,
-		});
+		self.drawn = Some(Drawn { basis, axis: *axis, at: t });
 	}
 
 	/// The axis to draw at time `t`, with `to` where it's headed.
@@ -446,15 +427,11 @@ mod tests {
 		// the log_curve tip in settings.shcl gives these
 		let a = pins_at(Curve::FixedA, 0).unwrap_or(f64::MAX);
 		assert!((25.0 * 60.0..35.0 * 60.0).contains(&a), "{a}");
-		let a = (0..3)
-			.filter_map(|i| pins_at(Curve::FixedA, i))
-			.fold(0.0, f64::max);
+		let a = (0..3).filter_map(|i| pins_at(Curve::FixedA, i)).fold(0.0, f64::max);
 		assert!((5.0 * DAY..8.0 * DAY).contains(&a), "{a}");
 		let b = pins_at(Curve::FixedB, 0).unwrap_or(f64::MAX);
 		assert!((1.4 * DAY..1.8 * DAY).contains(&b), "{b}");
-		let b = (0..3)
-			.filter_map(|i| pins_at(Curve::FixedB, i))
-			.fold(0.0, f64::max);
+		let b = (0..3).filter_map(|i| pins_at(Curve::FixedB, i)).fold(0.0, f64::max);
 		assert!((110.0 * DAY..140.0 * DAY).contains(&b), "{b}");
 	}
 
@@ -468,14 +445,8 @@ mod tests {
 				t += 1.0 + t * 0.001;
 				let b = Axis::knots(curve, t);
 				for i in 1..4 {
-					assert!(
-						b[i] >= was[i] - 1e-9,
-						"{curve:?} boundary {i} moved back at {t}"
-					);
-					assert!(
-						b[i] - was[i] <= (t - was[4]) + 1e-9,
-						"{curve:?} boundary {i} jumped at {t}"
-					);
+					assert!(b[i] >= was[i] - 1e-9, "{curve:?} boundary {i} moved back at {t}");
+					assert!(b[i] - was[i] <= (t - was[4]) + 1e-9, "{curve:?} boundary {i} jumped at {t}");
 				}
 				was = b;
 			}
@@ -493,10 +464,7 @@ mod tests {
 				for q in [0.25, 0.5, 0.75] {
 					let left = (a.age(q) - a.age(q - h)) / h;
 					let right = (a.age(q + h) - a.age(q)) / h;
-					assert!(
-						near(left, right, 1e-3),
-						"{curve:?} {total} at {q}: {left} vs {right}"
-					);
+					assert!(near(left, right, 1e-3), "{curve:?} {total} at {q}: {left} vs {right}");
 				}
 			}
 		}
@@ -529,10 +497,7 @@ mod tests {
 	const SLACK: f64 = 1.25;
 
 	fn log(curve: Curve, first: f64, last: f64) -> Basis {
-		Basis::Log {
-			curve,
-			span: Some((first, last)),
-		}
+		Basis::Log { curve, span: Some((first, last)) }
 	}
 
 	fn step(e: &mut Ease, b: Basis, t: f64) {
@@ -564,10 +529,7 @@ mod tests {
 				assert!(age >= older, "{curve:?} went back at {i}");
 				older = age;
 			}
-			assert!(
-				older > was.age(1.0) * 2.0 && older < to.age(1.0) / 2.0,
-				"{curve:?}"
-			);
+			assert!(older > was.age(1.0) * 2.0 && older < to.age(1.0) / 2.0, "{curve:?}");
 			let done = 10.2 + EASE;
 			step(&mut e, long, done);
 			assert!(!e.easing(done));
@@ -579,14 +541,7 @@ mod tests {
 	#[test]
 	fn time_passing_is_no_jump() {
 		let mut e = Ease::default();
-		step(
-			&mut e,
-			Basis::Log {
-				curve: Curve::Smooth,
-				span: None,
-			},
-			0.0,
-		);
+		step(&mut e, Basis::Log { curve: Curve::Smooth, span: None }, 0.0);
 		let mut t = 0.0;
 		while t < 100.0 {
 			t += 0.5;
@@ -646,9 +601,7 @@ mod tests {
 		step(&mut e, b, 10.1);
 		step(&mut e, b, 10.3);
 		let mid = Axis::of(&b);
-		let on_screen: Vec<f64> = (0..=20)
-			.map(|i| e.view(&mid, 10.3).age(f64::from(i) / 20.0))
-			.collect();
+		let on_screen: Vec<f64> = (0..=20).map(|i| e.view(&mid, 10.3).age(f64::from(i) / 20.0)).collect();
 		let c = Basis::Linear(64.0);
 		step(&mut e, c, 10.3);
 		let to = Axis::of(&c);

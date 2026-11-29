@@ -254,13 +254,7 @@ pub mod ffi {
 		fn live_width(l: &Live, name: &str) -> u32;
 		/// The pixels live until the next call on `l`. cxx asks for `unsafe`
 		/// to name the lifetime, and the body is safe.
-		unsafe fn live_draw<'a>(
-			l: &'a mut Live,
-			name: &str,
-			w: usize,
-			h: usize,
-			scale: usize,
-		) -> &'a [u32];
+		unsafe fn live_draw<'a>(l: &'a mut Live, name: &str, w: usize, h: usize, scale: usize) -> &'a [u32];
 		/// The tip at the graph's hover line, as the panel gives it.
 		fn live_tip(l: &Live, name: &str, w: usize, h: usize, scale: usize) -> String;
 		/// Puts the hover line at device column `x` of the graph drawn `w`
@@ -309,8 +303,7 @@ pub mod ffi {
 		/// `from_page`, in a number box on the page. `page_keys` sends
 		/// Ctrl+PgDn and Ctrl+PgUp instead.
 		#[allow(dead_code, reason = "only the tests ask")]
-		fn tabs_by_key(d: &mut Dialog, back: bool, from_page: bool, page_keys: bool)
-		-> Vec<String>;
+		fn tabs_by_key(d: &mut Dialog, back: bool, from_page: bool, page_keys: bool) -> Vec<String>;
 		/// Search, step by step, from the focus on open: Ctrl+F, typing,
 		/// Up and Down, Enter, a click, a tab picked, a query with no match,
 		/// and Esc twice. One line per step, as the test reads them.
@@ -509,14 +502,7 @@ fn dialog_title(d: &Dialog) -> String {
 
 // cxx's structs own their text, so the spec's is copied into them
 fn dialog_tabs(d: &Dialog) -> Vec<ffi::TabInfo> {
-	d.spec()
-		.tabs
-		.iter()
-		.map(|t| ffi::TabInfo {
-			label: t.label.clone(),
-			parent: t.parent.map_or(-1, |p| p as i32),
-		})
-		.collect()
+	d.spec().tabs.iter().map(|t| ffi::TabInfo { label: t.label.clone(), parent: t.parent.map_or(-1, |p| p as i32) }).collect()
 }
 
 // None for a setting with no row
@@ -538,50 +524,13 @@ fn control_kind(s: &knobs::Setting) -> Option<ffi::ControlKind> {
 // copied, as in dialog_tabs
 fn dialog_rows(d: &Dialog) -> Vec<ffi::RowInfo> {
 	let listed = d.graph_list_ids();
-	d.spec()
-		.settings
-		.iter()
-		.zip(d.sections())
-		.filter_map(|(s, section)| Some((s, section, control_kind(s)?)))
-		.map(|(s, section, control)| ffi::RowInfo {
-			id: s.id.clone(),
-			label: s.label.clone(),
-			tab: s.tab as i32,
-			control,
-			whole: s.kind == knobs::Kind::Int,
-			min: s.min,
-			max: s.max,
-			options: s.options.iter().map(|(k, _)| k.clone()).collect(),
-			option_labels: s.options.iter().map(|(_, l)| l.clone()).collect(),
-			indent: i32::from(s.indent.steps()),
-			section: section.map_or_else(String::new, |(g, _)| g.to_string()),
-			beside: section.is_some_and(|(_, b)| b),
-			same_line: tukzmon_core::config::same_line(&s.id),
-			line_label: tukzmon_core::config::line_label(&s.id)
-				.unwrap_or_default()
-				.to_string(),
-			chooser: d.spec().chooser_of(&s.id).is_some(),
-			in_list: listed.contains(&s.id),
-		})
-		.collect()
+	d.spec().settings.iter().zip(d.sections()).filter_map(|(s, section)| Some((s, section, control_kind(s)?))).map(|(s, section, control)| ffi::RowInfo { id: s.id.clone(), label: s.label.clone(), tab: s.tab as i32, control, whole: s.kind == knobs::Kind::Int, min: s.min, max: s.max, options: s.options.iter().map(|(k, _)| k.clone()).collect(), option_labels: s.options.iter().map(|(_, l)| l.clone()).collect(), indent: i32::from(s.indent.steps()), section: section.map_or_else(String::new, |(g, _)| g.to_string()), beside: section.is_some_and(|(_, b)| b), same_line: tukzmon_core::config::same_line(&s.id), line_label: tukzmon_core::config::line_label(&s.id).unwrap_or_default().to_string(), chooser: d.spec().chooser_of(&s.id).is_some(), in_list: listed.contains(&s.id) }).collect()
 }
 
 fn row_state(d: &Dialog, id: &str) -> ffi::RowState {
 	let s = d.state(id);
 	let (options, option_labels) = s.options.into_iter().unzip();
-	ffi::RowState {
-		text: s.text,
-		on: s.on,
-		number: s.number,
-		slider: s.slider,
-		can_reset: s.can_reset,
-		counts: s.counts,
-		tip: s.tip,
-		choice: s.choice,
-		shown: s.shown,
-		options,
-		option_labels,
-	}
+	ffi::RowState { text: s.text, on: s.on, number: s.number, slider: s.slider, can_reset: s.can_reset, counts: s.counts, tip: s.tip, choice: s.choice, shown: s.shown, options, option_labels }
 }
 
 fn set_bool(d: &mut Dialog, id: &str, on: bool) {
@@ -614,11 +563,7 @@ fn is_dirty(d: &Dialog) -> bool {
 
 fn theme_buttons(d: &Dialog) -> ffi::ThemeButtons {
 	let b = d.theme_buttons();
-	ffi::ThemeButtons {
-		save: b.save,
-		rename: b.rename,
-		remove: b.delete,
-	}
+	ffi::ThemeButtons { save: b.save, rename: b.rename, remove: b.delete }
 }
 
 fn theme_name(d: &Dialog) -> String {
@@ -651,15 +596,7 @@ fn pick_open(d: &mut Dialog, id: &str) -> bool {
 
 fn pick_state(d: &Dialog) -> ffi::PickState {
 	let hsv = d.pick_hsv().unwrap_or_default();
-	ffi::PickState {
-		h: hsv.h,
-		s: hsv.s,
-		v: hsv.v,
-		hex: crate::pick::hex(crate::pick::to_rgb(hsv)),
-		labels: Field::ALL.iter().map(|f| f.label().to_string()).collect(),
-		tips: Field::ALL.iter().map(|f| f.tip().to_string()).collect(),
-		percents: Field::ALL.iter().filter_map(|f| f.percent(hsv)).collect(),
-	}
+	ffi::PickState { h: hsv.h, s: hsv.s, v: hsv.v, hex: crate::pick::hex(crate::pick::to_rgb(hsv)), labels: Field::ALL.iter().map(|f| f.label().to_string()).collect(), tips: Field::ALL.iter().map(|f| f.tip().to_string()).collect(), percents: Field::ALL.iter().filter_map(|f| f.percent(hsv)).collect() }
 }
 
 fn pick_set(d: &mut Dialog, h: f64, s: f64, v: f64) {
@@ -675,17 +612,7 @@ fn pick_close(d: &mut Dialog, keep: bool) {
 }
 
 fn graph_rows(d: &Dialog) -> Vec<ffi::GraphRow> {
-	d.graph_rows()
-		.into_iter()
-		.map(|r| ffi::GraphRow {
-			name: r.name,
-			show: r.show,
-			width: r.width,
-			sample: r.sample,
-			time: r.time,
-			vertical: r.vertical,
-		})
-		.collect()
+	d.graph_rows().into_iter().map(|r| ffi::GraphRow { name: r.name, show: r.show, width: r.width, sample: r.sample, time: r.time, vertical: r.vertical }).collect()
 }
 
 fn move_graph(d: &mut Dialog, from: usize, to: usize) -> bool {
@@ -701,28 +628,11 @@ fn follow_session(d: &mut Dialog) -> bool {
 }
 
 fn place_kept(d: &Dialog) -> ffi::WindowPlace {
-	d.place().map_or(
-		ffi::WindowPlace {
-			found: false,
-			tab: String::new(),
-			shown: String::new(),
-			scroll: 0,
-		},
-		|s| ffi::WindowPlace {
-			found: true,
-			tab: s.tab,
-			shown: s.shown,
-			scroll: i32::try_from(s.scroll).unwrap_or(i32::MAX),
-		},
-	)
+	d.place().map_or(ffi::WindowPlace { found: false, tab: String::new(), shown: String::new(), scroll: 0 }, |s| ffi::WindowPlace { found: true, tab: s.tab, shown: s.shown, scroll: i32::try_from(s.scroll).unwrap_or(i32::MAX) })
 }
 
 fn keep_place(d: &Dialog, tab: &str, shown: &str, scroll: i32) {
-	d.keep_place(&crate::reopen::Spot {
-		tab: tab.to_string(),
-		shown: shown.to_string(),
-		scroll: i64::from(scroll),
-	});
+	d.keep_place(&crate::reopen::Spot { tab: tab.to_string(), shown: shown.to_string(), scroll: i64::from(scroll) });
 }
 
 fn session_check_ms() -> u32 {
@@ -738,9 +648,7 @@ fn reset_deletes_saved(d: &Dialog) -> bool {
 }
 
 fn search_hits(d: &Dialog, query: &str) -> Vec<ffi::SearchHit> {
-	let utf16 = |text: &str, at: usize| {
-		i32::try_from(text[..at].encode_utf16().count()).unwrap_or(i32::MAX)
-	};
+	let utf16 = |text: &str, at: usize| i32::try_from(text[..at].encode_utf16().count()).unwrap_or(i32::MAX);
 	crate::search::find(d, query)
 		.into_iter()
 		.map(|h| {
@@ -752,17 +660,7 @@ fn search_hits(d: &Dialog, query: &str) -> Vec<ffi::SearchHit> {
 					(s.tab, s.id.clone())
 				}
 			};
-			ffi::SearchHit {
-				tab: i32::try_from(tab).unwrap_or(-1),
-				id,
-				marks: h
-					.marks
-					.iter()
-					.flat_map(|&(a, b)| [utf16(part, a), utf16(part, b)])
-					.collect(),
-				marked: i32::try_from(h.marked).unwrap_or(-1),
-				parts: h.parts,
-			}
+			ffi::SearchHit { tab: i32::try_from(tab).unwrap_or(-1), id, marks: h.marks.iter().flat_map(|&(a, b)| [utf16(part, a), utf16(part, b)]).collect(), marked: i32::try_from(h.marked).unwrap_or(-1), parts: h.parts }
 		})
 		.collect()
 }
@@ -881,17 +779,14 @@ mod tests {
 	// warns on every plugin lookup. One thread also means one app at a time,
 	// the reason is because 2 tests' windows crash each other.
 	fn on_qt(test: impl FnOnce() + Send + 'static) {
-		static QT: std::sync::OnceLock<Option<std::sync::mpsc::Sender<QtJob>>> =
-			std::sync::OnceLock::new();
+		static QT: std::sync::OnceLock<Option<std::sync::mpsc::Sender<QtJob>>> = std::sync::OnceLock::new();
 		let jobs = QT.get_or_init(|| {
 			let (jobs, queue) = std::sync::mpsc::channel::<QtJob>();
-			let spawned = std::thread::Builder::new()
-				.name("qt".into())
-				.spawn(move || {
-					for job in queue {
-						job();
-					}
-				});
+			let spawned = std::thread::Builder::new().name("qt".into()).spawn(move || {
+				for job in queue {
+					job();
+				}
+			});
 			spawned.is_ok().then_some(jobs)
 		});
 		let (done, result) = std::sync::mpsc::channel();
@@ -916,30 +811,17 @@ mod tests {
 		assert_eq!(wrapped("a\n\nbb cc dd", 5), "a\n\nbb cc\ndd");
 		assert_eq!(wrapped("abcdefgh ij", 5), "abcdefgh\nij");
 		assert_eq!(wrapped("", 5), "");
-		let path = std::env::temp_dir().join(format!(
-			"test_tukzmon-settings_{}_tips_never_written.shcl",
-			std::process::id()
-		));
+		let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_tips_never_written.shcl", std::process::id()));
 		let d = Dialog::open(path).unwrap();
 		let mut long = 0;
 		for r in dialog_rows(&d) {
 			let tip = row_state(&d, &r.id).tip;
 			let w = wrap_tip(&tip);
 			long += usize::from(tip.lines().any(|l| l.chars().count() > TIP_CHARS));
-			assert!(
-				w.lines()
-					.all(|l| l.chars().count() <= TIP_CHARS || !l.contains(' ')),
-				"{}: {w}",
-				r.id
-			);
+			assert!(w.lines().all(|l| l.chars().count() <= TIP_CHARS || !l.contains(' ')), "{}: {w}", r.id);
 			let words = |t: &str| t.split_whitespace().map(str::to_owned).collect::<Vec<_>>();
 			assert_eq!(words(&w), words(&tip), "{}", r.id);
-			assert_eq!(
-				w.matches("\n\n").count(),
-				tip.matches("\n\n").count(),
-				"{}",
-				r.id
-			);
+			assert_eq!(w.matches("\n\n").count(), tip.matches("\n\n").count(), "{}", r.id);
 			assert_eq!(wrap_tip(&w), w, "{}", r.id);
 		}
 		assert!(long > 10, "only {long} tips needed wrapping");
@@ -948,36 +830,18 @@ mod tests {
 	// Test ID: der3b
 	#[test]
 	fn rows_have_own_tips() {
-		let path = std::env::temp_dir().join(format!(
-			"test_tukzmon-settings_{}_every_row_tipped_never_written.shcl",
-			std::process::id()
-		));
+		let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_every_row_tipped_never_written.shcl", std::process::id()));
 		let d = Dialog::open(path).unwrap();
 		// row_state adds the slider range to a tip, so read the spec's own
-		let bare: Vec<_> = d
-			.spec()
-			.settings
-			.iter()
-			.filter(|s| !matches!(s.control, Control::Heading | Control::None))
-			.filter(|s| s.tip.trim().is_empty())
-			.map(|s| s.id.as_str())
-			.collect();
+		let bare: Vec<_> = d.spec().settings.iter().filter(|s| !matches!(s.control, Control::Heading | Control::None)).filter(|s| s.tip.trim().is_empty()).map(|s| s.id.as_str()).collect();
 		assert!(bare.is_empty(), "no tip: {bare:?}");
-		assert!(
-			d.spec()
-				.settings
-				.iter()
-				.any(|s| s.control == Control::Color)
-		);
+		assert!(d.spec().settings.iter().any(|s| s.control == Control::Color));
 	}
 
 	// Test ID: dendh
 	#[test]
 	fn rows_send_kind_and_percents() {
-		let path = std::env::temp_dir().join(format!(
-			"test_tukzmon-settings_{}_kinds_never_written.shcl",
-			std::process::id()
-		));
+		let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_kinds_never_written.shcl", std::process::id()));
 		let mut d = Dialog::open(path).unwrap();
 		let rows = dialog_rows(&d);
 		let kind = |id: &str| rows.iter().find(|r| r.id == id).unwrap().control;
@@ -986,29 +850,18 @@ mod tests {
 		assert_eq!(kind("back_all"), ffi::ControlKind::Checkbox);
 		assert_eq!(kind("border"), ffi::ControlKind::Slider);
 		assert_eq!(kind("disk_drives"), ffi::ControlKind::Text);
-		for k in [
-			ffi::ControlKind::Heading,
-			ffi::ControlKind::Number,
-			ffi::ControlKind::Dropdown,
-		] {
+		for k in [ffi::ControlKind::Heading, ffi::ControlKind::Number, ffi::ControlKind::Dropdown] {
 			assert!(rows.iter().any(|r| r.control == k), "{k:?}");
 		}
 		assert!(d.pick_open("back_bottom"));
 		let p = pick_state(&d);
 		let hsv = d.pick_hsv().unwrap();
 		assert_eq!(p.labels.len(), Field::ALL.len());
-		assert_eq!(
-			p.percents.len(),
-			Field::ALL.len() - 1,
-			"all but the hex box"
-		);
+		assert_eq!(p.percents.len(), Field::ALL.len() - 1, "all but the hex box");
 		for (f, n) in Field::ALL.iter().zip(&p.percents) {
 			assert_eq!(f.percent(hsv), Some(*n), "{f:?}");
 		}
-		assert_eq!(
-			p.labels.last().map(String::as_str),
-			Some(Field::Hex.label())
-		);
+		assert_eq!(p.labels.last().map(String::as_str), Some(Field::Hex.label()));
 		assert_eq!(crate::pick::hex(crate::pick::to_rgb(hsv)), p.hex);
 		pick_close(&mut d, false);
 	}
@@ -1016,31 +869,17 @@ mod tests {
 	// Test ID: defm1
 	#[test]
 	fn graph_list_under_graphs() {
-		let path = std::env::temp_dir().join(format!(
-			"test_tukzmon-settings_{}_list_never_written.shcl",
-			std::process::id()
-		));
+		let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_list_never_written.shcl", std::process::id()));
 		let d = Dialog::open(path).unwrap();
 		let rows = dialog_rows(&d);
-		let listed: Vec<&str> = rows
-			.iter()
-			.filter(|r| r.in_list)
-			.map(|r| r.id.as_str())
-			.collect();
-		let mut want: Vec<String> = graph_rows(&d)
-			.into_iter()
-			.flat_map(|g| [g.show, g.width, g.sample, g.time, g.vertical])
-			.collect();
+		let listed: Vec<&str> = rows.iter().filter(|r| r.in_list).map(|r| r.id.as_str()).collect();
+		let mut want: Vec<String> = graph_rows(&d).into_iter().flat_map(|g| [g.show, g.width, g.sample, g.time, g.vertical]).collect();
 		want.push(crate::dialog::ORDER.to_string());
 		assert_eq!(listed, want);
 		// qt.cpp puts the list where its first row would be
 		let first = rows.iter().position(|r| r.in_list).unwrap();
 		assert_eq!(rows[first - 1].id, "graphshead");
-		assert!(
-			rows.iter()
-				.filter(|r| r.in_list)
-				.all(|r| r.tab == rows[first].tab)
-		);
+		assert!(rows.iter().filter(|r| r.in_list).all(|r| r.tab == rows[first].tab));
 	}
 
 	// Test ID: defmk
@@ -1048,10 +887,7 @@ mod tests {
 	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
 	fn longest_graph_sets_column() {
 		on_qt(|| {
-			let path = std::env::temp_dir().join(format!(
-				"test_tukzmon-settings_{}_places_never_written.shcl",
-				std::process::id()
-			));
+			let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_places_never_written.shcl", std::process::id()));
 			let mut d = Dialog::open(path).unwrap();
 			// at 100 px, a width in percent is the same number
 			d.set("width", &Value::Float(100.0));
@@ -1085,29 +921,11 @@ mod tests {
 	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
 	fn row_greyed_when_switch_off() {
 		on_qt(|| {
-			let path = std::env::temp_dir().join(format!(
-				"test_tukzmon-settings_{}_greyed_never_written.shcl",
-				std::process::id()
-			));
+			let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_greyed_never_written.shcl", std::process::id()));
 			let mut d = Dialog::open(path).unwrap();
-			let shown: Vec<String> = dialog_rows(&d)
-				.into_iter()
-				.filter(|r| r.control != ffi::ControlKind::Heading)
-				.map(|r| r.id)
-				.collect();
-			let gates: Vec<String> = d
-				.spec()
-				.settings
-				.iter()
-				.filter_map(|s| s.gate.clone())
-				.collect();
-			let want = |d: &Dialog| -> Vec<String> {
-				shown
-					.iter()
-					.filter(|id| !d.state(id).counts)
-					.cloned()
-					.collect()
-			};
+			let shown: Vec<String> = dialog_rows(&d).into_iter().filter(|r| r.control != ffi::ControlKind::Heading).map(|r| r.id).collect();
+			let gates: Vec<String> = d.spec().settings.iter().filter_map(|s| s.gate.clone()).collect();
+			let want = |d: &Dialog| -> Vec<String> { shown.iter().filter(|id| !d.state(id).counts).cloned().collect() };
 			// Default has the disk graph and both overrides on, and network off
 			assert_eq!(want(&d), ["net_split"]);
 			assert_eq!(ffi::greyed_rows(&mut d), want(&d));
@@ -1129,20 +947,10 @@ mod tests {
 	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
 	fn remote_greys_rates_and_scrolling() {
 		on_qt(|| {
-			let path = std::env::temp_dir().join(format!(
-				"test_tukzmon-settings_{}_remote_never_written.shcl",
-				std::process::id()
-			));
+			let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_remote_never_written.shcl", std::process::id()));
 			let mut d = Dialog::open(path).unwrap();
-			d.watch_session(tukzmon_core::remote::Watch::fixed(
-				tukzmon_core::remote::Session::Remote,
-			));
-			let mut want: Vec<String> = dialog_rows(&d)
-				.into_iter()
-				.filter(|r| r.control != ffi::ControlKind::Heading)
-				.map(|r| r.id)
-				.filter(|id| tukzmon_core::config::calmed_id(id) || id == "net_split")
-				.collect();
+			d.watch_session(tukzmon_core::remote::Watch::fixed(tukzmon_core::remote::Session::Remote));
+			let mut want: Vec<String> = dialog_rows(&d).into_iter().filter(|r| r.control != ffi::ControlKind::Heading).map(|r| r.id).filter(|id| tukzmon_core::config::calmed_id(id) || id == "net_split").collect();
 			let mut greyed = ffi::greyed_rows(&mut d);
 			want.sort();
 			greyed.sort();
@@ -1155,10 +963,7 @@ mod tests {
 	// Test ID: dee9q
 	#[test]
 	fn theme_recolors_sub_tabs() {
-		let path = std::env::temp_dir().join(format!(
-			"test_tukzmon-settings_{}_never_written.shcl",
-			std::process::id()
-		));
+		let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_never_written.shcl", std::process::id()));
 		let mut d = Dialog::open(path).unwrap();
 		let tabs = dialog_tabs(&d);
 		let rows = dialog_rows(&d);
@@ -1168,24 +973,15 @@ mod tests {
 		// qt.cpp keeps a tab's own rows, the buttons with them, over its sub-tabs
 		let top = choosers[0].tab;
 		assert_eq!(tabs[top as usize].parent, -1);
-		let subs: Vec<i32> = (0..tabs.len())
-			.filter(|&i| tabs[i].parent == top)
-			.map(|i| i as i32)
-			.collect();
-		let names: Vec<&str> = subs
-			.iter()
-			.map(|&t| tabs[t as usize].label.as_str())
-			.collect();
+		let subs: Vec<i32> = (0..tabs.len()).filter(|&i| tabs[i].parent == top).map(|i| i as i32).collect();
+		let names: Vec<&str> = subs.iter().map(|&t| tabs[t as usize].label.as_str()).collect();
 		for want in ["Colors", "Outline"] {
 			assert!(names.contains(&want), "{names:?}");
 		}
 		let tab_of = |id: &str| rows.iter().find(|r| r.id == id).unwrap().tab;
 		// owned, since the picks below borrow d mutably
 		let group = d.spec().group(THEME).unwrap().clone();
-		for r in rows
-			.iter()
-			.filter(|r| subs.contains(&r.tab) && r.control == ffi::ControlKind::Color)
-		{
+		for r in rows.iter().filter(|r| subs.contains(&r.tab) && r.control == ffi::ControlKind::Color) {
 			assert!(group.members.contains(&r.id), "{}", r.id);
 		}
 		for id in &group.members {
@@ -1199,12 +995,7 @@ mod tests {
 				let want = p.values.get(id);
 				let want = want.unwrap_or_else(|| panic!("{} has no {id}", p.key));
 				let now = d.state(id).text;
-				assert_eq!(
-					now,
-					tukzmon_core::config::theme_text(want),
-					"{} {id}",
-					p.key
-				);
+				assert_eq!(now, tukzmon_core::config::theme_text(want), "{} {id}", p.key);
 				if now != *was {
 					moved.push(tab_of(id));
 				}
@@ -1220,10 +1011,7 @@ mod tests {
 	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
 	fn sub_tab_nesting() {
 		on_qt(|| {
-			let path = std::env::temp_dir().join(format!(
-				"test_tukzmon-settings_{}_tabs_never_written.shcl",
-				std::process::id()
-			));
+			let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_tabs_never_written.shcl", std::process::id()));
 			let mut d = Dialog::open(path).unwrap();
 			let tabs = dialog_tabs(&d);
 			let rows = dialog_rows(&d);
@@ -1238,20 +1026,12 @@ mod tests {
 			// Themes on its own shows its first tab
 			assert_eq!(shown[top as usize].rows, shown[subs[0]].rows);
 			for &s in &subs {
-				assert!(
-					s > top as usize && indent(s) > indent(top as usize),
-					"{}",
-					shown[s].label
-				);
+				assert!(s > top as usize && indent(s) > indent(top as usize), "{}", shown[s].label);
 				let on = &shown[s].rows;
 				// the theme's own row stays on top of every sub-tab
 				assert!(on.iter().any(|id| id == "theme"), "{}", tabs[s].label);
 				let tab_of = |id: &str| rows.iter().find(|r| r.id == id).unwrap().tab;
-				assert!(
-					on.iter().any(|id| tab_of(id) == s as i32),
-					"{}",
-					tabs[s].label
-				);
+				assert!(on.iter().any(|id| tab_of(id) == s as i32), "{}", tabs[s].label);
 				for id in on {
 					let t = tab_of(id) as usize;
 					assert!(t == s || t == top as usize, "{} shows {id}", tabs[s].label);
@@ -1265,10 +1045,7 @@ mod tests {
 	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
 	fn theme_and_sub_tab_lit() {
 		on_qt(|| {
-			let path = std::env::temp_dir().join(format!(
-				"test_tukzmon-settings_{}_tabs_lit_never_written.shcl",
-				std::process::id()
-			));
+			let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_tabs_lit_never_written.shcl", std::process::id()));
 			let mut d = Dialog::open(path).unwrap();
 			let tabs = dialog_tabs(&d);
 			let shown = ffi::tabs_shown(&mut d);
@@ -1291,48 +1068,23 @@ mod tests {
 	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
 	fn themes_reopens_last_sub_tab() {
 		on_qt(|| {
-			let path = std::env::temp_dir().join(format!(
-				"test_tukzmon-settings_{}_last_sub_never_written.shcl",
-				std::process::id()
-			));
+			let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_last_sub_never_written.shcl", std::process::id()));
 			let mut d = Dialog::open(path).unwrap();
-			let picks = [
-				"Themes", "Outline", "General", "Themes", "Colors", "Graphs", "Themes",
-			];
+			let picks = ["Themes", "Outline", "General", "Themes", "Colors", "Graphs", "Themes"];
 			let got = ffi::tabs_picked(&mut d, &picks.join(","));
-			let seen: Vec<(String, Vec<String>)> = got
-				.iter()
-				.map(|t| (t.label.trim().to_string(), t.dim.clone()))
-				.collect();
-			let want = [
-				("Themes", "Colors"),
-				("Outline", "Themes"),
-				("General", ""),
-				("Themes", "Outline"),
-				("Colors", "Themes"),
-				("Graphs", ""),
-				("Themes", "Colors"),
-			];
+			let seen: Vec<(String, Vec<String>)> = got.iter().map(|t| (t.label.trim().to_string(), t.dim.clone())).collect();
+			let want = [("Themes", "Colors"), ("Outline", "Themes"), ("General", ""), ("Themes", "Outline"), ("Colors", "Themes"), ("Graphs", ""), ("Themes", "Colors")];
 			for ((label, dim), (want_label, want_dim)) in seen.iter().zip(want) {
 				assert_eq!(label, want_label, "{seen:?}");
-				let want_dim: Vec<&str> =
-					[want_dim].into_iter().filter(|w| !w.is_empty()).collect();
+				let want_dim: Vec<&str> = [want_dim].into_iter().filter(|w| !w.is_empty()).collect();
 				assert_eq!(dim, &want_dim, "{seen:?}");
 			}
 			// and the page under it is Outline's, with the theme's rows on top
 			let tab_of = |id: &str| d.spec().get(id).map(|s| s.tab);
 			let tabs = dialog_tabs(&d);
 			let outline = tabs.iter().position(|t| t.label == "Outline");
-			assert!(
-				got[3].rows.iter().any(|id| tab_of(id) == outline),
-				"{:?}",
-				got[3].rows
-			);
-			assert!(
-				got[3].rows.iter().any(|id| id == THEME),
-				"{:?}",
-				got[3].rows
-			);
+			assert!(got[3].rows.iter().any(|id| tab_of(id) == outline), "{:?}", got[3].rows);
+			assert!(got[3].rows.iter().any(|id| id == THEME), "{:?}", got[3].rows);
 		});
 	}
 
@@ -1341,10 +1093,7 @@ mod tests {
 	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
 	fn graph_list_own_tab() {
 		on_qt(|| {
-			let path = std::env::temp_dir().join(format!(
-				"test_tukzmon-settings_{}_graphs_tab_never_written.shcl",
-				std::process::id()
-			));
+			let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_graphs_tab_never_written.shcl", std::process::id()));
 			let mut d = Dialog::open(path).unwrap();
 			let tabs = dialog_tabs(&d);
 			let rows = dialog_rows(&d);
@@ -1353,11 +1102,7 @@ mod tests {
 				let at = tabs.iter().position(|t| t.label == name).unwrap();
 				shown[at].rows.clone()
 			};
-			let listed: Vec<String> = rows
-				.iter()
-				.filter(|r| r.in_list && r.id != "graph_order")
-				.map(|r| r.id.clone())
-				.collect();
+			let listed: Vec<String> = rows.iter().filter(|r| r.in_list && r.id != "graph_order").map(|r| r.id.clone()).collect();
 			assert!(listed.iter().any(|id| id == "cpu_width"), "{listed:?}");
 			assert_eq!(on("Graphs"), listed);
 			for (t, tab) in shown.iter().enumerate() {
@@ -1368,14 +1113,7 @@ mod tests {
 				}
 			}
 			// what every graph shares stays on General
-			for id in [
-				"width",
-				"time_axis",
-				"sample_ms",
-				"border",
-				"disk_drives",
-				"keep_history",
-			] {
+			for id in ["width", "time_axis", "sample_ms", "border", "disk_drives", "keep_history"] {
 				assert!(on("General").iter().any(|r| r == id), "{id}");
 			}
 		});
@@ -1394,20 +1132,13 @@ mod tests {
 					.zip([0.2126, 0.7152, 0.0722])
 					.map(|(shift, k)| {
 						let c = f64::from((v >> shift) & 0xff) / 255.0;
-						let lin = if c <= 0.04045 {
-							c / 12.92
-						} else {
-							((c + 0.055) / 1.055).powf(2.4)
-						};
+						let lin = if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };
 						k * lin
 					})
 					.sum::<f64>()
 			};
 			for dark in [false, true] {
-				let path = std::env::temp_dir().join(format!(
-					"test_tukzmon-settings_{}_shades_never_written.shcl",
-					std::process::id()
-				));
+				let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_shades_never_written.shcl", std::process::id()));
 				let mut d = Dialog::open(path).unwrap();
 				let got = ffi::page_shades(&mut d, dark);
 				let window = got[0].as_str();
@@ -1420,10 +1151,7 @@ mod tests {
 					assert_eq!(scroll == window, dark, "dark: {dark}, {line}");
 					let (a, b) = (lum(scroll), lum(rest));
 					let ratio = (a.max(b) + 0.05) / (a.min(b) + 0.05);
-					assert!(
-						(1.05..1.3).contains(&ratio),
-						"dark: {dark}, {line}, contrast {ratio:.3}"
-					);
+					assert!((1.05..1.3).contains(&ratio), "dark: {dark}, {line}, contrast {ratio:.3}");
 					assert!(a < b, "dark: {dark}, {line}");
 				}
 			}
@@ -1435,10 +1163,7 @@ mod tests {
 	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
 	fn moved_graph_keeps_picked_tab() {
 		on_qt(|| {
-			let path = std::env::temp_dir().join(format!(
-				"test_tukzmon-settings_{}_tab_move_never_written.shcl",
-				std::process::id()
-			));
+			let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_tab_move_never_written.shcl", std::process::id()));
 			let mut d = Dialog::open(path).unwrap();
 			let tabs = dialog_tabs(&d);
 			let last = graph_rows(&d).len() - 1;
@@ -1459,17 +1184,11 @@ mod tests {
 	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
 	fn sections_follow_move() {
 		on_qt(|| {
-			let path = std::env::temp_dir().join(format!(
-				"test_tukzmon-settings_{}_sections_never_written.shcl",
-				std::process::id()
-			));
+			let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_sections_never_written.shcl", std::process::id()));
 			let mut d = Dialog::open(path).unwrap();
 			let last = graph_rows(&d).len() - 1;
 			let placed = ffi::sections_after_move(&mut d, last, 0);
-			let names: Vec<&str> = placed
-				.iter()
-				.map(|p| p.split(' ').next().unwrap())
-				.collect();
+			let names: Vec<&str> = placed.iter().map(|p| p.split(' ').next().unwrap()).collect();
 			let want = d.section_order();
 			assert_eq!(names, want);
 			assert_eq!(names[0], "battery");
@@ -1486,15 +1205,9 @@ mod tests {
 	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
 	fn button_set() {
 		on_qt(|| {
-			let path = std::env::temp_dir().join(format!(
-				"test_tukzmon-settings_{}_buttons_never_written.shcl",
-				std::process::id()
-			));
+			let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_buttons_never_written.shcl", std::process::id()));
 			let mut d = Dialog::open(path).unwrap();
-			assert_eq!(
-				ffi::bottom_buttons(&mut d),
-				["Reset history", "&Cancel", "&Apply", "&OK"]
-			);
+			assert_eq!(ffi::bottom_buttons(&mut d), ["Reset history", "&Cancel", "&Apply", "&OK"]);
 		});
 	}
 
@@ -1503,17 +1216,11 @@ mod tests {
 	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
 	fn button_text_padding() {
 		on_qt(|| {
-			let path = std::env::temp_dir().join(format!(
-				"test_tukzmon-settings_{}_button_gaps_never_written.shcl",
-				std::process::id()
-			));
+			let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_button_gaps_never_written.shcl", std::process::id()));
 			let mut d = Dialog::open(path).unwrap();
 			let got = ffi::button_gaps(&mut d);
 			for want in ["Randomize", "&Cancel", "&OK", "&Yes"] {
-				assert!(
-					got.iter().any(|g| g.starts_with(&format!("{want} "))),
-					"no {want} in {got:?}"
-				);
+				assert!(got.iter().any(|g| g.starts_with(&format!("{want} "))), "no {want} in {got:?}");
 			}
 			for g in &got {
 				let mut n = g.rsplitn(3, ' ').map(|v| v.parse::<i32>().unwrap_or(-1));
@@ -1529,17 +1236,11 @@ mod tests {
 	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
 	fn button_heights_equal() {
 		on_qt(|| {
-			let path = std::env::temp_dir().join(format!(
-				"test_tukzmon-settings_{}_button_heights_never_written.shcl",
-				std::process::id()
-			));
+			let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_button_heights_never_written.shcl", std::process::id()));
 			let mut d = Dialog::open(path).unwrap();
 			let got = ffi::button_heights(&mut d);
 			for want in ["Randomize", "Reset history", "&OK", "&Yes"] {
-				assert!(
-					got.iter().any(|g| g.starts_with(&format!("{want} "))),
-					"no {want} in {got:?}"
-				);
+				assert!(got.iter().any(|g| g.starts_with(&format!("{want} "))), "no {want} in {got:?}");
 			}
 			let height = |g: &String| g.rsplit(' ').next().unwrap().parse::<i32>().unwrap();
 			let first = height(&got[0]);
@@ -1552,10 +1253,7 @@ mod tests {
 	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
 	fn rule_under_other_headings() {
 		on_qt(|| {
-			let path = std::env::temp_dir().join(format!(
-				"test_tukzmon-settings_{}_page_heads_never_written.shcl",
-				std::process::id()
-			));
+			let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_page_heads_never_written.shcl", std::process::id()));
 			let mut d = Dialog::open(path).unwrap();
 			let got = ffi::page_heads(&mut d);
 			assert_eq!(got.len(), dialog_tabs(&d).len(), "{got:?}");
@@ -1568,10 +1266,7 @@ mod tests {
 			let graphs = got.iter().find(|l| l.starts_with("Graphs|")).unwrap();
 			assert_eq!(graphs, "Graphs||0");
 			for tab in ["Colors|", "Outline|"] {
-				assert!(
-					got.iter().any(|l| l.starts_with(tab)),
-					"no {tab} in {got:?}"
-				);
+				assert!(got.iter().any(|l| l.starts_with(tab)), "no {tab} in {got:?}");
 			}
 		});
 	}
@@ -1581,38 +1276,19 @@ mod tests {
 	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
 	fn general_tab_order() {
 		on_qt(|| {
-			let path = std::env::temp_dir().join(format!(
-				"test_tukzmon-settings_{}_general_never_written.shcl",
-				std::process::id()
-			));
+			let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_general_never_written.shcl", std::process::id()));
 			let mut d = Dialog::open(path).unwrap();
 			let heads = ffi::page_heads(&mut d);
 			let general = heads.iter().find(|l| l.starts_with("General|")).unwrap();
 			let mut got: Vec<&str> = general.split('|').nth(1).unwrap().split(';').collect();
 			got.sort_unstable();
-			assert_eq!(
-				got,
-				["Misc", "Size", "Time axis", "Timespan", "Vertical axis"],
-				"{general}"
-			);
+			assert_eq!(got, ["Misc", "Size", "Time axis", "Timespan", "Vertical axis"], "{general}");
 			let spots = ffi::row_spots(&mut d);
 			let mid = |id: &str| -> i32 {
-				let line = spots
-					.iter()
-					.find(|l| l.split(' ').next() == Some(id))
-					.unwrap_or_else(|| panic!("no {id} in {spots:?}"));
+				let line = spots.iter().find(|l| l.split(' ').next() == Some(id)).unwrap_or_else(|| panic!("no {id} in {spots:?}"));
 				line.split(' ').nth(2).unwrap().parse().unwrap()
 			};
-			let order = [
-				"width",
-				"border",
-				"time_axis",
-				"hover_time",
-				"vertical_axis",
-				"keep_history",
-				"disk_drives",
-				"net_split",
-			];
+			let order = ["width", "border", "time_axis", "hover_time", "vertical_axis", "keep_history", "disk_drives", "net_split"];
 			for pair in order.windows(2) {
 				assert!(mid(pair[0]) < mid(pair[1]), "{pair:?} in {spots:?}");
 			}
@@ -1624,21 +1300,12 @@ mod tests {
 	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
 	fn max_age_placement() {
 		on_qt(|| {
-			let path = std::env::temp_dir().join(format!(
-				"test_tukzmon-settings_{}_same_line_never_written.shcl",
-				std::process::id()
-			));
+			let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_same_line_never_written.shcl", std::process::id()));
 			let mut d = Dialog::open(path).unwrap();
 			let spots = ffi::row_spots(&mut d);
 			let spot = |id: &str| -> Vec<i32> {
-				let line = spots
-					.iter()
-					.find(|l| l.split(' ').next() == Some(id))
-					.unwrap_or_else(|| panic!("no {id} in {spots:?}"));
-				line.split(' ')
-					.skip(1)
-					.map(|n| n.parse().unwrap())
-					.collect()
+				let line = spots.iter().find(|l| l.split(' ').next() == Some(id)).unwrap_or_else(|| panic!("no {id} in {spots:?}"));
+				line.split(' ').skip(1).map(|n| n.parse().unwrap()).collect()
 			};
 			let (keep, days) = (spot("keep_history"), spot("max_days"));
 			let (hours, minutes) = (spot("max_hours"), spot("max_minutes"));
@@ -1650,10 +1317,7 @@ mod tests {
 				assert!((left[1] - right[1]).abs() <= 2, "{spots:?}");
 				assert!(right[0] > left[3], "{spots:?}");
 			}
-			assert!(
-				minutes[0] > hours[4] && minutes[4] > minutes[3],
-				"{spots:?}"
-			);
+			assert!(minutes[0] > hours[4] && minutes[4] > minutes[3], "{spots:?}");
 			// the rest of the page keeps its label column
 			assert_eq!(spot("width")[0], keep[0], "{spots:?}");
 		});
@@ -1673,10 +1337,7 @@ mod tests {
 
 	/// One row's numbers from `spots_by_id`.
 	fn spot_of(spots: &[(String, Vec<i32>)], id: &str) -> Vec<i32> {
-		spots
-			.iter()
-			.find(|(k, _)| k == id)
-			.map_or_else(|| panic!("no {id} in {spots:?}"), |(_, v)| v.clone())
+		spots.iter().find(|(k, _)| k == id).map_or_else(|| panic!("no {id} in {spots:?}"), |(_, v)| v.clone())
 	}
 
 	/// The rows that share a line on General, each line left to right.
@@ -1707,10 +1368,7 @@ mod tests {
 	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
 	fn shared_line_reverts_by_their_boxes() {
 		on_qt(|| {
-			let path = std::env::temp_dir().join(format!(
-				"test_tukzmon-settings_{}_shared_reverts_never_written.shcl",
-				std::process::id()
-			));
+			let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_shared_reverts_never_written.shcl", std::process::id()));
 			let mut d = Dialog::open(path).unwrap();
 			let lines = shared_lines(&d);
 			assert!(lines.len() >= 2, "{lines:?}");
@@ -1720,11 +1378,7 @@ mod tests {
 				let at: Vec<Vec<i32>> = line.iter().map(|r| spot(&r.id)).collect();
 				for (r, a) in line.iter().zip(&at) {
 					let (right, revert) = (a[3], a[4]);
-					assert!(
-						revert >= right && revert - right <= 12,
-						"{} {a:?} in {spots:?}",
-						r.id
-					);
+					assert!(revert >= right && revert - right <= 12, "{} {a:?} in {spots:?}", r.id);
 				}
 				// and each revert before the next one's label
 				for pair in at.windows(2) {
@@ -1739,10 +1393,7 @@ mod tests {
 	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
 	fn line_label_in_label_column() {
 		on_qt(|| {
-			let path = std::env::temp_dir().join(format!(
-				"test_tukzmon-settings_{}_line_label_never_written.shcl",
-				std::process::id()
-			));
+			let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_line_label_never_written.shcl", std::process::id()));
 			let mut d = Dialog::open(path).unwrap();
 			let lines = shared_lines(&d);
 			let spots = spots_by_id(&ffi::row_spots(&mut d));
@@ -1758,11 +1409,7 @@ mod tests {
 				for r in line {
 					let a = spot(&r.id);
 					assert!(a[0] >= controls && a[0] < a[2], "{} {a:?}", r.id);
-					assert!(
-						r.label.starts_with(|c: char| c.is_uppercase()),
-						"{}",
-						r.label
-					);
+					assert!(r.label.starts_with(|c: char| c.is_uppercase()), "{}", r.label);
 				}
 			}
 			// a row with no line label has none drawn
@@ -1775,10 +1422,7 @@ mod tests {
 	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
 	fn short_control_revert_beside_it() {
 		on_qt(|| {
-			let path = std::env::temp_dir().join(format!(
-				"test_tukzmon-settings_{}_short_reverts_never_written.shcl",
-				std::process::id()
-			));
+			let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_short_reverts_never_written.shcl", std::process::id()));
 			let mut d = Dialog::open(path).unwrap();
 			let rows = dialog_rows(&d);
 			let mut short = 0;
@@ -1810,23 +1454,12 @@ mod tests {
 	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
 	fn vertical_scale_beside_time_axis() {
 		on_qt(|| {
-			let path = std::env::temp_dir().join(format!(
-				"test_tukzmon-settings_{}_vertical_never_written.shcl",
-				std::process::id()
-			));
+			let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_vertical_never_written.shcl", std::process::id()));
 			let mut d = Dialog::open(path).unwrap();
 			let cells = ffi::list_cells(&mut d);
-			assert_eq!(
-				cells.len(),
-				tukzmon_core::config::Which::ALL.len(),
-				"{cells:?}"
-			);
+			assert_eq!(cells.len(), tukzmon_core::config::Which::ALL.len(), "{cells:?}");
 			for line in &cells {
-				let at: Vec<i32> = line
-					.split(' ')
-					.skip(1)
-					.map(|n| n.parse().unwrap())
-					.collect();
+				let at: Vec<i32> = line.split(' ').skip(1).map(|n| n.parse().unwrap()).collect();
 				assert_eq!(at.len(), 16, "{line}");
 				// time axis, vertical scale, revert
 				let (time, vertical, revert) = ((at[8], at[9]), (at[10], at[11]), (at[12], at[13]));
@@ -1841,10 +1474,7 @@ mod tests {
 	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
 	fn revert_beside_box() {
 		on_qt(|| {
-			let path = std::env::temp_dir().join(format!(
-				"test_tukzmon-settings_{}_colors_revert_never_written.shcl",
-				std::process::id()
-			));
+			let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_colors_revert_never_written.shcl", std::process::id()));
 			let mut d = Dialog::open(path).unwrap();
 			let spots = ffi::colors_row_spots(&mut d);
 			let mut seen = 0;
@@ -1861,10 +1491,7 @@ mod tests {
 				seen += 1;
 			}
 			// every graph's mode and at least its background's 3
-			assert!(
-				seen >= tukzmon_core::config::Which::ALL.len() * 4,
-				"{spots:?}"
-			);
+			assert!(seen >= tukzmon_core::config::Which::ALL.len() * 4, "{spots:?}");
 		});
 	}
 
@@ -1873,15 +1500,9 @@ mod tests {
 	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
 	fn irreversible_questions_default_no() {
 		on_qt(|| {
-			let path = std::env::temp_dir().join(format!(
-				"test_tukzmon-settings_{}_questions_never_written.shcl",
-				std::process::id()
-			));
+			let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_questions_never_written.shcl", std::process::id()));
 			let mut d = Dialog::open(path).unwrap();
-			assert_eq!(
-				ffi::question_defaults(&mut d),
-				["Delete theme No", "Reset history No", "yes 00"]
-			);
+			assert_eq!(ffi::question_defaults(&mut d), ["Delete theme No", "Reset history No", "yes 00"]);
 		});
 	}
 
@@ -1890,10 +1511,7 @@ mod tests {
 	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
 	fn picker_controls_have_tips() {
 		on_qt(|| {
-			let path = std::env::temp_dir().join(format!(
-				"test_tukzmon-settings_{}_picker_tips_never_written.shcl",
-				std::process::id()
-			));
+			let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_picker_tips_never_written.shcl", std::process::id()));
 			let mut d = Dialog::open(path).unwrap();
 			let tips = ffi::picker_tips(&mut d);
 			// the square, the strip, the 5 percent boxes, hex, Cancel and OK
@@ -1910,10 +1528,7 @@ mod tests {
 	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
 	fn failure_box_wording() {
 		on_qt(|| {
-			let dir = std::env::temp_dir().join(format!(
-				"test_tukzmon-settings_{}_failure_boxes",
-				std::process::id()
-			));
+			let dir = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_failure_boxes", std::process::id()));
 			let path = dir.join("plugin-1.shcl");
 			let _ = std::fs::remove_dir_all(&dir);
 			let mut d = Dialog::open(path.clone()).unwrap();
@@ -1925,16 +1540,8 @@ mod tests {
 			assert_eq!(boxes.len(), 4, "{boxes:?}");
 			assert_eq!(boxes[0], format!("Theme wasn't saved|{unchanged}"));
 			assert_eq!(boxes[1], format!("Theme wasn't renamed|{unchanged}"));
-			assert!(
-				boxes[2].starts_with("Settings weren't saved|"),
-				"{}",
-				boxes[2]
-			);
-			assert!(
-				boxes[2].ends_with("\n\nNothing was changed."),
-				"{}",
-				boxes[2]
-			);
+			assert!(boxes[2].starts_with("Settings weren't saved|"), "{}", boxes[2]);
+			assert!(boxes[2].ends_with("\n\nNothing was changed."), "{}", boxes[2]);
 			assert_eq!(boxes[3], "saved 0");
 		});
 	}
@@ -1944,15 +1551,9 @@ mod tests {
 	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
 	fn sigusr1_raises_window() {
 		on_qt(|| {
-			let path = std::env::temp_dir().join(format!(
-				"test_tukzmon-settings_{}_wake_never_written.shcl",
-				std::process::id()
-			));
+			let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_wake_never_written.shcl", std::process::id()));
 			let mut d = Dialog::open(path).unwrap();
-			assert_eq!(
-				ffi::woken_by_signal(&mut d),
-				["while open caught", "woken 1", "shown", "after default"]
-			);
+			assert_eq!(ffi::woken_by_signal(&mut d), ["while open caught", "woken 1", "shown", "after default"]);
 		});
 	}
 
@@ -1961,10 +1562,7 @@ mod tests {
 	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
 	fn cancel_paths_exit_zero() {
 		on_qt(|| {
-			let path = std::env::temp_dir().join(format!(
-				"test_tukzmon-settings_{}_exit_never_written.shcl",
-				std::process::id()
-			));
+			let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_exit_never_written.shcl", std::process::id()));
 			let mut d = Dialog::open(path).unwrap();
 			assert_eq!(ffi::exit_on_close(&mut d), ["cancel 0", "esc 0", "close 0"]);
 		});
@@ -1982,25 +1580,8 @@ mod tests {
 		}
 		// Qt's failed platform start ends the whole process, so it runs this
 		// same test again in one of its own
-		let ran = std::process::Command::new(std::env::current_exe().unwrap())
-			.args([
-				"--exact",
-				"bridge::tests::no_display_exits_one",
-				"--test-threads=1",
-				"--nocapture",
-			])
-			.env(CHILD, "1")
-			.env("QT_QPA_PLATFORM", "xcb")
-			.env_remove("DISPLAY")
-			.env_remove("WAYLAND_DISPLAY")
-			.output()
-			.unwrap();
-		assert_eq!(
-			(ran.status.code(), ran.status.signal()),
-			(Some(1), None),
-			"{}",
-			String::from_utf8_lossy(&ran.stderr)
-		);
+		let ran = std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", "bridge::tests::no_display_exits_one", "--test-threads=1", "--nocapture"]).env(CHILD, "1").env("QT_QPA_PLATFORM", "xcb").env_remove("DISPLAY").env_remove("WAYLAND_DISPLAY").output().unwrap();
+		assert_eq!((ran.status.code(), ran.status.signal()), (Some(1), None), "{}", String::from_utf8_lossy(&ran.stderr));
 	}
 
 	// Test ID: df349
@@ -2021,10 +1602,7 @@ mod tests {
 	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
 	fn tab_follows_moved_graph() {
 		on_qt(|| {
-			let path = std::env::temp_dir().join(format!(
-				"test_tukzmon-settings_{}_tab_walk_never_written.shcl",
-				std::process::id()
-			));
+			let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_tab_walk_never_written.shcl", std::process::id()));
 			let last = graph_rows(&Dialog::open(path.clone()).unwrap()).len() - 1;
 			// the first with the order moved before the window opens
 			for (from, to) in [(2, 2), (last, 0), (1, 3)] {
@@ -2034,11 +1612,7 @@ mod tests {
 						assert!(d.move_graph(last, 1));
 					}
 					let got = ffi::tab_walk(&mut d, colors, from, to);
-					let want: Vec<String> = if colors {
-						d.section_order()
-					} else {
-						graph_rows(&d).into_iter().map(|r| r.name).collect()
-					};
+					let want: Vec<String> = if colors { d.section_order() } else { graph_rows(&d).into_iter().map(|r| r.name).collect() };
 					assert_eq!(got, want, "{from} to {to}, colors: {colors}");
 				}
 			}
@@ -2073,64 +1647,37 @@ mod tests {
 	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
 	fn tab_follows_layout() {
 		on_qt(|| {
-			let path = std::env::temp_dir().join(format!(
-				"test_tukzmon-settings_{}_tab_chain_never_written.shcl",
-				std::process::id()
-			));
+			let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_tab_chain_never_written.shcl", std::process::id()));
 			let mut d = Dialog::open(path).unwrap();
 			// live reverts on a line of 3 boxes, a slider and a dropdown
-			for (id, v) in [
-				("max_days", 3.0),
-				("max_hours", 2.0),
-				("max_minutes", 5.0),
-				("width", 120.0),
-			] {
+			for (id, v) in [("max_days", 3.0), ("max_hours", 2.0), ("max_minutes", 5.0), ("width", 120.0)] {
 				assert!(d.set(id, &Value::Float(v)), "{id}");
 			}
 			assert!(d.set_text("time_axis", "linear"));
 			let rows = dialog_rows(&d);
 			let tabs = dialog_tabs(&d);
 			let tab = |name: &str| tabs.iter().position(|t| t.label == name).unwrap() as i32;
-			let on = |t: i32| -> Vec<String> {
-				rows.iter()
-					.filter(|r| r.tab == t && r.control != ffi::ControlKind::Heading && !r.in_list)
-					.map(|r| r.id.clone())
-					.collect()
-			};
+			let on = |t: i32| -> Vec<String> { rows.iter().filter(|r| r.tab == t && r.control != ffi::ControlKind::Heading && !r.in_list).map(|r| r.id.clone()).collect() };
 			let ends = ["Reset history", "Cancel", "Apply", "OK"];
 			let mut want = vec!["search".to_string(), "tabs".to_string()];
 			want.extend(stops_for(&d, &on(tab("General"))));
 			want.extend(ends.iter().map(ToString::to_string));
 			let got = chain_on(&mut d, "General");
 			assert_eq!(got, want);
-			let line = [
-				"max_days",
-				"max_days revert",
-				"max_hours",
-				"max_hours revert",
-			];
+			let line = ["max_days", "max_days revert", "max_hours", "max_hours revert"];
 			assert!(got.windows(4).any(|w| w == line), "{got:?}");
 
 			// on Colors, the theme's line, then each section in the graph
 			// order: its mode, its left column down, then its right column
 			let mut d = Dialog::open(d.path().to_path_buf()).unwrap();
 			let order = d.section_order();
-			let (left, right): (Vec<&ffi::RowInfo>, Vec<&ffi::RowInfo>) = rows
-				.iter()
-				.filter(|r| r.section == order[0] && r.control == ffi::ControlKind::Color)
-				.partition(|r| !r.beside);
+			let (left, right): (Vec<&ffi::RowInfo>, Vec<&ffi::RowInfo>) = rows.iter().filter(|r| r.section == order[0] && r.control == ffi::ControlKind::Color).partition(|r| !r.beside);
 			for r in [left[0], right[0]] {
 				assert!(d.set_text(&r.id, "#123456"), "{}", r.id);
 			}
 			let mut want = Vec::new();
 			for g in &order {
-				let ids = |beside: bool| -> Vec<String> {
-					rows.iter()
-						.filter(|r| r.section == *g && r.beside == beside)
-						.filter(|r| r.control != ffi::ControlKind::Heading)
-						.map(|r| r.id.clone())
-						.collect()
-				};
+				let ids = |beside: bool| -> Vec<String> { rows.iter().filter(|r| r.section == *g && r.beside == beside).filter(|r| r.control != ffi::ControlKind::Heading).map(|r| r.id.clone()).collect() };
 				want.extend(stops_for(&d, &ids(false)));
 				want.extend(stops_for(&d, &ids(true)));
 			}
@@ -2147,10 +1694,7 @@ mod tests {
 			assert_eq!(page, want, "{got:?}");
 			assert_eq!(&got[..3], ["search", "tabs", THEME], "{got:?}");
 			assert!(got.ends_with(&ends.map(String::from)), "{got:?}");
-			assert!(
-				page.contains(&format!("{} revert", right[0].id)),
-				"{page:?}"
-			);
+			assert!(page.contains(&format!("{} revert", right[0].id)), "{page:?}");
 		});
 	}
 
@@ -2159,10 +1703,7 @@ mod tests {
 	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
 	fn wheel_scrolls_page() {
 		on_qt(|| {
-			let path = std::env::temp_dir().join(format!(
-				"test_tukzmon-settings_{}_wheel_never_written.shcl",
-				std::process::id()
-			));
+			let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_wheel_never_written.shcl", std::process::id()));
 			let mut d = Dialog::open(path).unwrap();
 			let mut want = Vec::new();
 			for focused in ["", " focused"] {
@@ -2180,10 +1721,7 @@ mod tests {
 	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
 	fn reopen_goes_back() {
 		on_qt(|| {
-			let dir = std::env::temp_dir().join(format!(
-				"test_tukzmon-settings_{}_reopen_window",
-				std::process::id()
-			));
+			let dir = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_reopen_window", std::process::id()));
 			let _ = std::fs::remove_dir_all(&dir);
 			let place = dir.join("state/settings-window.shcl");
 			let mut d = Dialog::open(dir.join("never_written.shcl")).unwrap();
@@ -2193,10 +1731,7 @@ mod tests {
 			let at = ffi::close_at(&mut d, "Colors", 300, "");
 			assert_eq!(at, 300);
 			assert!(place.exists());
-			assert_eq!(
-				ffi::opened_at(&mut d),
-				"picked Colors dim Themes scroll 300"
-			);
+			assert_eq!(ffi::opened_at(&mut d), "picked Colors dim Themes scroll 300");
 			// results showing at the close don't count, but the tab under them does
 			assert_eq!(ffi::close_at(&mut d, "Outline,Themes", 0, "cpu"), 0);
 			assert_eq!(ffi::opened_at(&mut d), "picked Themes dim Outline scroll 0");
@@ -2219,16 +1754,9 @@ mod tests {
 	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
 	fn slider_track_click() {
 		on_qt(|| {
-			let path = std::env::temp_dir().join(format!(
-				"test_tukzmon-settings_{}_slider_clicks_never_written.shcl",
-				std::process::id()
-			));
+			let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_slider_clicks_never_written.shcl", std::process::id()));
 			let mut d = Dialog::open(path).unwrap();
-			let got: std::collections::HashMap<String, i32> = ffi::slider_clicks(&mut d)
-				.iter()
-				.filter_map(|s| s.split_once(' '))
-				.map(|(k, v)| (k.to_string(), v.parse().unwrap_or(-1)))
-				.collect();
+			let got: std::collections::HashMap<String, i32> = ffi::slider_clicks(&mut d).iter().filter_map(|s| s.split_once(' ')).map(|(k, v)| (k.to_string(), v.parse().unwrap_or(-1))).collect();
 			let near = |k: &str, want: i32| {
 				assert!((got[k] - want).abs() <= 20, "{k}: {got:?}");
 			};
@@ -2245,16 +1773,9 @@ mod tests {
 	fn apply_enables_while_typing() {
 		on_qt(|| {
 			for number in [false, true] {
-				let path = std::env::temp_dir().join(format!(
-					"test_tukzmon-settings_{}_typing_never_written.shcl",
-					std::process::id()
-				));
+				let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_typing_never_written.shcl", std::process::id()));
 				let mut d = Dialog::open(path).unwrap();
-				assert_eq!(
-					ffi::apply_while_typing(&mut d, number),
-					[false, true, true],
-					"number box: {number}"
-				);
+				assert_eq!(ffi::apply_while_typing(&mut d, number), [false, true, true], "number box: {number}");
 			}
 		});
 	}
@@ -2264,10 +1785,7 @@ mod tests {
 	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
 	fn no_handlers_on_destroy() {
 		on_qt(|| {
-			let path = std::env::temp_dir().join(format!(
-				"test_tukzmon-settings_{}_teardown_never_written.shcl",
-				std::process::id()
-			));
+			let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_teardown_never_written.shcl", std::process::id()));
 			let mut d = Dialog::open(path).unwrap();
 			// the box's handler would touch rows already freed
 			assert_eq!(ffi::teardown_while_typing(&mut d), [true, true, false]);
@@ -2279,19 +1797,9 @@ mod tests {
 	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
 	fn click_selects_all() {
 		on_qt(|| {
-			let path = std::env::temp_dir().join(format!(
-				"test_tukzmon-settings_{}_click_selects_never_written.shcl",
-				std::process::id()
-			));
+			let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_click_selects_never_written.shcl", std::process::id()));
 			let mut d = Dialog::open(path).unwrap();
-			assert_eq!(
-				ffi::click_selects(&mut d),
-				[
-					"search click 1 again 0 drag 0 kept 1",
-					"number click 1 again 0 drag 0 kept 1",
-					"color click 1 again 0 drag 0 kept 1",
-				]
-			);
+			assert_eq!(ffi::click_selects(&mut d), ["search click 1 again 0 drag 0 kept 1", "number click 1 again 0 drag 0 kept 1", "color click 1 again 0 drag 0 kept 1",]);
 		});
 	}
 
@@ -2300,46 +1808,26 @@ mod tests {
 	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
 	fn accessible_names() {
 		on_qt(|| {
-			let path = std::env::temp_dir().join(format!(
-				"test_tukzmon-settings_{}_names_never_written.shcl",
-				std::process::id()
-			));
+			let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_names_never_written.shcl", std::process::id()));
 			let mut d = Dialog::open(path).unwrap();
 			let got = ffi::control_names(&mut d);
-			let unnamed: Vec<&String> = got
-				.iter()
-				.filter(|s| s.split('|').nth(1).unwrap_or_default().is_empty())
-				.collect();
+			let unnamed: Vec<&String> = got.iter().filter(|s| s.split('|').nth(1).unwrap_or_default().is_empty()).collect();
 			assert!(unnamed.is_empty(), "{unnamed:?}");
 			let count = |class: &str| got.iter().filter(|s| s.starts_with(class)).count();
-			for class in [
-				"QSlider",
-				"QDoubleSpinBox",
-				"QComboBox",
-				"QLineEdit",
-				"QToolButton",
-			] {
+			for class in ["QSlider", "QDoubleSpinBox", "QComboBox", "QLineEdit", "QToolButton"] {
 				assert!(count(class) > 0, "no {class}: {got:?}");
 			}
 			// a color row names its graph, and so does its picker
 			let title = got.iter().find_map(|s| s.strip_prefix("title|")).unwrap();
 			let (graph, low) = title.split_once(' ').unwrap();
 			assert!(!graph.is_empty() && !low.is_empty(), "{title}");
-			for lead in [
-				format!("QLineEdit|{title}"),
-				format!("QPushButton|Pick a color for {title}"),
-				format!("QToolButton|Revert {title}"),
-			] {
+			for lead in [format!("QLineEdit|{title}"), format!("QPushButton|Pick a color for {title}"), format!("QToolButton|Revert {title}")] {
 				assert!(got.contains(&lead), "no {lead}: {got:?}");
 			}
 			// Qt on Linux names a dropdown by its text, so its label has to be
 			// found beside it
 			for label in ["Hover shows", "Days"] {
-				assert!(
-					got.iter()
-						.any(|s| s.ends_with(&format!("|{label}")) && s.matches('|').count() == 2),
-					"no label {label}: {got:?}"
-				);
+				assert!(got.iter().any(|s| s.ends_with(&format!("|{label}")) && s.matches('|').count() == 2), "no label {label}: {got:?}");
 			}
 		});
 	}
@@ -2351,20 +1839,9 @@ mod tests {
 		on_qt(|| {
 			// Randomize and Reset history aren't auto default, so the dialog
 			// would hand their Enter to OK
-			let cases = [
-				("Cancel", ["1", "cancel"], false),
-				("Apply", ["1", "open"], true),
-				("Randomize", ["1", "open"], false),
-				("", ["0", "ok"], true),
-				("picker Cancel", ["1", "cancel"], false),
-				("picker OK", ["1", "ok"], false),
-			];
+			let cases = [("Cancel", ["1", "cancel"], false), ("Apply", ["1", "open"], true), ("Randomize", ["1", "open"], false), ("", ["0", "ok"], true), ("picker Cancel", ["1", "cancel"], false), ("picker OK", ["1", "ok"], false)];
 			for (button, want, writes) in cases {
-				let path = std::env::temp_dir().join(format!(
-					"test_tukzmon-settings_{}_enter_on_{}.shcl",
-					std::process::id(),
-					button.replace(' ', "_")
-				));
+				let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_enter_on_{}.shcl", std::process::id(), button.replace(' ', "_")));
 				let mut d = Dialog::open(path.clone()).unwrap();
 				d.set("width", &Value::Float(120.0));
 				assert_eq!(ffi::enter_on(&mut d, button), want, "{button:?}");
@@ -2381,37 +1858,17 @@ mod tests {
 	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
 	fn footer_mnemonics() {
 		on_qt(|| {
-			let path = std::env::temp_dir().join(format!(
-				"test_tukzmon-settings_{}_footer_keys.shcl",
-				std::process::id()
-			));
+			let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_footer_keys.shcl", std::process::id()));
 			let mut d = Dialog::open(path.clone()).unwrap();
 			d.set("width", &Value::Float(120.0));
 			let got = ffi::footer_keys(&mut d);
 			let mnemonics: Vec<&String> = got.iter().filter(|g| !g.starts_with("Alt+")).collect();
-			for (top, key, text) in [
-				("window", "Alt+C", "Cancel"),
-				("window", "Alt+A", "Apply"),
-				("window", "Alt+O", "OK"),
-				("picker", "Alt+C", "Cancel"),
-				("picker", "Alt+O", "OK"),
-			] {
-				let on_key: Vec<&&String> = mnemonics
-					.iter()
-					.filter(|g| g.starts_with(&format!("{top} {key} ")))
-					.collect();
+			for (top, key, text) in [("window", "Alt+C", "Cancel"), ("window", "Alt+A", "Apply"), ("window", "Alt+O", "OK"), ("picker", "Alt+C", "Cancel"), ("picker", "Alt+O", "OK")] {
+				let on_key: Vec<&&String> = mnemonics.iter().filter(|g| g.starts_with(&format!("{top} {key} "))).collect();
 				assert_eq!(on_key, [&&format!("{top} {key} {text}")], "{got:?}");
 			}
-			let pressed: Vec<&str> = got
-				.iter()
-				.filter(|g| g.starts_with("Alt+"))
-				.map(String::as_str)
-				.collect();
-			assert_eq!(
-				pressed,
-				["Alt+A Apply open", "Alt+C Cancel cancel", "Alt+O OK ok"],
-				"{got:?}"
-			);
+			let pressed: Vec<&str> = got.iter().filter(|g| g.starts_with("Alt+")).map(String::as_str).collect();
+			assert_eq!(pressed, ["Alt+A Apply open", "Alt+C Cancel cancel", "Alt+O OK ok"], "{got:?}");
 			assert!(path.exists());
 			std::fs::remove_file(&path).unwrap();
 		});
@@ -2422,26 +1879,16 @@ mod tests {
 	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
 	fn list_headers_tip_column() {
 		on_qt(|| {
-			let path = std::env::temp_dir().join(format!(
-				"test_tukzmon-settings_{}_head_tips_never_written.shcl",
-				std::process::id()
-			));
+			let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_head_tips_never_written.shcl", std::process::id()));
 			let mut d = Dialog::open(path).unwrap();
 			let tips = ffi::list_head_tips(&mut d);
 			assert_eq!(tips.len(), 4, "{tips:?}");
-			let rows: Vec<String> = graph_rows(&d)
-				.iter()
-				.flat_map(|g| {
-					[&g.width, &g.sample, &g.time, &g.vertical].map(|id| row_state(&d, id).tip)
-				})
-				.collect();
+			let rows: Vec<String> = graph_rows(&d).iter().flat_map(|g| [&g.width, &g.sample, &g.time, &g.vertical].map(|id| row_state(&d, id).tip)).collect();
 			assert!(rows.len() >= 9, "{rows:?}");
 			for t in &tips {
 				let (head, tip) = t.split_once(": ").unwrap();
 				assert!(tip.contains("each graph"), "{head}: {tip:?}");
-				let copied = rows
-					.iter()
-					.any(|r| r.contains(tip) || tip.contains(r.as_str()));
+				let copied = rows.iter().any(|r| r.contains(tip) || tip.contains(r.as_str()));
 				assert!(!copied, "{head}: {tip:?}");
 			}
 		});
@@ -2467,10 +1914,7 @@ mod tests {
 		on_qt(|| {
 			let got = ffi::slider_accent_pixels();
 			assert!(got[0] > 50, "the enabled slider shows no accent: {got:?}");
-			assert_eq!(
-				got[1], 0,
-				"the greyed slider still shows the accent: {got:?}"
-			);
+			assert_eq!(got[1], 0, "the greyed slider still shows the accent: {got:?}");
 		});
 	}
 
@@ -2479,10 +1923,7 @@ mod tests {
 	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
 	fn refresh_restyles_changed_chips() {
 		on_qt(|| {
-			let path = std::env::temp_dir().join(format!(
-				"test_tukzmon-settings_{}_chips_never_written.shcl",
-				std::process::id()
-			));
+			let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_chips_never_written.shcl", std::process::id()));
 			let mut d = Dialog::open(path).unwrap();
 			assert_eq!(ffi::chip_restyles(&mut d, "#123456"), [0, 1]);
 		});
@@ -2493,10 +1934,7 @@ mod tests {
 	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
 	fn refresh_sets_changed_tips() {
 		on_qt(|| {
-			let path = std::env::temp_dir().join(format!(
-				"test_tukzmon-settings_{}_churn_never_written.shcl",
-				std::process::id()
-			));
+			let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_churn_never_written.shcl", std::process::id()));
 			let mut d = Dialog::open(path).unwrap();
 			let n = ffi::refresh_churn(&mut d, "width", 77.0);
 			assert_eq!(n[..2], [0, 0], "tips and layouts with nothing changed");
@@ -2515,10 +1953,7 @@ mod tests {
 	#[ignore = "a timing, run by hand with --ignored --nocapture"]
 	fn time_refresh_and_slider() {
 		on_qt(|| {
-			let path = std::env::temp_dir().join(format!(
-				"test_tukzmon-settings_{}_timing_never_written.shcl",
-				std::process::id()
-			));
+			let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_timing_never_written.shcl", std::process::id()));
 			let mut d = Dialog::open(path).unwrap();
 			let times = 50;
 			let t = ffi::refresh_micros(&mut d, times);
@@ -2535,12 +1970,7 @@ mod tests {
 				std::hint::black_box(dialog_rows(&d));
 			}
 			let built = start.elapsed().as_secs_f64() * 1e6 / times as f64;
-			println!(
-				"refresh {:.0} us, slider step {:.0} us, row_state for {} rows {states:.0} us, dialog_rows {built:.0} us (medians of {times})",
-				median_of(t[..times].to_vec()),
-				median_of(t[times..].to_vec()),
-				rows.len()
-			);
+			println!("refresh {:.0} us, slider step {:.0} us, row_state for {} rows {states:.0} us, dialog_rows {built:.0} us (medians of {times})", median_of(t[..times].to_vec()), median_of(t[times..].to_vec()), rows.len());
 		});
 	}
 
@@ -2552,22 +1982,9 @@ mod tests {
 	// window with its frame, and each tab's label, view and content.
 	fn fit_on(w: u32, h: u32, frame: bool) -> (Rect, Rect, Vec<(String, i32, i32)>) {
 		let dir = std::env::temp_dir();
-		let screens = dir.join(format!(
-			"test_tukzmon-settings_{}_fit_{w}x{h}.json",
-			std::process::id()
-		));
-		std::fs::write(
-			&screens,
-			format!(
-				r#"{{"windowFrameMargins": {frame}, "screens": [{{"name": "fit", "x": 0, "y": 0, "width": {w}, "height": {h}, "logicalDpi": 96, "logicalBaseDpi": 96, "dpr": 1}}]}}"#
-			),
-		)
-		.unwrap();
-		let mut d = Dialog::open(dir.join(format!(
-			"test_tukzmon-settings_{}_fit_never_written.shcl",
-			std::process::id()
-		)))
-		.unwrap();
+		let screens = dir.join(format!("test_tukzmon-settings_{}_fit_{w}x{h}.json", std::process::id()));
+		std::fs::write(&screens, format!(r#"{{"windowFrameMargins": {frame}, "screens": [{{"name": "fit", "x": 0, "y": 0, "width": {w}, "height": {h}, "logicalDpi": 96, "logicalBaseDpi": 96, "dpr": 1}}]}}"#)).unwrap();
+		let mut d = Dialog::open(dir.join(format!("test_tukzmon-settings_{}_fit_never_written.shcl", std::process::id()))).unwrap();
 		let got = ffi::window_fit(&mut d, screens.to_str().unwrap());
 		std::fs::remove_file(&screens).unwrap();
 		let rect = |line: &str, what: &str| -> Rect {
@@ -2579,11 +1996,7 @@ mod tests {
 			.iter()
 			.map(|line| {
 				let v: Vec<&str> = line.rsplitn(3, ' ').collect();
-				(
-					v[2].to_string(),
-					v[1].parse().unwrap(),
-					v[0].parse().unwrap(),
-				)
+				(v[2].to_string(), v[1].parse().unwrap(), v[0].parse().unwrap())
 			})
 			.collect();
 		(rect(&got[0], "room"), rect(&got[1], "frame"), tabs)
@@ -2595,20 +2008,9 @@ mod tests {
 	fn dropdowns_not_squeezed() {
 		on_qt(|| {
 			let dir = std::env::temp_dir();
-			let screens = dir.join(format!(
-				"test_tukzmon-settings_{}_squeezed.json",
-				std::process::id()
-			));
-			std::fs::write(
-				&screens,
-				r#"{"windowFrameMargins": false, "screens": [{"name": "big", "x": 0, "y": 0, "width": 1920, "height": 1200, "logicalDpi": 96, "logicalBaseDpi": 96, "dpr": 1}]}"#,
-			)
-			.unwrap();
-			let mut d = Dialog::open(dir.join(format!(
-				"test_tukzmon-settings_{}_squeezed_never_written.shcl",
-				std::process::id()
-			)))
-			.unwrap();
+			let screens = dir.join(format!("test_tukzmon-settings_{}_squeezed.json", std::process::id()));
+			std::fs::write(&screens, r#"{"windowFrameMargins": false, "screens": [{"name": "big", "x": 0, "y": 0, "width": 1920, "height": 1200, "logicalDpi": 96, "logicalBaseDpi": 96, "dpr": 1}]}"#).unwrap();
+			let mut d = Dialog::open(dir.join(format!("test_tukzmon-settings_{}_squeezed_never_written.shcl", std::process::id()))).unwrap();
 			let got = ffi::squeezed(&mut d, screens.to_str().unwrap());
 			std::fs::remove_file(&screens).unwrap();
 			assert!(got.is_empty(), "{got:?}");
@@ -2621,31 +2023,16 @@ mod tests {
 	fn pages_open_without_scroll_bars() {
 		on_qt(|| {
 			let dir = std::env::temp_dir();
-			let screens = dir.join(format!(
-				"test_tukzmon-settings_{}_page_bars.json",
-				std::process::id()
-			));
-			std::fs::write(
-				&screens,
-				r#"{"windowFrameMargins": false, "screens": [{"name": "big", "x": 0, "y": 0, "width": 1920, "height": 1200, "logicalDpi": 96, "logicalBaseDpi": 96, "dpr": 1}]}"#,
-			)
-			.unwrap();
-			let mut d = Dialog::open(dir.join(format!(
-				"test_tukzmon-settings_{}_page_bars_never_written.shcl",
-				std::process::id()
-			)))
-			.unwrap();
+			let screens = dir.join(format!("test_tukzmon-settings_{}_page_bars.json", std::process::id()));
+			std::fs::write(&screens, r#"{"windowFrameMargins": false, "screens": [{"name": "big", "x": 0, "y": 0, "width": 1920, "height": 1200, "logicalDpi": 96, "logicalBaseDpi": 96, "dpr": 1}]}"#).unwrap();
+			let mut d = Dialog::open(dir.join(format!("test_tukzmon-settings_{}_page_bars_never_written.shcl", std::process::id()))).unwrap();
 			// a bigger font makes General the widest page, which the GTK style's did
 			for points in [9, 12, 14] {
 				let got = ffi::page_scroll_bars(&mut d, screens.to_str().unwrap(), points);
 				assert!(got.len() >= 4, "{points} pt: {got:?}");
 				for line in &got {
 					// Colors is meant to scroll down
-					let want = if line.starts_with("Colors ") {
-						" 0 1"
-					} else {
-						" 0 0"
-					};
+					let want = if line.starts_with("Colors ") { " 0 1" } else { " 0 0" };
 					assert!(line.ends_with(want), "{points} pt: {got:?}");
 				}
 			}
@@ -2663,10 +2050,7 @@ mod tests {
 				let [rx, ry, rw, rh] = room;
 				let [fx, fy, fw, fh] = frame;
 				assert!(fx >= rx && fy >= ry, "{w}x{h}: {frame:?} in {room:?}");
-				assert!(
-					fx + fw <= rx + rw && fy + fh <= ry + rh,
-					"{w}x{h}: {frame:?} in {room:?}"
-				);
+				assert!(fx + fw <= rx + rw && fy + fh <= ry + rh, "{w}x{h}: {frame:?} in {room:?}");
 				// and no shorter than it has to be
 				assert_eq!(fh, rh, "{w}x{h}: {frame:?} in {room:?}");
 			}
@@ -2678,10 +2062,7 @@ mod tests {
 	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
 	fn ctrl_tab_steps_pages() {
 		on_qt(|| {
-			let path = std::env::temp_dir().join(format!(
-				"test_tukzmon-settings_{}_ctrl_tab_never_written.shcl",
-				std::process::id()
-			));
+			let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_ctrl_tab_never_written.shcl", std::process::id()));
 			let mut d = Dialog::open(path).unwrap();
 			// Themes only shows Colors, so it's no stop of its own
 			let ahead = ["General", "Graphs", "Colors", "Outline", "General"];
@@ -2700,47 +2081,27 @@ mod tests {
 	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
 	fn search_finds_and_goes() {
 		on_qt(|| {
-			let path = std::env::temp_dir().join(format!(
-				"test_tukzmon-settings_{}_search_never_written.shcl",
-				std::process::id()
-			));
+			let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_search_never_written.shcl", std::process::id()));
 			let mut d = Dialog::open(path).unwrap();
 			let got = ffi::search_steps(&mut d);
-			let step = |lead: &str| {
-				got.iter()
-					.find(|s| s.starts_with(lead))
-					.unwrap_or_else(|| panic!("no {lead}: {got:#?}"))
-					.clone()
-			};
+			let step = |lead: &str| got.iter().find(|s| s.starts_with(lead)).unwrap_or_else(|| panic!("no {lead}: {got:#?}")).clone();
 			assert_eq!(got[0], "open QLineEdit|Search");
 			assert_eq!(step("ctrl+f"), "ctrl+f QLineEdit|Search");
 			let found = step("results");
-			assert!(
-				found.contains("row 0 first Themes > Colors > CPU > Background > Border"),
-				"{found}"
-			);
+			assert!(found.contains("row 0 first Themes > Colors > CPU > Background > Border"), "{found}");
 			assert!(found.ends_with("nomatch 0 size same"), "{found}");
 			assert_eq!(step("again"), "again QLineEdit|Search picked 'border'");
 			assert!(step("down").contains(" row 2 "), "{got:#?}");
 			assert!(step("up").contains(" row 1 "), "{got:#?}");
-			assert_eq!(
-				step("enter"),
-				"enter tab Colors focus QLineEdit|Battery Plugged in seen 1 lit 1 box '' searching 0 size same"
-			);
+			assert_eq!(step("enter"), "enter tab Colors focus QLineEdit|Battery Plugged in seen 1 lit 1 box '' searching 0 size same");
 			assert_eq!(step("faded"), "faded 1 after long");
-			assert_eq!(
-				step("click"),
-				"click tab General focus QCheckBox|Keep across restarts seen 1 lit 1 box '' searching 0 size same"
-			);
+			assert_eq!(step("click"), "click tab General focus QCheckBox|Keep across restarts seen 1 lit 1 box '' searching 0 size same");
 			let picked = step("picked");
 			assert!(picked.starts_with("picked tab Graphs "), "{picked}");
 			assert!(picked.contains("box '' searching 0"), "{picked}");
 			let none = got.iter().rfind(|s| s.starts_with("results")).unwrap();
 			assert_eq!(none, "results 0 row -1 first  nomatch 1 size same");
-			assert_eq!(
-				step("esc box"),
-				"esc box '' searching 0 open 1 focus QLineEdit|Search"
-			);
+			assert_eq!(step("esc box"), "esc box '' searching 0 open 1 focus QLineEdit|Search");
 			assert_eq!(step("esc open"), "esc open 0 cancel");
 		});
 	}
@@ -2750,10 +2111,7 @@ mod tests {
 	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
 	fn ctrl_page_keys_step() {
 		on_qt(|| {
-			let path = std::env::temp_dir().join(format!(
-				"test_tukzmon-settings_{}_ctrl_page_never_written.shcl",
-				std::process::id()
-			));
+			let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_ctrl_page_never_written.shcl", std::process::id()));
 			let mut d = Dialog::open(path).unwrap();
 			let ahead = ["General", "Graphs", "Colors", "Outline", "General"];
 			let back = ["General", "Outline", "Colors", "Graphs", "General"];
@@ -2771,16 +2129,9 @@ mod tests {
 	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
 	fn colors_start_level_with_background() {
 		on_qt(|| {
-			let path = std::env::temp_dir().join(format!(
-				"test_tukzmon-settings_{}_section_tops_never_written.shcl",
-				std::process::id()
-			));
+			let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_section_tops_never_written.shcl", std::process::id()));
 			let mut d = Dialog::open(path).unwrap();
-			let modes: Vec<String> = dialog_rows(&d)
-				.into_iter()
-				.filter(|r| !r.section.is_empty() && r.id.ends_with("_mode"))
-				.map(|r| r.id)
-				.collect();
+			let modes: Vec<String> = dialog_rows(&d).into_iter().filter(|r| !r.section.is_empty() && r.id.ends_with("_mode")).map(|r| r.id).collect();
 			assert!(modes.len() > 5, "{modes:?}");
 			for mode in ["detailed", "gradient"] {
 				for id in &modes {
@@ -2836,8 +2187,7 @@ mod tests {
 		// round kept on purpose (2026-11-10).
 		const MARGIN_BYTES: u64 = 64 * 1024;
 		on_qt(|| {
-			let dir = std::env::var_os("TUKZMON_SOAK_DIR")
-				.map_or_else(std::env::temp_dir, std::path::PathBuf::from);
+			let dir = std::env::var_os("TUKZMON_SOAK_DIR").map_or_else(std::env::temp_dir, std::path::PathBuf::from);
 			std::fs::create_dir_all(&dir).unwrap();
 			let path = dir.join(format!("window-soak_{}.shcl", std::process::id()));
 			std::fs::write(&path, "history:\n\tkeep: false\n\tmax_days: 1\n").unwrap();
@@ -2848,23 +2198,12 @@ mod tests {
 			let mut report = String::from("round  sim_hours  heap_bytes\n");
 			for (i, bytes) in heap.iter().enumerate() {
 				let round = (i + 1) * EVERY;
-				let _ = writeln!(
-					report,
-					"{round:>5}  {:>9.1}  {bytes:>10}",
-					round as f64 * STEP / 3600.0
-				);
+				let _ = writeln!(report, "{round:>5}  {:>9.1}  {bytes:>10}", round as f64 * STEP / 3600.0);
 			}
 			let (n, end) = (heap[N / EVERY - 1], heap[heap.len() - 1]);
-			let _ = writeln!(
-				report,
-				"round {N}: {n} bytes; round {}: {end} bytes; margin {MARGIN_BYTES} bytes",
-				2 * N
-			);
+			let _ = writeln!(report, "round {N}: {n} bytes; round {}: {end} bytes; margin {MARGIN_BYTES} bytes", 2 * N);
 			std::fs::write(dir.join("window-soak-heap.txt"), &report).unwrap();
-			assert!(
-				end <= n + MARGIN_BYTES,
-				"the heap grew from {n} to {end} bytes"
-			);
+			assert!(end <= n + MARGIN_BYTES, "the heap grew from {n} to {end} bytes");
 		});
 	}
 }

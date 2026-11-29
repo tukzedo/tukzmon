@@ -34,11 +34,7 @@ pub struct Graphs {
 // By hand, to leave out the pixel buffer and the kept sections' bytes.
 impl std::fmt::Debug for Graphs {
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-		f.debug_struct("Graphs")
-			.field("slots", &self.slots)
-			.field("stacked", &self.stacked)
-			.field("order", &self.order)
-			.finish_non_exhaustive()
+		f.debug_struct("Graphs").field("slots", &self.slots).field("stacked", &self.stacked).field("order", &self.order).finish_non_exhaustive()
 	}
 }
 
@@ -179,9 +175,7 @@ impl<S: Source<N> + 'static, const N: usize> Drawn for Graph<S, N> {
 fn order_of(saved: &[String]) -> [Which; Which::ALL.len()] {
 	let mut out = Which::ALL;
 	let mut n = 0;
-	let named = saved
-		.iter()
-		.filter_map(|name| Which::ALL.into_iter().find(|w| w.key() == name.as_str()));
+	let named = saved.iter().filter_map(|name| Which::ALL.into_iter().find(|w| w.key() == name.as_str()));
 	for w in named.chain(Which::ALL) {
 		if !out[..n].contains(&w) {
 			out[n] = w;
@@ -200,10 +194,7 @@ pub fn draw_order(saved: &[String]) -> Vec<&'static str> {
 /// Puts the hover line on the graph `hit` names, at its device column, and
 /// takes it off every other one. Returns true when that changes what's
 /// drawn. The settings window's graph list uses it too.
-pub fn point<'a, K: PartialEq + Copy>(
-	all: impl IntoIterator<Item = (K, &'a mut dyn Drawn)>,
-	hit: Option<(K, usize)>,
-) -> bool {
+pub fn point<'a, K: PartialEq + Copy>(all: impl IntoIterator<Item = (K, &'a mut dyn Drawn)>, hit: Option<(K, usize)>) -> bool {
 	let mut changed = false;
 	for (k, g) in all {
 		let want = hit.and_then(|(j, x)| (j == k).then_some(x));
@@ -219,22 +210,13 @@ pub fn point<'a, K: PartialEq + Copy>(
 /// the ms to the next beat, for a one-shot timer. The settings window's graph
 /// list uses it too.
 pub fn tick<'a>(all: impl IntoIterator<Item = &'a mut dyn Drawn>, at: f64) -> u32 {
-	crate::mem::once_a_tick(|| {
-		wait_ms(
-			all.into_iter()
-				.map(|g| g.tick(at))
-				.fold(f64::INFINITY, f64::min),
-		)
-	})
+	crate::mem::once_a_tick(|| wait_ms(all.into_iter().map(|g| g.tick(at)).fold(f64::INFINITY, f64::min)))
 }
 
 /// `which`'s graph, or None on a box where it can't be read. This is the
 /// only place that matches a graph to its reader.
 fn make(which: Which, look: &Rc<Look>) -> Option<Box<dyn Drawn>> {
-	fn boxed<S: Source<N> + 'static, const N: usize>(
-		which: Which,
-		g: Option<Graph<S, N>>,
-	) -> Option<Box<dyn Drawn>> {
+	fn boxed<S: Source<N> + 'static, const N: usize>(which: Which, g: Option<Graph<S, N>>) -> Option<Box<dyn Drawn>> {
 		const { assert!(S::WHICH.color_ids().len() == N, "a color per series") };
 		// checked before the probe, so a test catches a graph in the wrong
 		// slot even on a box that can't read it
@@ -271,14 +253,8 @@ pub struct Slots {
 
 impl std::fmt::Debug for Slots {
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-		let there: Vec<Which> = Which::ALL
-			.into_iter()
-			.filter(|&w| self.get(w).is_some())
-			.collect();
-		f.debug_struct("Slots")
-			.field("look", &self.look)
-			.field("graphs", &there)
-			.finish_non_exhaustive()
+		let there: Vec<Which> = Which::ALL.into_iter().filter(|&w| self.get(w).is_some()).collect();
+		f.debug_struct("Slots").field("look", &self.look).field("graphs", &there).finish_non_exhaustive()
 	}
 }
 
@@ -286,13 +262,7 @@ impl Slots {
 	/// Makes each graph that `wanted` picks, where it can be read.
 	pub fn new(look: Look, wanted: impl Fn(&Look, Which) -> bool) -> Slots {
 		let look = Rc::new(look);
-		let all = Which::ALL.map(|w| {
-			if wanted(&look, w) {
-				make(w, &look)
-			} else {
-				None
-			}
-		});
+		let all = Which::ALL.map(|w| if wanted(&look, w) { make(w, &look) } else { None });
 		Slots { look, all }
 	}
 
@@ -308,17 +278,12 @@ impl Slots {
 
 	/// The graph `which`, if it's made.
 	pub fn get_mut(&mut self, which: Which) -> Option<&mut dyn Drawn> {
-		self.all[which as usize]
-			.as_deref_mut()
-			.map(|g| g as &mut dyn Drawn)
+		self.all[which as usize].as_deref_mut().map(|g| g as &mut dyn Drawn)
 	}
 
 	/// Every graph there is, in [`Which::ALL`] order.
 	pub fn iter_mut(&mut self) -> impl Iterator<Item = (Which, &mut dyn Drawn)> {
-		Which::ALL
-			.into_iter()
-			.zip(&mut self.all)
-			.filter_map(|(w, g)| Some((w, g.as_deref_mut()? as &mut dyn Drawn)))
+		Which::ALL.into_iter().zip(&mut self.all).filter_map(|(w, g)| Some((w, g.as_deref_mut()? as &mut dyn Drawn)))
 	}
 
 	/// Gives every graph the new look, without making or dropping any.
@@ -358,13 +323,7 @@ fn shown_here(look: &Look, which: Which) -> bool {
 impl Graphs {
 	/// The graphs `look` shows, with CPU always.
 	pub fn new(look: Look) -> Graphs {
-		Graphs {
-			order: order_of(&look.order),
-			slots: Slots::new(look, shown_here),
-			stacked: false,
-			px: Vec::new(),
-			kept: None,
-		}
+		Graphs { order: order_of(&look.order), slots: Slots::new(look, shown_here), stacked: false, px: Vec::new(), kept: None }
 	}
 
 	/// The look every graph draws with.
@@ -394,11 +353,7 @@ impl Graphs {
 
 	// CPU against every other graph, as Which::optional splits them
 	fn is_shown(&self, which: Which) -> bool {
-		if which == Which::Cpu {
-			self.cpu_shown()
-		} else {
-			self.has(which)
-		}
+		if which == Which::Cpu { self.cpu_shown() } else { self.has(which) }
 	}
 
 	/// The shown graphs, in the order drawn.
@@ -427,17 +382,9 @@ impl Graphs {
 	/// runs across.
 	pub fn wanted(&self, size: u32) -> (u32, u32) {
 		let n = u32::try_from(self.count()).unwrap_or(u32::MAX);
-		let gaps = self
-			.margins()
-			.1
-			.saturating_mul(2)
-			.saturating_mul(n.saturating_sub(1));
+		let gaps = self.margins().1.saturating_mul(2).saturating_mul(n.saturating_sub(1));
 		let along = self.widths().sum::<u32>().saturating_add(gaps);
-		if self.stacked {
-			(size, along)
-		} else {
-			(along, size)
-		}
+		if self.stacked { (size, along) } else { (along, size) }
 	}
 
 	/// True when `look` would hide a graph that's drawn now, so what it read
@@ -515,13 +462,7 @@ impl Graphs {
 	pub fn tick_at(&mut self, at: f64) -> u32 {
 		// ALL is in declaration order, so a Which is its own index
 		let shown = Which::ALL.map(|w| self.is_shown(w));
-		tick(
-			self.slots
-				.iter_mut()
-				.filter(|&(w, _)| shown[w as usize])
-				.map(|(_, g)| g),
-			at,
-		)
+		tick(self.slots.iter_mut().filter(|&(w, _)| shown[w as usize]).map(|(_, g)| g), at)
 	}
 
 	/// Drops history older than the max age, in each shown graph.
@@ -584,10 +525,7 @@ impl Graphs {
 	///
 	/// As [`keep::write`], or the read error when the file can't be read.
 	pub fn save(&self, path: &Path) -> io::Result<()> {
-		let ours: Vec<(&str, Vec<u8>)> = Which::ALL
-			.into_iter()
-			.filter_map(|w| self.slot(w).map(Drawn::section))
-			.collect();
+		let ours: Vec<(&str, Vec<u8>)> = Which::ALL.into_iter().filter_map(|w| self.slot(w).map(Drawn::section)).collect();
 		let read;
 		let others = if let Some(kept) = &self.kept {
 			kept
@@ -596,24 +534,12 @@ impl Graphs {
 				Ok(sections) => sections,
 				Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
 				Err(e) => {
-					return Err(io::Error::new(
-						e.kind(),
-						format!("{}, so it's left alone", crate::plain_error(&e)),
-					));
+					return Err(io::Error::new(e.kind(), format!("{}, so it's left alone", crate::plain_error(&e))));
 				}
 			};
 			&read
 		};
-		let all: Vec<(&str, &[u8])> = ours
-			.iter()
-			.map(|(n, b)| (*n, b.as_slice()))
-			.chain(
-				others
-					.iter()
-					.filter(|(name, _)| ours.iter().all(|(n, _)| n != name))
-					.map(|(n, b)| (n.as_str(), b.as_slice())),
-			)
-			.collect();
+		let all: Vec<(&str, &[u8])> = ours.iter().map(|(n, b)| (*n, b.as_slice())).chain(others.iter().filter(|(name, _)| ours.iter().all(|(n, _)| n != name)).map(|(n, b)| (n.as_str(), b.as_slice()))).collect();
 		keep::write(path, &all)
 	}
 
@@ -636,32 +562,17 @@ impl Graphs {
 				any |= g.adopt(&sections);
 			}
 		}
-		let ours: Vec<&str> = Which::ALL
-			.into_iter()
-			.filter(|&w| self.slot(w).is_some())
-			.map(Which::key)
-			.collect();
+		let ours: Vec<&str> = Which::ALL.into_iter().filter(|&w| self.slot(w).is_some()).map(Which::key).collect();
 		sections.retain(|(name, _)| !ours.contains(&name.as_str()));
 		self.kept = Some(sections);
-		if any {
-			Ok(())
-		} else {
-			Err(io::Error::new(
-				io::ErrorKind::InvalidData,
-				"it doesn't have any history that can be used",
-			))
-		}
+		if any { Ok(()) } else { Err(io::Error::new(io::ErrorKind::InvalidData, "it doesn't have any history that can be used")) }
 	}
 
 	// The margins as (across the panel, along it). Graphs are always drawn
 	// upright, so stacked, top and bottom are along.
 	fn margins(&self) -> (u32, u32) {
 		let l = self.look();
-		if self.stacked {
-			(l.margin_lr, l.margin_tb)
-		} else {
-			(l.margin_tb, l.margin_lr)
-		}
+		if self.stacked { (l.margin_lr, l.margin_tb) } else { (l.margin_tb, l.margin_lr) }
 	}
 
 	// the room left after the gaps is shared out by width, since the panel
@@ -681,11 +592,7 @@ impl Graphs {
 			let own = self.width_of(which) as usize;
 			let (a, b) = (done * left / total, (done + own) * left / total);
 			let (at, long, thick) = (a + i * gap, b - a, across - 2 * edge);
-			let tile = if stacked {
-				(edge, at, thick, long)
-			} else {
-				(at, edge, long, thick)
-			};
+			let tile = if stacked { (edge, at, thick, long) } else { (at, edge, long, thick) };
 			i += 1;
 			done += own;
 			(which, tile)
@@ -695,14 +602,7 @@ impl Graphs {
 	// which graph has device pixel (x, y), and the column in it. The edges
 	// count as the graph beside them, so a pointer pushed to the screen's edge
 	// still finds it. A gap between 2 graphs finds neither.
-	fn find(
-		&self,
-		x: usize,
-		y: usize,
-		w: usize,
-		h: usize,
-		scale: usize,
-	) -> Option<(Which, Tile, usize)> {
+	fn find(&self, x: usize, y: usize, w: usize, h: usize, scale: usize) -> Option<(Which, Tile, usize)> {
 		let stacked = self.stacked;
 		self.tiles(w, h, scale)
 			.find(|&(_, (tx, ty, tw, th))| {
@@ -715,47 +615,34 @@ impl Graphs {
 	/// Puts the hover line under device pixel (x, y), or takes it away.
 	/// Returns true when that changes what's drawn.
 	pub fn hover(&mut self, at: Option<(usize, usize)>, w: usize, h: usize, scale: usize) -> bool {
-		let hit = at
-			.and_then(|(x, y)| self.find(x, y, w, h, scale))
-			.map(|(which, _, cx)| (which, cx));
+		let hit = at.and_then(|(x, y)| self.find(x, y, w, h, scale)).map(|(which, _, cx)| (which, cx));
 		point(self.slots.iter_mut(), hit)
 	}
 
 	/// True while a shown graph's axis is easing in.
 	pub fn easing(&self) -> bool {
-		self.shown()
-			.any(|w| self.slot(w).is_some_and(Drawn::easing))
+		self.shown().any(|w| self.slot(w).is_some_and(Drawn::easing))
 	}
 
 	/// True while a shown graph slides or eases, so the item should draw
 	/// again soon.
 	pub fn moving(&self) -> bool {
-		self.shown()
-			.any(|w| self.slot(w).is_some_and(Drawn::moving))
+		self.shown().any(|w| self.slot(w).is_some_and(Drawn::moving))
 	}
 
 	/// True while the pointer is over any graph.
 	pub fn hovered(&self) -> bool {
-		Which::ALL
-			.into_iter()
-			.any(|w| self.slot(w).is_some_and(|g| g.hover().is_some()))
+		Which::ALL.into_iter().any(|w| self.slot(w).is_some_and(|g| g.hover().is_some()))
 	}
 
 	/// The tip for the pointer at device pixel (x, y).
 	pub fn hover_tip(&self, x: usize, y: usize, w: usize, h: usize, scale: usize) -> String {
-		self.find(x, y, w, h, scale)
-			.and_then(|(which, (_, _, tw, th), cx)| {
-				Some(self.slot(which)?.hover_tip(cx, tw, th, scale))
-			})
-			.unwrap_or_else(|| self.tooltip())
+		self.find(x, y, w, h, scale).and_then(|(which, (_, _, tw, th), cx)| Some(self.slot(which)?.hover_tip(cx, tw, th, scale))).unwrap_or_else(|| self.tooltip())
 	}
 
 	/// The latest reads of every graph shown.
 	pub fn tooltip(&self) -> String {
-		let tips: Vec<String> = self
-			.shown()
-			.filter_map(|w| self.slot(w).map(Drawn::tooltip))
-			.collect();
+		let tips: Vec<String> = self.shown().filter_map(|w| self.slot(w).map(Drawn::tooltip)).collect();
 		tips.join("\n\n")
 	}
 
@@ -858,54 +745,48 @@ mod tests {
 	// Default draws swap, zswap, load, temperature and the GPU's as gradients,
 	// and these tests read each series' own color, unblurred
 	fn two() -> Look {
-		Look {
-			width: 128,
-			order: crate::config::graph_order("cpu mem net swap zswap load disk temp battery"),
-			blur_x: 0.0,
-			blur_y: 0.0,
-			..Look::default()
-		}
-		.with(Which::Swap, |e| {
-			e.mode = Mode::Detailed;
-			e.show = false;
-			e.sample = 100;
-			e.width = 100;
-		})
-		.with(Which::Zswap, |e| {
-			e.mode = Mode::Detailed;
-			e.sample = 100;
-			e.width = 100;
-		})
-		.with(Which::Load, |e| {
-			e.mode = Mode::Detailed;
-			e.sample = 100;
-			e.width = 100;
-		})
-		.with(Which::Temp, |e| {
-			e.mode = Mode::Detailed;
-			e.show = false;
-			e.width = 100;
-		})
-		.with(Which::Gpu, |e| {
-			e.mode = Mode::Detailed;
-			e.width = 100;
-		})
-		.with(Which::Vram, |e| {
-			e.mode = Mode::Detailed;
-			e.show = false;
-			e.width = 100;
-		})
-		.with(Which::Disk, |e| {
-			e.show = false;
-			e.width = 100;
-		})
-		.with(Which::Cpu, |e| e.sample = 100)
-		.with(Which::Mem, |e| e.sample = 100)
-		.with(Which::Own, |e| {
-			e.sample = 100;
-			e.width = 25;
-		})
-		.with(Which::Net, |e| e.width = 100)
+		Look { width: 128, order: crate::config::graph_order("cpu mem net swap zswap load disk temp battery"), blur_x: 0.0, blur_y: 0.0, ..Look::default() }
+			.with(Which::Swap, |e| {
+				e.mode = Mode::Detailed;
+				e.show = false;
+				e.sample = 100;
+				e.width = 100;
+			})
+			.with(Which::Zswap, |e| {
+				e.mode = Mode::Detailed;
+				e.sample = 100;
+				e.width = 100;
+			})
+			.with(Which::Load, |e| {
+				e.mode = Mode::Detailed;
+				e.sample = 100;
+				e.width = 100;
+			})
+			.with(Which::Temp, |e| {
+				e.mode = Mode::Detailed;
+				e.show = false;
+				e.width = 100;
+			})
+			.with(Which::Gpu, |e| {
+				e.mode = Mode::Detailed;
+				e.width = 100;
+			})
+			.with(Which::Vram, |e| {
+				e.mode = Mode::Detailed;
+				e.show = false;
+				e.width = 100;
+			})
+			.with(Which::Disk, |e| {
+				e.show = false;
+				e.width = 100;
+			})
+			.with(Which::Cpu, |e| e.sample = 100)
+			.with(Which::Mem, |e| e.sample = 100)
+			.with(Which::Own, |e| {
+				e.sample = 100;
+				e.width = 25;
+			})
+			.with(Which::Net, |e| e.width = 100)
 	}
 
 	fn both() -> Graphs {
@@ -920,19 +801,8 @@ mod tests {
 	// Test ID: deja0
 	#[test]
 	fn shared_timer_own_rates() {
-		let mut g = Graphs::new(
-			Look {
-				sample_ms: 500,
-				..two()
-			}
-			.with(Which::Mem, |e| e.sample = 200),
-		);
-		let beats = |g: &Graphs| {
-			(
-				g.cpu().beat.map(|b| b.0),
-				g.the::<MemoryReader, 3>().beat.map(|b| b.0),
-			)
-		};
+		let mut g = Graphs::new(Look { sample_ms: 500, ..two() }.with(Which::Mem, |e| e.sample = 200));
+		let beats = |g: &Graphs| (g.cpu().beat.map(|b| b.0), g.the::<MemoryReader, 3>().beat.map(|b| b.0));
 		// both primed, and the timer wakes for CPU's next beat
 		assert_eq!(g.tick_at(1200.0), 300);
 		assert_eq!(beats(&g), (Some(2.0), Some(1.0)));
@@ -942,16 +812,7 @@ mod tests {
 		assert_eq!(g.tick_at(2000.0), 500);
 		assert_eq!(beats(&g), (Some(4.0), Some(2.0)));
 		// a hidden graph isn't read
-		g.set_look(
-			Look {
-				sample_ms: 500,
-				..two()
-			}
-			.with(Which::Cpu, |e| e.show = false)
-			.with(Which::Mem, |e| e.sample = 200),
-			None,
-		)
-		.unwrap();
+		g.set_look(Look { sample_ms: 500, ..two() }.with(Which::Cpu, |e| e.show = false).with(Which::Mem, |e| e.sample = 200), None).unwrap();
 		assert_eq!(g.tick_at(2500.0), 500);
 		assert_eq!(beats(&g), (Some(4.0), Some(2.0)));
 		assert_eq!(g.tick_at(3000.0), 1000);
@@ -966,19 +827,12 @@ mod tests {
 	fn sits(px: &[u32], w: usize, one: &[u32], (x, y, tw, th): Tile) {
 		for r in 0..th {
 			let at = (y + r) * w + x;
-			assert_eq!(
-				&px[at..at + tw],
-				&one[r * tw..(r + 1) * tw],
-				"row {r} of the tile at {x},{y}"
-			);
+			assert_eq!(&px[at..at + tw], &one[r * tw..(r + 1) * tw], "row {r} of the tile at {x},{y}");
 		}
 	}
 
 	fn scratch(name: &str) -> std::path::PathBuf {
-		std::env::temp_dir().join(format!(
-			"test_tukzmon_graphs_{}_{name}.hist",
-			std::process::id()
-		))
+		std::env::temp_dir().join(format!("test_tukzmon_graphs_{}_{name}.hist", std::process::id()))
 	}
 
 	// Test ID: dedq1
@@ -997,15 +851,9 @@ mod tests {
 		let now = m.now();
 		m.hist.add(now - 60.0, now, &[1.0, 0.0, 0.0]);
 		let px = m.render(64, 20, 1);
-		assert_eq!(
-			px[10 * 64 + 60],
-			Look::default()[Which::Mem].colors[0].argb()
-		);
+		assert_eq!(px[10 * 64 + 60], Look::default()[Which::Mem].colors[0].argb());
 		let tip = m.hover_tip(60, 64, 20, 1);
-		assert!(
-			tip.ends_with("\nMemory 100% in use\nBuffers 0%\nCache 0%"),
-			"{tip}"
-		);
+		assert!(tip.ends_with("\nMemory 100% in use\nBuffers 0%\nCache 0%"), "{tip}");
 	}
 
 	// Test ID: dencp
@@ -1035,10 +883,7 @@ mod tests {
 	#[test]
 	fn graphs_share_look() {
 		fn looks(g: &Graphs) -> Vec<&Rc<Look>> {
-			Which::ALL
-				.into_iter()
-				.filter_map(|w| g.slot(w).map(Drawn::look))
-				.collect()
+			Which::ALL.into_iter().filter_map(|w| g.slot(w).map(Drawn::look)).collect()
 		}
 		let mut every = Look::default();
 		for w in Which::ALL {
@@ -1075,10 +920,7 @@ mod tests {
 		assert_eq!(g.cpu().hover, None);
 		assert_eq!(g.the::<MemoryReader, 3>().hover, Some(5));
 		assert!(!g.hover(Some((25 + G, 4)), w, h, 1), "same column");
-		assert!(
-			g.hover_tip(25 + G, 3, w, h, 1)
-				.contains("Memory 25% in use")
-		);
+		assert!(g.hover_tip(25 + G, 3, w, h, 1).contains("Memory 25% in use"));
 		assert!(g.hover_tip(5, 3, w, h, 1).contains("CPU 50%"));
 		assert!(g.hover(None, 0, 0, 1));
 		assert!(!g.hovered());
@@ -1099,26 +941,17 @@ mod tests {
 		let mut g = both();
 		for (stacked, w, h) in [(false, 40 + G, 10 + 2 * E), (true, 10 + 2 * E, 40 + G)] {
 			g.stacked = stacked;
-			let (second, cpu_at) = if stacked {
-				((E, 20 + G, 10, 20), (E, 0, 10, 20))
-			} else {
-				((20 + G, E, 20, 10), (0, E, 20, 10))
-			};
+			let (second, cpu_at) = if stacked { ((E, 20 + G, 10, 20), (E, 0, 10, 20)) } else { ((20 + G, E, 20, 10), (0, E, 20, 10)) };
 			g.cpu_mut().px.clear();
 			// last draw's leftovers, as from another layout
 			g.px = vec![0xdead_beef; w * h];
 			let px = g.render(w, h, 1).to_vec();
 			assert!(g.cpu().px.is_empty(), "drawn through its own buffer");
 			let left = g.cpu_mut().render(cpu_at.2, cpu_at.3, 1).to_vec();
-			let right = g
-				.the_mut::<MemoryReader, 3>()
-				.render(second.2, second.3, 1)
-				.to_vec();
+			let right = g.the_mut::<MemoryReader, 3>().render(second.2, second.3, 1).to_vec();
 			sits(&px, w, &left, cpu_at);
 			sits(&px, w, &right, second);
-			let inside = |x: usize, y: usize, (tx, ty, tw, th): Tile| {
-				(tx..tx + tw).contains(&x) && (ty..ty + th).contains(&y)
-			};
+			let inside = |x: usize, y: usize, (tx, ty, tw, th): Tile| (tx..tx + tw).contains(&x) && (ty..ty + th).contains(&y);
 			for y in 0..h {
 				for x in 0..w {
 					if !inside(x, y, cpu_at) && !inside(x, y, second) {
@@ -1137,24 +970,10 @@ mod tests {
 	#[test]
 	fn border_and_background_each() {
 		use crate::config::{Outline, Rgb};
-		let cpu = Outline {
-			border: Rgb(200, 0, 0),
-			top: Rgb(0, 0, 90),
-			bottom: Rgb(0, 0, 0),
-		};
-		let mem = Outline {
-			border: Rgb(0, 0, 200),
-			top: Rgb(0, 90, 0),
-			bottom: Rgb(10, 10, 10),
-		};
+		let cpu = Outline { border: Rgb(200, 0, 0), top: Rgb(0, 0, 90), bottom: Rgb(0, 0, 0) };
+		let mem = Outline { border: Rgb(0, 0, 200), top: Rgb(0, 90, 0), bottom: Rgb(10, 10, 10) };
 		let mut g = both();
-		g.set_look(
-			two()
-				.with(Which::Cpu, |e| e.outline = cpu)
-				.with(Which::Mem, |e| e.outline = mem),
-			None,
-		)
-		.unwrap();
+		g.set_look(two().with(Which::Cpu, |e| e.outline = cpu).with(Which::Mem, |e| e.outline = mem), None).unwrap();
 		let (w, h) = (40 + G, 10 + 2 * E);
 		let px = g.render(w, h, 1).to_vec();
 		let at = |x: usize, y: usize| px[y * w + x];
@@ -1218,15 +1037,7 @@ mod tests {
 	fn margins_set_edges_gaps() {
 		let mut g = both();
 		let wide = g.widths().sum::<u32>();
-		g.set_look(
-			Look {
-				margin_tb: 3,
-				margin_lr: 5,
-				..two()
-			},
-			None,
-		)
-		.unwrap();
+		g.set_look(Look { margin_tb: 3, margin_lr: 5, ..two() }, None).unwrap();
 		// side by side: 3 above and below, 5 + 5 between, none at the ends
 		assert_eq!(g.wanted(16), (wide + 10, 16));
 		let (w, h) = (40 + 10, 10 + 2 * 3);
@@ -1249,15 +1060,7 @@ mod tests {
 		sits(&px, w, &under, (5, 26, 10, 20));
 		// none at all
 		g.stacked = false;
-		g.set_look(
-			Look {
-				margin_tb: 0,
-				margin_lr: 0,
-				..two()
-			},
-			None,
-		)
-		.unwrap();
+		g.set_look(Look { margin_tb: 0, margin_lr: 0, ..two() }, None).unwrap();
 		assert_eq!(g.wanted(10), (wide, 10));
 		let px = g.render(40, 10, 1).to_vec();
 		let right = g.the_mut::<MemoryReader, 3>().render(20, 10, 1).to_vec();
@@ -1271,11 +1074,7 @@ mod tests {
 		keep::write(&path, &[("net", b"later")]).unwrap();
 		let g = both();
 		g.save(&path).unwrap();
-		let names: Vec<String> = keep::read(&path)
-			.unwrap()
-			.into_iter()
-			.map(|(n, _)| n)
-			.collect();
+		let names: Vec<String> = keep::read(&path).unwrap().into_iter().map(|(n, _)| n).collect();
 		assert_eq!(names, ["cpu", "mem", "net"]);
 		let mut back = Graphs::new(two());
 		back.load(&path).unwrap();
@@ -1358,18 +1157,12 @@ mod tests {
 		};
 		let (cpu, mem) = (ends("cpu"), ends("mem"));
 		// so it never ages out
-		let look = Look {
-			max_age: 36500 * 86400,
-			..two()
-		};
+		let look = Look { max_age: 36500 * 86400, ..two() };
 		let mut g = Graphs::new(look.clone());
 		g.load(&path).unwrap();
 		let got = |g: &Graphs| {
 			let m = &g.the::<MemoryReader, 3>().hist;
-			(
-				(g.cpu().hist.first(), g.cpu().hist.last()),
-				(m.first(), m.last()),
-			)
+			((g.cpu().hist.first(), g.cpu().hist.last()), (m.first(), m.last()))
 		};
 		assert_eq!(got(&g), (cpu, mem));
 		let (a, b) = (cpu.0.unwrap(), cpu.1.unwrap());
@@ -1377,12 +1170,7 @@ mod tests {
 		// and the next restart reads what this one saves
 		g.save(&path).unwrap();
 		let tiers = (crate::history::TIERS.len() as u32).to_le_bytes();
-		assert!(
-			keep::read(&path)
-				.unwrap()
-				.iter()
-				.all(|(_, body)| body[20..24] == tiers && body[..4] != [0; 4])
-		);
+		assert!(keep::read(&path).unwrap().iter().all(|(_, body)| body[20..24] == tiers && body[..4] != [0; 4]));
 		let mut back = Graphs::new(look);
 		back.load(&path).unwrap();
 		assert_eq!(got(&back), (cpu, mem));
@@ -1442,10 +1230,7 @@ mod tests {
 		g.save(&path).unwrap();
 		let mut sections = keep::read(&path).unwrap();
 		sections.push(("net".into(), b"later".to_vec()));
-		let all: Vec<(&str, &[u8])> = sections
-			.iter()
-			.map(|(n, b)| (n.as_str(), b.as_slice()))
-			.collect();
+		let all: Vec<(&str, &[u8])> = sections.iter().map(|(n, b)| (n.as_str(), b.as_slice())).collect();
 		keep::write(&path, &all).unwrap();
 		let mut g = both();
 		g.load(&path).unwrap();
@@ -1455,9 +1240,7 @@ mod tests {
 		let hide = two().with(Which::Mem, |e| e.show = false);
 		g.set_look(hide, None).unwrap();
 		g.save(&path).unwrap();
-		let names = |p: &std::path::Path| -> Vec<String> {
-			keep::read(p).unwrap().into_iter().map(|(n, _)| n).collect()
-		};
+		let names = |p: &std::path::Path| -> Vec<String> { keep::read(p).unwrap().into_iter().map(|(n, _)| n).collect() };
 		assert_eq!(names(&path), ["cpu", "net", "mem"]);
 		g.set_look(two(), Some(&path)).unwrap();
 		assert_eq!(g.the::<MemoryReader, 3>().hist.last(), had);
@@ -1480,11 +1263,7 @@ mod tests {
 		let g = both();
 		let hidden = vec![7u8; 11_500_000];
 		let (cpu, mem) = (g.cpu().section(), g.the::<MemoryReader, 3>().section());
-		keep::write(
-			&path,
-			&[(cpu.0, &cpu.1), (mem.0, &mem.1), ("disk", &hidden)],
-		)
-		.unwrap();
+		keep::write(&path, &[(cpu.0, &cpu.1), (mem.0, &mem.1), ("disk", &hidden)]).unwrap();
 		let mut g = both();
 		g.load(&path).unwrap();
 		let mut took: Vec<u128> = (0..15)
@@ -1495,11 +1274,7 @@ mod tests {
 			})
 			.collect();
 		took.sort_unstable();
-		println!(
-			"save, median of {}: {} us",
-			took.len(),
-			took[took.len() / 2]
-		);
+		println!("save, median of {}: {} us", took.len(), took[took.len() / 2]);
 		std::fs::remove_file(&path).unwrap();
 	}
 
@@ -1511,72 +1286,28 @@ mod tests {
 		let total = 60.0;
 		let linear = Axis::linear(100.0 * 1.0);
 		let axes = |g: &Graphs| (g.cpu().axis(100), g.the::<MemoryReader, 3>().axis(100));
-		assert_eq!(
-			axes(&g),
-			(
-				Axis::log(Curve::Smooth, total),
-				Axis::log(Curve::Smooth, total)
-			)
-		);
-		g.set_look(
-			two()
-				.with(Which::Cpu, |e| e.time = Some(Timing::Linear))
-				.with(Which::Mem, |e| e.time = Some(Timing::Log(Curve::FixedB))),
-			None,
-		)
-		.unwrap();
+		assert_eq!(axes(&g), (Axis::log(Curve::Smooth, total), Axis::log(Curve::Smooth, total)));
+		g.set_look(two().with(Which::Cpu, |e| e.time = Some(Timing::Linear)).with(Which::Mem, |e| e.time = Some(Timing::Log(Curve::FixedB))), None).unwrap();
 		assert_eq!(axes(&g), (linear, Axis::log(Curve::FixedB, total)));
 		// one with no pick of its own follows Time axis default
-		g.set_look(
-			Look {
-				time: Timing::Linear,
-				..two()
-			}
-			.with(Which::Mem, |e| e.time = Some(Timing::Log(Curve::FixedA))),
-			None,
-		)
-		.unwrap();
+		g.set_look(Look { time: Timing::Linear, ..two() }.with(Which::Mem, |e| e.time = Some(Timing::Log(Curve::FixedA))), None).unwrap();
 		assert_eq!(axes(&g), (linear, Axis::log(Curve::FixedA, total)));
-		g.set_look(
-			Look {
-				time: Timing::Log(Curve::FixedB),
-				..two()
-			},
-			None,
-		)
-		.unwrap();
-		assert_eq!(
-			axes(&g),
-			(
-				Axis::log(Curve::FixedB, total),
-				Axis::log(Curve::FixedB, total)
-			)
-		);
+		g.set_look(Look { time: Timing::Log(Curve::FixedB), ..two() }, None).unwrap();
+		assert_eq!(axes(&g), (Axis::log(Curve::FixedB, total), Axis::log(Curve::FixedB, total)));
 	}
 
 	// Test ID: dedqd
 	#[test]
 	fn width_own_or_zero() {
 		let mut g = both();
-		g.set_look(
-			Look {
-				width: 100,
-				..two()
-			}
-			.with(Which::Cpu, |e| e.width = 40),
-			None,
-		)
-		.unwrap();
+		g.set_look(Look { width: 100, ..two() }.with(Which::Cpu, |e| e.width = 40), None).unwrap();
 		assert_eq!(g.widths().collect::<Vec<_>>(), [40, 100]);
 		let th = 10;
 		for scale in [1, 2] {
 			let (cw, mw, gap, edge) = (40 * scale, 100 * scale, G * scale, E * scale);
 			let (w, h) = (cw + gap + mw, th + 2 * edge);
 			let left = g.cpu_mut().render(cw, th, scale).to_vec();
-			let right = g
-				.the_mut::<MemoryReader, 3>()
-				.render(mw, th, scale)
-				.to_vec();
+			let right = g.the_mut::<MemoryReader, 3>().render(mw, th, scale).to_vec();
 			let px = g.render(w, h, scale).to_vec();
 			sits(&px, w, &left, (0, edge, cw, th));
 			sits(&px, w, &right, (cw + gap, edge, mw, th));
@@ -1605,15 +1336,7 @@ mod tests {
 	#[test]
 	fn ask_follows_panel() {
 		let mut g = both();
-		g.set_look(
-			Look {
-				width: 100,
-				..two()
-			}
-			.with(Which::Mem, |e| e.width = 30),
-			None,
-		)
-		.unwrap();
+		g.set_look(Look { width: 100, ..two() }.with(Which::Mem, |e| e.width = 30), None).unwrap();
 		let cpu = g.width_of(Which::Cpu);
 		assert_eq!(g.wanted(26), (cpu + 30 + G as u32, 26));
 		assert_eq!(g.wanted(60), (cpu + 30 + G as u32, 60));
@@ -1621,8 +1344,7 @@ mod tests {
 		g.stacked = true;
 		assert_eq!(g.wanted(48), (48, cpu + 30 + G as u32));
 		assert_eq!(g.wanted(20), (20, cpu + 30 + G as u32));
-		g.set_look(two().with(Which::Mem, |e| e.show = false), None)
-			.unwrap();
+		g.set_look(two().with(Which::Mem, |e| e.show = false), None).unwrap();
 		assert_eq!(g.wanted(48), (48, g.width_of(Which::Cpu)));
 	}
 
@@ -1632,12 +1354,7 @@ mod tests {
 		let mut g = both();
 		assert!(g.hover(Some((5, 3)), 40, 10, 1));
 		let had = g.cpu().hist.last();
-		let no_cpu = Look {
-			width: 100,
-			..two()
-		}
-		.with(Which::Cpu, |e| e.show = false)
-		.with(Which::Mem, |e| e.width = 30);
+		let no_cpu = Look { width: 100, ..two() }.with(Which::Cpu, |e| e.show = false).with(Which::Mem, |e| e.width = 30);
 		g.set_look(no_cpu.clone(), None).unwrap();
 		assert_eq!(g.cpu().hover, None);
 		assert_eq!(g.count(), 1);
@@ -1670,18 +1387,13 @@ mod tests {
 		pause();
 		g.sample();
 		let had = g.cpu().hist.last().unwrap();
-		g.set_look(two().with(Which::Cpu, |e| e.show = false), None)
-			.unwrap();
+		g.set_look(two().with(Which::Cpu, |e| e.show = false), None).unwrap();
 		g.skip(3.0 * 86400.0);
 		g.sample();
 		g.set_look(two(), None).unwrap();
 		pause();
 		g.sample();
-		assert_eq!(
-			g.cpu().hist.last(),
-			Some(had),
-			"the first read back only primes"
-		);
+		assert_eq!(g.cpu().hist.last(), Some(had), "the first read back only primes");
 		pause();
 		g.sample();
 		let cpu = &g.cpu().hist;
@@ -1692,15 +1404,7 @@ mod tests {
 	// Test ID: denc5
 	#[test]
 	fn new_set_saved_order() {
-		let g = Graphs::new(
-			Look {
-				width: 100,
-				order: crate::config::graph_order("mem cpu"),
-				..two()
-			}
-			.with(Which::Cpu, |e| e.width = 40)
-			.with(Which::Mem, |e| e.width = 100),
-		);
+		let g = Graphs::new(Look { width: 100, order: crate::config::graph_order("mem cpu"), ..two() }.with(Which::Cpu, |e| e.width = 40).with(Which::Mem, |e| e.width = 100));
 		if g.has(Which::Mem) {
 			assert_eq!(g.widths().collect::<Vec<_>>(), [100, 40]);
 		}
@@ -1711,17 +1415,7 @@ mod tests {
 	fn unlisted_graph_goes_last() {
 		let mut g = both();
 		let order = |names: &[&str]| names.iter().map(|n| (*n).to_string()).collect();
-		g.set_look(
-			Look {
-				width: 100,
-				order: order(&["mem", "cpu"]),
-				..two()
-			}
-			.with(Which::Cpu, |e| e.width = 40)
-			.with(Which::Mem, |e| e.width = 100),
-			None,
-		)
-		.unwrap();
+		g.set_look(Look { width: 100, order: order(&["mem", "cpu"]), ..two() }.with(Which::Cpu, |e| e.width = 40).with(Which::Mem, |e| e.width = 100), None).unwrap();
 		assert_eq!(g.widths().collect::<Vec<_>>(), [100, 40]);
 		let (w, h) = (140 + G, 10 + 2 * E);
 		let left = g.the_mut::<MemoryReader, 3>().render(100, 10, 1).to_vec();
@@ -1742,29 +1436,16 @@ mod tests {
 		assert_eq!(g.the::<MemoryReader, 3>().hover, Some(6));
 		g.stacked = false;
 		// a name it doesn't know is skipped, and a graph it doesn't name goes last
-		for (saved, want) in [
-			(order(&["mem"]), [100, 40]),
-			(order(&["net", "mem"]), [100, 40]),
-			(order(&["cpu"]), [40, 100]),
-			(Vec::new(), [40, 100]),
-		] {
-			let look = Look {
-				order: saved,
-				..g.look().clone()
-			};
+		for (saved, want) in [(order(&["mem"]), [100, 40]), (order(&["net", "mem"]), [100, 40]), (order(&["cpu"]), [40, 100]), (Vec::new(), [40, 100])] {
+			let look = Look { order: saved, ..g.look().clone() };
 			g.set_look(look, None).unwrap();
 			assert_eq!(g.widths().collect::<Vec<_>>(), want, "{:?}", g.look().order);
 		}
 		// a hidden graph keeps its place for when it's back
-		let look = Look {
-			order: order(&["mem", "cpu"]),
-			..g.look().clone()
-		}
-		.with(Which::Mem, |e| e.show = false);
+		let look = Look { order: order(&["mem", "cpu"]), ..g.look().clone() }.with(Which::Mem, |e| e.show = false);
 		g.set_look(look.clone(), None).unwrap();
 		assert_eq!(g.widths().collect::<Vec<_>>(), [40]);
-		g.set_look(look.with(Which::Mem, |e| e.show = true), None)
-			.unwrap();
+		g.set_look(look.with(Which::Mem, |e| e.show = true), None).unwrap();
 		assert_eq!(g.widths().collect::<Vec<_>>(), [100, 40]);
 	}
 
@@ -1796,9 +1477,7 @@ mod tests {
 		g.put(Graph::with(look.clone(), SwapReader));
 		g.set_look(look, None).unwrap();
 		let now = g.cpu().now();
-		g.the_mut::<SwapReader, 1>()
-			.hist
-			.add(now - 60.0, now, &[1.0]);
+		g.the_mut::<SwapReader, 1>().hist.add(now - 60.0, now, &[1.0]);
 		g
 	}
 
@@ -1811,18 +1490,12 @@ mod tests {
 		assert_eq!(g.count(), 3);
 		let s = g.the_mut::<SwapReader, 1>();
 		let px = s.render(64, 20, 1);
-		assert_eq!(
-			px[10 * 64 + 60],
-			Look::default()[Which::Swap].colors[0].argb()
-		);
+		assert_eq!(px[10 * 64 + 60], Look::default()[Which::Swap].colors[0].argb());
 		let tip = s.hover_tip(60, 64, 20, 1);
 		assert!(tip.ends_with("\nSwap 100% used"), "{tip}");
 		// Fire draws it as a gradient
 		let fire = Look::from_model(&crate::config::model("theme:\n\tname: fire\n"));
-		assert_eq!(
-			fire.paint::<1>(Which::Swap),
-			crate::render::Paint::Gradient(fire[Which::Swap].gradient)
-		);
+		assert_eq!(fire.paint::<1>(Which::Swap), crate::render::Paint::Gradient(fire[Which::Swap].gradient));
 		if let Some(mut live) = Graph::swap(Look::default()) {
 			live.sample();
 			std::thread::sleep(std::time::Duration::from_millis(20));
@@ -1836,46 +1509,27 @@ mod tests {
 	fn three_graphs_find_swap() {
 		let mut g = three();
 		let (w, h) = (60 + 2 * G, 10 + 2 * E);
-		let tiles: Vec<Vec<u32>> = vec![
-			g.cpu_mut().render(20, 10, 1).to_vec(),
-			g.the_mut::<MemoryReader, 3>().render(20, 10, 1).to_vec(),
-			g.the_mut::<SwapReader, 1>().render(20, 10, 1).to_vec(),
-		];
+		let tiles: Vec<Vec<u32>> = vec![g.cpu_mut().render(20, 10, 1).to_vec(), g.the_mut::<MemoryReader, 3>().render(20, 10, 1).to_vec(), g.the_mut::<SwapReader, 1>().render(20, 10, 1).to_vec()];
 		let px = g.render(w, h, 1).to_vec();
 		for (i, t) in tiles.iter().enumerate() {
 			sits(&px, w, t, (i * (20 + G), E, 20, 10));
 		}
 		assert!(g.hover(Some((45 + 2 * G, 3)), w, h, 1));
 		assert_eq!(g.the::<SwapReader, 1>().hover, Some(5));
-		assert_eq!(
-			(g.cpu().hover, g.the::<MemoryReader, 3>().hover),
-			(None, None)
-		);
+		assert_eq!((g.cpu().hover, g.the::<MemoryReader, 3>().hover), (None, None));
 		assert!(g.hovered());
-		assert!(
-			g.hover_tip(45 + 2 * G, 3, w, h, 1)
-				.contains("Swap 100% used")
-		);
+		assert!(g.hover_tip(45 + 2 * G, 3, w, h, 1).contains("Swap 100% used"));
 		// nothing read yet, so each says its title
 		assert_eq!(g.tooltip(), "CPU\n\nMemory\n\nSwap");
 		// first in a saved order
-		let look = Look {
-			order: vec!["swap".into()],
-			width: 100,
-			..g.look().clone()
-		}
-		.with(Which::Swap, |e| e.width = 30);
+		let look = Look { order: vec!["swap".into()], width: 100, ..g.look().clone() }.with(Which::Swap, |e| e.width = 30);
 		g.set_look(look, None).unwrap();
 		let w0 = g.look().width;
 		assert_eq!(g.widths().collect::<Vec<_>>(), [30, w0, w0]);
 		assert!(g.hover(Some((7, 3)), 30 + 2 * w0 as usize + 2 * G, h, 1));
 		assert_eq!(g.the::<SwapReader, 1>().hover, Some(7));
 		// swap alone hides CPU, as memory alone does
-		let alone = g
-			.look()
-			.clone()
-			.with(Which::Cpu, |e| e.show = false)
-			.with(Which::Mem, |e| e.show = false);
+		let alone = g.look().clone().with(Which::Cpu, |e| e.show = false).with(Which::Mem, |e| e.show = false);
 		g.set_look(alone, None).unwrap();
 		assert!(!g.cpu_shown());
 		assert_eq!(g.widths().collect::<Vec<_>>(), [30]);
@@ -1888,11 +1542,7 @@ mod tests {
 		let mut g = three();
 		let had = g.the::<SwapReader, 1>().hist.last();
 		g.save(&path).unwrap();
-		let names: Vec<String> = keep::read(&path)
-			.unwrap()
-			.into_iter()
-			.map(|(n, _)| n)
-			.collect();
+		let names: Vec<String> = keep::read(&path).unwrap().into_iter().map(|(n, _)| n).collect();
 		assert_eq!(names, ["cpu", "mem", "swap"]);
 		let on = g.look().clone();
 		let off = on.clone().with(Which::Swap, |e| e.show = false);
@@ -1925,11 +1575,7 @@ mod tests {
 		assert_eq!(px[10 * 64 + 60], look[Which::Battery].colors[1].argb());
 		let tip = b.hover_tip(60, 64, 20, 1);
 		assert!(tip.ends_with("\nBattery 80%, on battery"), "{tip}");
-		for (v, want) in [
-			([1.0, 0.0, 0.0], "Battery 100%, plugged in"),
-			([0.0, 0.0, 0.03], "Battery 3%, critical"),
-			([0.0, 0.0, 0.0], "Battery 0%, plugged in"),
-		] {
+		for (v, want) in [([1.0, 0.0, 0.0], "Battery 100%, plugged in"), ([0.0, 0.0, 0.03], "Battery 3%, critical"), ([0.0, 0.0, 0.0], "Battery 0%, plugged in")] {
 			assert_eq!(BatteryReader::default().text(&v), want);
 		}
 		// one with none in reads as a gap
@@ -1937,10 +1583,7 @@ mod tests {
 		b.sample();
 		assert_eq!(b.tooltip(), "Battery");
 		let fire = Look::from_model(&crate::config::model("theme:\n\tname: fire\n"));
-		assert_eq!(
-			fire.paint::<3>(Which::Battery),
-			crate::render::Paint::Gradient(fire[Which::Battery].gradient)
-		);
+		assert_eq!(fire.paint::<3>(Which::Battery), crate::render::Paint::Gradient(fire[Which::Battery].gradient));
 	}
 
 	// Test ID: dehzp
@@ -1954,9 +1597,7 @@ mod tests {
 		g.set_look(look.clone(), None).unwrap();
 		let now = g.cpu().now();
 		// 1 MB/s local and 2 MB/s received, steady for a minute
-		g.the_mut::<Traffic, 5>()
-			.hist
-			.add(now - 60.0, now, &[1e6, 0.0, 0.0, 0.0, 2e6]);
+		g.the_mut::<Traffic, 5>().hist.add(now - 60.0, now, &[1e6, 0.0, 0.0, 0.0, 2e6]);
 		assert_eq!(g.count(), 4);
 		let (w, h) = (80 + 3 * G, 10 + 2 * E);
 		let net = g.the_mut::<Traffic, 5>().render(20, 10, 1).to_vec();
@@ -1972,16 +1613,9 @@ mod tests {
 		assert_eq!(row(ph * 2 / 5), look[Which::Net].colors[4].argb());
 		assert_eq!(row(ph - 1), look[Which::Net].colors[4].argb());
 		assert!(g.hover(Some((45 + 2 * G, 3)), w, h, 1));
-		assert!(
-			g.hover_tip(45 + 2 * G, 3, w, h, 1)
-				.contains("Received 2.0 MB/s")
-		);
+		assert!(g.hover_tip(45 + 2 * G, 3, w, h, 1).contains("Received 2.0 MB/s"));
 		g.save(&path).unwrap();
-		let names: Vec<String> = keep::read(&path)
-			.unwrap()
-			.into_iter()
-			.map(|(n, _)| n)
-			.collect();
+		let names: Vec<String> = keep::read(&path).unwrap().into_iter().map(|(n, _)| n).collect();
 		assert_eq!(names, ["cpu", "mem", "net", "swap"]);
 		std::fs::remove_file(&path).unwrap();
 	}
@@ -1992,12 +1626,7 @@ mod tests {
 		use crate::disk::Drives;
 		let path = scratch("load-disk");
 		let mut g = three();
-		let look = Look {
-			disk_drives: vec!["nope".into()],
-			..g.look().clone()
-		}
-		.with(Which::Load, |e| e.show = true)
-		.with(Which::Disk, |e| e.show = true);
+		let look = Look { disk_drives: vec!["nope".into()], ..g.look().clone() }.with(Which::Load, |e| e.show = true).with(Which::Disk, |e| e.show = true);
 		let fresh = Graphs::new(two());
 		assert!(!fresh.has(Which::Load) && !fresh.has(Which::Disk));
 		g.put(Graph::with(look.clone(), LoadReader::default()));
@@ -2005,13 +1634,9 @@ mod tests {
 		g.put(Graph::with(look.clone(), disk));
 		g.set_look(look.clone(), None).unwrap();
 		let now = g.cpu().now();
-		g.the_mut::<LoadReader, 1>()
-			.hist
-			.add(now - 60.0, now, &[0.5]);
+		g.the_mut::<LoadReader, 1>().hist.add(now - 60.0, now, &[0.5]);
 		// 1 MB/s written and 3 MB/s read, steady for a minute
-		g.the_mut::<DiskReader, 2>()
-			.hist
-			.add(now - 60.0, now, &[1e6, 3e6]);
+		g.the_mut::<DiskReader, 2>().hist.add(now - 60.0, now, &[1e6, 3e6]);
 		assert_eq!(g.count(), 5);
 		let (w, h) = (100 + 4 * G, 10 + 2 * E);
 		let load = g.the_mut::<LoadReader, 1>().render(20, 10, 1).to_vec();
@@ -2030,29 +1655,16 @@ mod tests {
 		assert_eq!(row(0), look[Which::Disk].colors[0].argb());
 		assert_eq!(row(ph - 1), look[Which::Disk].colors[1].argb());
 		assert!(g.hover_tip(65 + 3 * G, 3, w, h, 1).contains("Load 0.50"));
-		assert!(
-			g.hover_tip(85 + 4 * G, 3, w, h, 1)
-				.contains("Read 3.0 MB/s\nWrite 1.0 MB/s")
-		);
+		assert!(g.hover_tip(85 + 4 * G, 3, w, h, 1).contains("Read 3.0 MB/s\nWrite 1.0 MB/s"));
 		g.save(&path).unwrap();
-		let names: Vec<String> = keep::read(&path)
-			.unwrap()
-			.into_iter()
-			.map(|(n, _)| n)
-			.collect();
+		let names: Vec<String> = keep::read(&path).unwrap().into_iter().map(|(n, _)| n).collect();
 		assert_eq!(names, ["cpu", "mem", "swap", "load", "disk"]);
 		std::fs::remove_file(&path).unwrap();
 		// a new pick of drives takes a new reader, and the history stays
-		let picked = Look {
-			disk_drives: vec!["sda".into(), "nvme0n1".into()],
-			..look
-		};
+		let picked = Look { disk_drives: vec!["sda".into(), "nvme0n1".into()], ..look };
 		g.set_look(picked, None).unwrap();
 		let disk = g.the::<DiskReader, 2>();
-		assert_eq!(
-			*disk.src.drives(),
-			Drives::Only(vec!["sda".into(), "nvme0n1".into()])
-		);
+		assert_eq!(*disk.src.drives(), Drives::Only(vec!["sda".into(), "nvme0n1".into()]));
 		assert!(disk.hist.last().is_some());
 	}
 
@@ -2067,9 +1679,7 @@ mod tests {
 		g.set_look(look.clone(), None).unwrap();
 		let now = g.cpu().now();
 		// 5 over the 95 a sensor with no crit gets
-		g.the_mut::<TempReader, 2>()
-			.hist
-			.add(now - 60.0, now, &[95.0, 5.0]);
+		g.the_mut::<TempReader, 2>().hist.add(now - 60.0, now, &[95.0, 5.0]);
 		assert_eq!(g.count(), 4);
 		let (w, h) = (80 + 3 * G, 40 + 2 * E);
 		let temp = g.the_mut::<TempReader, 2>().render(20, 40, 1).to_vec();
@@ -2084,23 +1694,13 @@ mod tests {
 		assert_eq!(row(ph / 2), look[Which::Temp].colors[0].argb());
 		assert_eq!(row(ph - 1), look[Which::Temp].colors[1].argb());
 		let tip = g.hover_tip(65 + 3 * G, 3, w, h, 1);
-		assert!(
-			tip.contains("Temperature 100 \u{b0}C\nCritical at 95"),
-			"{tip}"
-		);
+		assert!(tip.contains("Temperature 100 \u{b0}C\nCritical at 95"), "{tip}");
 		g.save(&path).unwrap();
-		let names: Vec<String> = keep::read(&path)
-			.unwrap()
-			.into_iter()
-			.map(|(n, _)| n)
-			.collect();
+		let names: Vec<String> = keep::read(&path).unwrap().into_iter().map(|(n, _)| n).collect();
 		assert_eq!(names, ["cpu", "mem", "swap", "temp"]);
 		std::fs::remove_file(&path).unwrap();
 		let fire = Look::from_model(&crate::config::model("theme:\n\tname: fire\n"));
-		assert_eq!(
-			fire.paint::<2>(Which::Temp),
-			crate::render::Paint::Gradient(fire[Which::Temp].gradient)
-		);
+		assert_eq!(fire.paint::<2>(Which::Temp), crate::render::Paint::Gradient(fire[Which::Temp].gradient));
 	}
 
 	// Test ID: dekmc
@@ -2109,47 +1709,30 @@ mod tests {
 		use crate::collect::Collector;
 		let path = scratch("gpu");
 		let mut g = three();
-		let look = Look {
-			order: Look::default().order,
-			..g.look().clone()
-		}
-		.with(Which::Gpu, |e| {
-			e.show = true;
-			e.width = 100;
-			e.mode = Mode::Detailed;
-		})
-		.with(Which::Vram, |e| {
-			e.show = true;
-			e.width = 100;
-			e.mode = Mode::Detailed;
-		});
+		let look = Look { order: Look::default().order, ..g.look().clone() }
+			.with(Which::Gpu, |e| {
+				e.show = true;
+				e.width = 100;
+				e.mode = Mode::Detailed;
+			})
+			.with(Which::Vram, |e| {
+				e.show = true;
+				e.width = 100;
+				e.mode = Mode::Detailed;
+			});
 		assert!(!Look::default()[Which::Gpu].show && Look::default()[Which::Vram].show);
-		assert_eq!(
-			&Look::default().order[..5],
-			["cpu", "mem", "procs", "gpu", "vram"]
-		);
+		assert_eq!(&Look::default().order[..5], ["cpu", "mem", "procs", "gpu", "vram"]);
 		let none = Graphs::new(two());
 		assert!(!none.has(Which::Gpu) && !none.has(Which::Vram));
-		let t = crate::collect::Tree::new(
-			"graphs_gpu",
-			&[
-				("device/gpu_busy_percent", "50\n"),
-				("device/mem_info_vram_used", "1073741824\n"),
-				("device/mem_info_vram_total", "4294967296\n"),
-			],
-		);
+		let t = crate::collect::Tree::new("graphs_gpu", &[("device/gpu_busy_percent", "50\n"), ("device/mem_info_vram_used", "1073741824\n"), ("device/mem_info_vram_total", "4294967296\n")]);
 		let (mut gpu, mut vram) = crate::gpu::amd_readers(&t.at("device"));
 		assert_eq!((gpu.read(), vram.read()), (Some([0.5]), Some([0.25])));
 		g.put(Graph::with(look.clone(), gpu));
 		g.put(Graph::with(look.clone(), vram));
 		g.set_look(look.clone(), None).unwrap();
 		let now = g.cpu().now();
-		g.the_mut::<GpuReader, 1>()
-			.hist
-			.add(now - 60.0, now, &[0.5]);
-		g.the_mut::<VramReader, 1>()
-			.hist
-			.add(now - 60.0, now, &[0.25]);
+		g.the_mut::<GpuReader, 1>().hist.add(now - 60.0, now, &[0.5]);
+		g.the_mut::<VramReader, 1>().hist.add(now - 60.0, now, &[0.25]);
 		assert_eq!(g.count(), 5);
 		let (w, h) = (100 + 4 * G, 40 + 2 * E);
 		let gpu = g.the_mut::<GpuReader, 1>().render(20, 40, 1).to_vec();
@@ -2167,16 +1750,9 @@ mod tests {
 		let tip = g.hover_tip(45 + 2 * G, 3, w, h, 1);
 		assert!(tip.ends_with("\nGPU 50% busy"), "{tip}");
 		let tip = g.hover_tip(65 + 3 * G, 3, w, h, 1);
-		assert!(
-			tip.ends_with("\nGPU memory 25% used\n1.0 of 4.0 GiB"),
-			"{tip}"
-		);
+		assert!(tip.ends_with("\nGPU memory 25% used\n1.0 of 4.0 GiB"), "{tip}");
 		g.save(&path).unwrap();
-		let names: Vec<String> = keep::read(&path)
-			.unwrap()
-			.into_iter()
-			.map(|(n, _)| n)
-			.collect();
+		let names: Vec<String> = keep::read(&path).unwrap().into_iter().map(|(n, _)| n).collect();
 		assert_eq!(names, ["cpu", "mem", "gpu", "vram", "swap"]);
 		std::fs::remove_file(&path).unwrap();
 	}
@@ -2197,9 +1773,7 @@ mod tests {
 		g.set_look(look.clone(), None).unwrap();
 		let floor = 1.0;
 		let now = g.cpu().now();
-		g.the_mut::<OwnReader, 1>()
-			.hist
-			.add(now - 60.0, now, &[floor / 2.0]);
+		g.the_mut::<OwnReader, 1>().hist.add(now - 60.0, now, &[floor / 2.0]);
 		assert_eq!(g.count(), 4);
 		let (w, h) = (80 + 3 * G, 40 + 2 * E);
 		let own = g.the_mut::<OwnReader, 1>().render(20, 40, 1).to_vec();
@@ -2217,18 +1791,11 @@ mod tests {
 		assert!(tip.contains("\ntukzmon "), "{tip}");
 		assert!(tip.contains("\ntukzmon 50% of all CPUs\n"), "{tip}");
 		g.save(&path).unwrap();
-		let names: Vec<String> = keep::read(&path)
-			.unwrap()
-			.into_iter()
-			.map(|(n, _)| n)
-			.collect();
+		let names: Vec<String> = keep::read(&path).unwrap().into_iter().map(|(n, _)| n).collect();
 		assert_eq!(names, ["cpu", "mem", "swap", "self"]);
 		std::fs::remove_file(&path).unwrap();
 		let fire = Look::from_model(&crate::config::model("theme:\n\tname: fire\n"));
-		assert_eq!(
-			fire.paint::<1>(Which::Own),
-			crate::render::Paint::Gradient(fire[Which::Own].gradient)
-		);
+		assert_eq!(fire.paint::<1>(Which::Own), crate::render::Paint::Gradient(fire[Which::Own].gradient));
 	}
 
 	// Test ID: dep48
@@ -2248,9 +1815,7 @@ mod tests {
 		g.put(Graph::with(look.clone(), ProcsReader::at("/nowhere", 1000)));
 		g.set_look(look.clone(), None).unwrap();
 		let now = g.cpu().now();
-		g.the_mut::<ProcsReader, 3>()
-			.hist
-			.add(now - 60.0, now, &[100.0, 50.0, 50.0]);
+		g.the_mut::<ProcsReader, 3>().hist.add(now - 60.0, now, &[100.0, 50.0, 50.0]);
 		assert_eq!(g.count(), 4);
 		let (w, h) = (80 + 3 * G, 40 + 2 * E);
 		let procs = g.the_mut::<ProcsReader, 3>().render(20, 40, 1).to_vec();
@@ -2267,16 +1832,9 @@ mod tests {
 		assert_eq!(row(ph * 5 / 8), colors[1].argb());
 		assert_eq!(row(ph * 7 / 8), colors[2].argb());
 		let tip = g.hover_tip(45 + 2 * G, 3, w, h, 1);
-		assert!(
-			tip.contains("\nProcesses 200\nYours 50\nOther users 50\nSystem 100"),
-			"{tip}"
-		);
+		assert!(tip.contains("\nProcesses 200\nYours 50\nOther users 50\nSystem 100"), "{tip}");
 		g.save(&path).unwrap();
-		let names: Vec<String> = keep::read(&path)
-			.unwrap()
-			.into_iter()
-			.map(|(n, _)| n)
-			.collect();
+		let names: Vec<String> = keep::read(&path).unwrap().into_iter().map(|(n, _)| n).collect();
 		assert_eq!(names, ["cpu", "mem", "swap", "procs"]);
 		std::fs::remove_file(&path).unwrap();
 	}
@@ -2301,16 +1859,9 @@ mod tests {
 		sits(&px, w, &right, (60 + 3 * G, E, 20, 10));
 		assert!(g.hover(Some((65 + 3 * G, 3)), w, h, 1));
 		assert_eq!(g.the::<ZswapReader, 1>().hover, Some(5));
-		assert!(
-			g.hover_tip(65 + 3 * G, 3, w, h, 1)
-				.ends_with("Zram 50% used\nCompressed 2.1x now")
-		);
+		assert!(g.hover_tip(65 + 3 * G, 3, w, h, 1).ends_with("Zram 50% used\nCompressed 2.1x now"));
 		g.save(&path).unwrap();
-		let names: Vec<String> = keep::read(&path)
-			.unwrap()
-			.into_iter()
-			.map(|(n, _)| n)
-			.collect();
+		let names: Vec<String> = keep::read(&path).unwrap().into_iter().map(|(n, _)| n).collect();
 		assert_eq!(names, ["cpu", "mem", "swap", "zswap"]);
 		let off = look.with(Which::Zswap, |e| e.show = false);
 		assert!(g.drops(&off));
@@ -2344,16 +1895,9 @@ mod tests {
 		sits(&px, w, &right, (60 + 3 * G, E, 20, 10));
 		assert!(g.hover(Some((65 + 3 * G, 3)), w, h, 1));
 		assert_eq!(g.the::<BatteryReader, 3>().hover, Some(5));
-		assert!(
-			g.hover_tip(65 + 3 * G, 3, w, h, 1)
-				.contains("Battery 50%, plugged in")
-		);
+		assert!(g.hover_tip(65 + 3 * G, 3, w, h, 1).contains("Battery 50%, plugged in"));
 		g.save(&path).unwrap();
-		let names: Vec<String> = keep::read(&path)
-			.unwrap()
-			.into_iter()
-			.map(|(n, _)| n)
-			.collect();
+		let names: Vec<String> = keep::read(&path).unwrap().into_iter().map(|(n, _)| n).collect();
 		assert_eq!(names, ["cpu", "mem", "swap", "battery"]);
 		let off = look.with(Which::Battery, |e| e.show = false);
 		assert!(g.drops(&off));
@@ -2371,27 +1915,13 @@ mod tests {
 	// Test ID: den86
 	#[test]
 	fn skip_moves_all_clocks() {
-		let all = two()
-			.with(Which::Mem, |e| e.show = true)
-			.with(Which::Gpu, |e| e.show = true)
-			.with(Which::Vram, |e| e.show = true)
-			.with(Which::Net, |e| e.show = true)
-			.with(Which::Swap, |e| e.show = true)
-			.with(Which::Zswap, |e| e.show = true)
-			.with(Which::Load, |e| e.show = true)
-			.with(Which::Disk, |e| e.show = true)
-			.with(Which::Temp, |e| e.show = true)
-			.with(Which::Battery, |e| e.show = true)
-			.with(Which::Own, |e| e.show = true)
-			.with(Which::Procs, |e| e.show = true);
+		let all = two().with(Which::Mem, |e| e.show = true).with(Which::Gpu, |e| e.show = true).with(Which::Vram, |e| e.show = true).with(Which::Net, |e| e.show = true).with(Which::Swap, |e| e.show = true).with(Which::Zswap, |e| e.show = true).with(Which::Load, |e| e.show = true).with(Which::Disk, |e| e.show = true).with(Which::Temp, |e| e.show = true).with(Which::Battery, |e| e.show = true).with(Which::Own, |e| e.show = true).with(Which::Procs, |e| e.show = true);
 		let mut g = Graphs::new(all.clone());
 		// a box with neither zswap nor zram still gets one
 		if !g.has(Which::Zswap) {
 			g.put(Graph::with(all, ZswapReader::squeezed(2.1)));
 		}
-		let clocks = |g: &Graphs| -> Vec<(Which, f64)> {
-			g.shown().map(|w| (w, g.slot(w).unwrap().now())).collect()
-		};
+		let clocks = |g: &Graphs| -> Vec<(Which, f64)> { g.shown().map(|w| (w, g.slot(w).unwrap().now())).collect() };
 		let before = clocks(&g);
 		// CPU, network, load and self are there on any box, and zswap is put in
 		assert!(before.len() >= 5, "{before:?}");
@@ -2399,10 +1929,7 @@ mod tests {
 		g.skip(86_400.0);
 		for ((w, was), (_, now)) in before.iter().zip(clocks(&g)) {
 			let moved = now - was;
-			assert!(
-				(86_400.0..86_460.0).contains(&moved),
-				"{w:?} moved {moved} s"
-			);
+			assert!((86_400.0..86_460.0).contains(&moved), "{w:?} moved {moved} s");
 		}
 	}
 }

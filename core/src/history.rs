@@ -13,14 +13,7 @@ use std::collections::VecDeque;
 /// Bucket length and how long the buckets are kept, in seconds, finest
 /// first. Each fine tier keeps enough for a linear graph at the widest width
 /// setting, at any sample rate the next tier is too coarse for.
-pub const TIERS: [(f64, f64); 6] = [
-	(0.05, 256.0),
-	(0.25, 2048.0),
-	(2.0, 3.0 * 3600.0),
-	(30.0, 3.0 * 86400.0),
-	(300.0, 90.0 * 86400.0),
-	(3600.0, f64::INFINITY),
-];
+pub const TIERS: [(f64, f64); 6] = [(0.05, 256.0), (0.25, 2048.0), (2.0, 3.0 * 3600.0), (30.0, 3.0 * 86400.0), (300.0, 90.0 * 86400.0), (3600.0, f64::INFINITY)];
 
 /// One span of time at a tier's resolution.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -41,14 +34,7 @@ pub struct Bucket<const N: usize> {
 
 impl<const N: usize> Default for Bucket<N> {
 	fn default() -> Self {
-		Bucket {
-			sum: [0.0; N],
-			min: [f32::INFINITY; N],
-			max: [f32::NEG_INFINITY; N],
-			secs: 0.0,
-			lo: f64::INFINITY,
-			hi: 0.0,
-		}
+		Bucket { sum: [0.0; N], min: [f32::INFINITY; N], max: [f32::NEG_INFINITY; N], secs: 0.0, lo: f64::INFINITY, hi: 0.0 }
 	}
 }
 
@@ -70,22 +56,11 @@ impl<const N: usize> Bucket<N> {
 			return true;
 		}
 		let finite = |xs: &[f32]| xs.iter().all(|x| x.is_finite());
-		self.secs > 0.0
-			&& finite(&self.sum)
-			&& finite(&self.min)
-			&& finite(&self.max)
-			&& self.secs.is_finite()
-			&& self.lo.is_finite()
-			&& self.hi.is_finite()
-			&& self.lo <= self.hi
+		self.secs > 0.0 && finite(&self.sum) && finite(&self.min) && finite(&self.max) && self.secs.is_finite() && self.lo.is_finite() && self.hi.is_finite() && self.lo <= self.hi
 	}
 	/// The time-weighted mean of value `i`, or 0 for a gap.
 	pub fn mean(&self, i: usize) -> f32 {
-		if self.secs > 0.0 {
-			self.sum[i] / self.secs
-		} else {
-			0.0
-		}
+		if self.secs > 0.0 { self.sum[i] / self.secs } else { 0.0 }
 	}
 }
 
@@ -107,12 +82,7 @@ struct Total<const N: usize> {
 
 impl<const N: usize> Total<N> {
 	fn zero() -> Total<N> {
-		Total {
-			weight: 0.0,
-			sums: [0.0; N],
-			max: [f32::NEG_INFINITY; N],
-			min: [f32::INFINITY; N],
-		}
+		Total { weight: 0.0, sums: [0.0; N], max: [f32::NEG_INFINITY; N], min: [f32::INFINITY; N] }
 	}
 
 	fn join(&mut self, other: &Total<N>) {
@@ -149,13 +119,7 @@ struct Tier<const N: usize> {
 
 impl<const N: usize> Tier<N> {
 	fn new(len: f64, keep: f64) -> Tier<N> {
-		Tier {
-			len,
-			keep,
-			first: 0,
-			buckets: VecDeque::new(),
-			blocks: Default::default(),
-		}
+		Tier { len, keep, first: 0, buckets: VecDeque::new(), blocks: Default::default() }
 	}
 
 	/// Adds buckets `a0` to `a1` one by one, each over its whole data. Bucket
@@ -224,12 +188,7 @@ impl<const N: usize> Tier<N> {
 	/// The total of buckets `i0` to `i1`, as [`Self::add_buckets`] adds them.
 	fn total_over(&self, i0: usize, i1: usize) -> Total<N> {
 		let mut out = Total::zero();
-		self.gather::<true>(
-			BLOCKS.len(),
-			self.first + i0 as i64,
-			self.first + i1 as i64,
-			&mut out,
-		);
+		self.gather::<true>(BLOCKS.len(), self.first + i0 as i64, self.first + i1 as i64, &mut out);
 		out
 	}
 
@@ -237,12 +196,7 @@ impl<const N: usize> Tier<N> {
 	/// [`Self::total_over`] gives it.
 	fn max_over(&self, i0: usize, i1: usize) -> Option<[f32; N]> {
 		let mut out = Total::zero();
-		self.gather::<false>(
-			BLOCKS.len(),
-			self.first + i0 as i64,
-			self.first + i1 as i64,
-			&mut out,
-		);
+		self.gather::<false>(BLOCKS.len(), self.first + i0 as i64, self.first + i1 as i64, &mut out);
 		(out.weight > 0.0).then_some(out.max)
 	}
 
@@ -288,11 +242,7 @@ impl<const N: usize> Tier<N> {
 	}
 
 	fn cap(&self) -> i64 {
-		if self.keep.is_finite() {
-			ceil_i(self.keep / self.len) + 1
-		} else {
-			i64::MAX
-		}
+		if self.keep.is_finite() { ceil_i(self.keep / self.len) + 1 } else { i64::MAX }
 	}
 
 	fn add(&mut self, t0: f64, t1: f64, v: &[f32; N]) {
@@ -424,13 +374,8 @@ impl<const N: usize> Tier<N> {
 		if spread(widest) <= 0.0 {
 			return None;
 		}
-		let beside = |j: Option<usize>| {
-			j.and_then(|j| self.buckets.get(j))
-				.filter(|bk| bk.secs > 0.0)
-				.map(|bk| std::array::from_fn::<f32, N, _>(|s| bk.mean(s)))
-		};
-		let nearer_min =
-			|to: [f32; N], s: usize| (bucket.min[s] - to[s]).abs() <= (bucket.max[s] - to[s]).abs();
+		let beside = |j: Option<usize>| j.and_then(|j| self.buckets.get(j)).filter(|bk| bk.secs > 0.0).map(|bk| std::array::from_fn::<f32, N, _>(|s| bk.mean(s)));
+		let nearer_min = |to: [f32; N], s: usize| (bucket.min[s] - to[s]).abs() <= (bucket.max[s] - to[s]).abs();
 		let older_is_min: [bool; N] = match (beside(i.checked_sub(1)), beside(Some(i + 1))) {
 			(Some(older), _) => std::array::from_fn(|s| nearer_min(older, s)),
 			(None, Some(newer)) => std::array::from_fn(|s| !nearer_min(newer, s)),
@@ -440,8 +385,7 @@ impl<const N: usize> Tier<N> {
 		let older: [f32; N] = std::array::from_fn(|s| pick(older_is_min[s], s));
 		let newer: [f32; N] = std::array::from_fn(|s| pick(!older_is_min[s], s));
 		let s = widest;
-		let share =
-			(f64::from(newer[s] - bucket.mean(s)) / f64::from(newer[s] - older[s])).clamp(0.0, 1.0);
+		let share = (f64::from(newer[s] - bucket.mean(s)) / f64::from(newer[s] - older[s])).clamp(0.0, 1.0);
 		Some((older, newer, share))
 	}
 
@@ -461,14 +405,8 @@ impl<const N: usize> Tier<N> {
 		let near = clear - run + self.len;
 		let j0 = (ceil_i((a + clear) / self.len) - self.first).max(0);
 		let j1 = (floor_i((b - clear) / self.len) - self.first).min(self.buckets.len() as i64);
-		let inner = (j1 > j0)
-			.then(|| self.max_over(j0 as usize, j1 as usize))
-			.flatten();
-		let spike = most(anchored.into_iter().chain([
-			self.densest(a, a + near, run),
-			self.densest(b - run - near, b - run, run),
-			inner,
-		]));
+		let inner = (j1 > j0).then(|| self.max_over(j0 as usize, j1 as usize)).flatten();
+		let spike = most(anchored.into_iter().chain([self.densest(a, a + near, run), self.densest(b - run - near, b - run, run), inner]));
 		(spike, inner)
 	}
 
@@ -546,10 +484,7 @@ impl<const N: usize> Tier<N> {
 					size[s] -= 1;
 				}
 			}
-			let parts = [
-				(cut.min(to) - from, lo + whole_reach - 1),
-				(to - cut.max(from), lo + whole_reach),
-			];
+			let parts = [(cut.min(to) - from, lo + whole_reach - 1), (to - cut.max(from), lo + whole_reach)];
 			for (w, hi) in parts {
 				if w <= 0.0 {
 					continue;
@@ -600,17 +535,12 @@ fn ceil_i(v: f64) -> i64 {
 const WHOLE_FROM: f64 = 4_503_599_627_370_496.0;
 
 fn floor_f(v: f64) -> f64 {
-	if v.abs() < WHOLE_FROM {
-		floor_i(v) as f64
-	} else {
-		v
-	}
+	if v.abs() < WHOLE_FROM { floor_i(v) as f64 } else { v }
 }
 
 // each value's most over every one given, or None for none
 fn most<const N: usize>(all: impl Iterator<Item = Option<[f32; N]>>) -> Option<[f32; N]> {
-	all.flatten()
-		.reduce(|x, y| std::array::from_fn(|s| x[s].max(y[s])))
+	all.flatten().reduce(|x, y| std::array::from_fn(|s| x[s].max(y[s])))
 }
 
 /// What a span of time averaged out to.
@@ -650,14 +580,7 @@ pub struct History<const N: usize> {
 
 impl<const N: usize> Default for History<N> {
 	fn default() -> Self {
-		History {
-			tiers: TIERS
-				.iter()
-				.map(|&(len, keep)| Tier::new(len, keep))
-				.collect(),
-			first: None,
-			last: None,
-		}
+		History { tiers: TIERS.iter().map(|&(len, keep)| Tier::new(len, keep)).collect(), first: None, last: None }
 	}
 }
 
@@ -696,10 +619,7 @@ impl<const N: usize> History<N> {
 
 	/// The finest tier that still has time `a`, or the coarsest one.
 	fn tier_for(&self, a: f64) -> &Tier<N> {
-		self.tiers
-			.iter()
-			.find(|t| !t.buckets.is_empty() && t.start() <= a)
-			.unwrap_or(&self.tiers[self.tiers.len() - 1])
+		self.tiers.iter().find(|t| !t.buckets.is_empty() && t.start() <= a).unwrap_or(&self.tiers[self.tiers.len() - 1])
 	}
 
 	/// The time from `a` to `b`, each bucket weighted by how much of its data
@@ -713,16 +633,7 @@ impl<const N: usize> History<N> {
 	/// stretch of a sample's length in the span averages, so a sample cut by
 	/// the span's ends counts by how much of it is in.
 	pub fn span_for(&self, a: f64, b: f64, sample: f64) -> Span<N> {
-		let mut out = Span {
-			mean: [0.0; N],
-			max: [0.0; N],
-			spike: [0.0; N],
-			peak: [0.0; N],
-			min: [0.0; N],
-			ends: [[0.0; N]; 2],
-			uncut: None,
-			covered: 0.0,
-		};
+		let mut out = Span { mean: [0.0; N], max: [0.0; N], spike: [0.0; N], peak: [0.0; N], min: [0.0; N], ends: [[0.0; N]; 2], uncut: None, covered: 0.0 };
 		if b <= a {
 			return out;
 		}
@@ -771,19 +682,13 @@ impl<const N: usize> History<N> {
 			let (from, to) = (a.max(lo), b.min(hi));
 			// one value is all older
 			let means = std::array::from_fn(|s| bucket.mean(s));
-			let (older, newer, share) = splits
-				.then(|| tier.samples_in(i as usize))
-				.flatten()
-				.unwrap_or((means, means, 1.0));
+			let (older, newer, share) = splits.then(|| tier.samples_in(i as usize)).flatten().unwrap_or((means, means, 1.0));
 			let edge = lo + share * (hi - lo);
 			let older_w = (to.min(edge) - from).max(0.0) * thin;
 			for s in 0..N {
 				sums[s] += older_w * f64::from(older[s]) + (w - older_w) * f64::from(newer[s]);
 			}
-			let values = [
-				if from < edge { older } else { newer },
-				if to > edge { newer } else { older },
-			];
+			let values = [if from < edge { older } else { newer }, if to > edge { newer } else { older }];
 			for s in 0..N {
 				max[s] = max[s].max(bucket.max[s]);
 				min[s] = min[s].min(bucket.min[s]);
@@ -807,18 +712,12 @@ impl<const N: usize> History<N> {
 			}
 			out.covered = (weight / (b - a)).min(1.0) as f32;
 			let [older, newer] = end_values;
-			out.ends = [
-				older.or(newer).map_or(out.mean, |v| v[0]),
-				newer.or(older).map_or(out.mean, |v| v[1]),
-			];
+			out.ends = [older.or(newer).map_or(out.mean, |v| v[0]), newer.or(older).map_or(out.mean, |v| v[1])];
 			// a sample at least a column wide needs no lift to show
 			if b - a <= sample {
 				out.spike = out.mean;
 				out.uncut = None;
-			} else if let Some((spike, peak)) = (sample >= 2.0 * tier.len && b - a <= 4.0 * sample)
-				.then(|| tier.spread_over(a, b, sample))
-				.flatten()
-			{
+			} else if let Some((spike, peak)) = (sample >= 2.0 * tier.len && b - a <= 4.0 * sample).then(|| tier.spread_over(a, b, sample)).flatten() {
 				out.spike = spike;
 				out.peak = std::array::from_fn(|s| out.max[s].max(peak[s]));
 				out.uncut = None;
@@ -893,11 +792,7 @@ impl<const N: usize> History<N> {
 			(None, None) => None,
 			_ => return None,
 		};
-		let mut h = History::<N> {
-			first,
-			last,
-			..History::default()
-		};
+		let mut h = History::<N> { first, last, ..History::default() };
 		// a file from before a finer tier went in has none of it
 		let count = reader.u32()? as usize;
 		let skip = h.tiers.len().checked_sub(count)?;
@@ -920,16 +815,8 @@ impl<const N: usize> History<N> {
 				}
 			}
 			for _ in 0..count {
-				let b = Bucket {
-					sum: reader.f32s()?,
-					min: reader.f32s()?,
-					max: reader.f32s()?,
-					secs: reader.f32s::<1>()?[0],
-					lo: reader.f64()?,
-					hi: reader.f64()?,
-				};
-				tier.buckets
-					.push_back(if b.sane() { b } else { Bucket::default() });
+				let b = Bucket { sum: reader.f32s()?, min: reader.f32s()?, max: reader.f32s()?, secs: reader.f32s::<1>()?[0], lo: reader.f64()?, hi: reader.f64()? };
+				tier.buckets.push_back(if b.sane() { b } else { Bucket::default() });
 			}
 			tier.reindex(0);
 		}
@@ -1146,11 +1033,7 @@ mod tests {
 				}
 			}
 			let j = k + whole;
-			if let Some(bk) = (0..n)
-				.contains(&j)
-				.then(|| &t.buckets[j as usize])
-				.filter(|bk| frac > 0.0 && bk.secs > 0.0)
-			{
+			if let Some(bk) = (0..n).contains(&j).then(|| &t.buckets[j as usize]).filter(|bk| frac > 0.0 && bk.secs > 0.0) {
 				let start = (t.first + j) as f64 * len;
 				let (lo, hi) = (start + bk.lo, start + bk.hi);
 				let overlap = (start + frac).min(hi) - lo;
@@ -1181,9 +1064,7 @@ mod tests {
 				continue;
 			}
 			let mid = f64::midpoint(x, x_next);
-			let best = (mid.ceil() as i64..=(mid + reach).floor() as i64)
-				.filter_map(window)
-				.reduce(|p, q| [p[0].max(q[0]), p[1].max(q[1])]);
+			let best = (mid.ceil() as i64..=(mid + reach).floor() as i64).filter_map(window).reduce(|p, q| [p[0].max(q[0]), p[1].max(q[1])]);
 			if let Some(top) = best {
 				weight += x_next - x;
 				for s in 0..2 {
@@ -1227,11 +1108,7 @@ mod tests {
 			let want = spread_plain(tier, a, a + w, run);
 			let near = |x: [f32; 2], y: [f32; 2]| (0..2).all(|s| (x[s] - y[s]).abs() <= 1e-5);
 			match (got, want) {
-				(Some(g), Some(p)) => assert!(
-					near(g.0, p.0) && near(g.1, p.1),
-					"{a} to {} at {run}: {g:?}, want {p:?}",
-					a + w
-				),
+				(Some(g), Some(p)) => assert!(near(g.0, p.0) && near(g.1, p.1), "{a} to {} at {run}: {g:?}, want {p:?}", a + w),
 				(None, None) => {}
 				_ => panic!("{a} to {} at {run}: {got:?}, want {want:?}", a + w),
 			}
@@ -1259,11 +1136,7 @@ mod tests {
 			let a = gap - 2.0 + 0.1 * f64::from(step);
 			for w in [0.3, 0.6, 0.9] {
 				let span = h.span_for(a, a + w, 0.25);
-				assert!(
-					finite(span.spike) && finite(span.peak),
-					"{w} s from {}: {span:?}",
-					a - gap
-				);
+				assert!(finite(span.spike) && finite(span.peak), "{w} s from {}: {span:?}", a - gap);
 				if span.covered > 0.0 {
 					assert!((0.3..=0.9).contains(&span.spike[0]), "{span:?}");
 				}
@@ -1285,29 +1158,7 @@ mod tests {
 			seed ^= seed << 17;
 			f64::from_bits(seed)
 		};
-		let edges = [
-			0.0,
-			-0.0,
-			0.5,
-			-0.5,
-			1.0,
-			-1.0,
-			2.5,
-			-2.5,
-			1.0 - f64::EPSILON,
-			-1.0 + f64::EPSILON,
-			WHOLE_FROM - 0.5,
-			-WHOLE_FROM + 0.5,
-			WHOLE_FROM,
-			WHOLE_FROM * 3.0,
-			9.3e18,
-			-9.3e18,
-			f64::MAX,
-			f64::MIN,
-			f64::INFINITY,
-			f64::NEG_INFINITY,
-			f64::NAN,
-		];
+		let edges = [0.0, -0.0, 0.5, -0.5, 1.0, -1.0, 2.5, -2.5, 1.0 - f64::EPSILON, -1.0 + f64::EPSILON, WHOLE_FROM - 0.5, -WHOLE_FROM + 0.5, WHOLE_FROM, WHOLE_FROM * 3.0, 9.3e18, -9.3e18, f64::MAX, f64::MIN, f64::INFINITY, f64::NEG_INFINITY, f64::NAN];
 		let n = if cfg!(miri) { 200 } else { 20_000 };
 		let sums = (0..n).map(|i| f64::from(i) * 0.05 - 300.0);
 		for v in edges.into_iter().chain(sums).chain((0..n).map(|_| rand())) {
@@ -1526,11 +1377,7 @@ mod tests {
 		// a coarse bucket across the cut keeps its part, so look before it
 		assert_eq!(h.span(t0, t0 + 399.0).covered, 0.0);
 		assert_eq!(h.span(t0 + 4600.0, t0 + 90002.0), before);
-		assert!(
-			h.tiers
-				.iter()
-				.all(|t| t.buckets.is_empty() || t.start() + t.len > t0 + 1000.0)
-		);
+		assert!(h.tiers.iter().all(|t| t.buckets.is_empty() || t.start() + t.len > t0 + 1000.0));
 		h.trim(t0 + 1e6);
 		assert_eq!((h.first(), h.last()), (None, None));
 	}
@@ -1599,8 +1446,7 @@ mod tests {
 
 	fn same_total(a: &Total<2>, b: &Total<2>) -> bool {
 		let near = |x: f64, y: f64| (x - y).abs() <= 1e-9 * (1.0 + x.abs().max(y.abs()));
-		near(a.weight, b.weight)
-			&& (0..2).all(|s| near(a.sums[s], b.sums[s]) && a.max[s] == b.max[s])
+		near(a.weight, b.weight) && (0..2).all(|s| near(a.sums[s], b.sums[s]) && a.max[s] == b.max[s])
 	}
 
 	// every block a tier still has whole matches its buckets, and so does any
@@ -1623,11 +1469,7 @@ mod tests {
 				for (b, total) in (level.first..).zip(&level.totals) {
 					if b * size >= t.first {
 						let want = plain(b * size, ((b + 1) * size).min(end));
-						assert!(
-							same_total(total, &want),
-							"{} s tier, block {b} of {size}",
-							t.len
-						);
+						assert!(same_total(total, &want), "{} s tier, block {b} of {size}", t.len);
 					}
 				}
 			}
@@ -1636,17 +1478,8 @@ mod tests {
 				let i0 = (rand() * n as f64) as usize;
 				let i1 = i0 + (rand() * (n - i0) as f64) as usize;
 				let want = plain(t.first + i0 as i64, t.first + i1 as i64);
-				assert!(
-					same_total(&t.total_over(i0, i1), &want),
-					"{} s tier, {i0} to {i1}",
-					t.len
-				);
-				assert_eq!(
-					t.max_over(i0, i1),
-					(want.weight > 0.0).then_some(want.max),
-					"{} s tier, {i0} to {i1}",
-					t.len
-				);
+				assert!(same_total(&t.total_over(i0, i1), &want), "{} s tier, {i0} to {i1}", t.len);
+				assert_eq!(t.max_over(i0, i1), (want.weight > 0.0).then_some(want.max), "{} s tier, {i0} to {i1}", t.len);
 			}
 		}
 	}
@@ -1668,11 +1501,7 @@ mod tests {
 		for round in 0..rounds {
 			// mostly short samples, now and then a long one or a gap
 			let r = rand();
-			let len = if r < 0.9 {
-				0.03 + rand() * 0.5
-			} else {
-				rand() * 3000.0
-			};
+			let len = if r < 0.9 { 0.03 + rand() * 0.5 } else { rand() * 3000.0 };
 			if r > 0.97 {
 				t += rand() * 20000.0;
 			}
@@ -1729,9 +1558,7 @@ mod tests {
 			}
 			// a history with no buckets whose series count was changed to 3
 			// is a real 3-series file
-			assert!(
-				History::<3>::decode(&bytes).is_none_or(|_| matches!(bytes[..4], [0 | 3, 0, 0, 0]))
-			);
+			assert!(History::<3>::decode(&bytes).is_none_or(|_| matches!(bytes[..4], [0 | 3, 0, 0, 0])));
 			let Some(got) = History::<2>::decode(&bytes) else {
 				return false;
 			};

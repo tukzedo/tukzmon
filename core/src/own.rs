@@ -51,10 +51,7 @@ pub fn share(cpu_ns: u64, wall_secs: f64, cpus: f32) -> Option<f32> {
 // one syscall, with no file to read or parse
 #[cfg(not(miri))]
 fn cpu_ns() -> Option<u64> {
-	let mut ts = libc::timespec {
-		tv_sec: 0,
-		tv_nsec: 0,
-	};
+	let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
 	// SAFETY: ts is a valid timespec for the call to fill.
 	let r = unsafe { libc::clock_gettime(libc::CLOCK_PROCESS_CPUTIME_ID, &raw mut ts) };
 	let secs = u64::try_from(ts.tv_sec).ok()?;
@@ -87,10 +84,7 @@ impl Collector<1> for OwnReader {
 
 	fn probe() -> Option<Self> {
 		let mut buf = String::new();
-		let mut r = OwnReader {
-			host: slurp("/proc/self/comm", &mut buf).map_or(Host::Own, Host::of),
-			was: None,
-		};
+		let mut r = OwnReader { host: slurp("/proc/self/comm", &mut buf).map_or(Host::Own, Host::of), was: None };
 		r.read();
 		r.was.is_some().then_some(r)
 	}
