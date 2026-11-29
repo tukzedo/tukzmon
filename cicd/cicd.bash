@@ -10,7 +10,9 @@
 
 ##	- Purpose: tukzmon's local CI/CD pipeline. Settings are in config.bash.
 ##	- Steps, fail-fast:
-##	   1. Remote sync     fast-forward from upstream before anything is built
+##	   1. Remote sync     take upstream's commits before anything is built: a
+##	                      fast-forward, or a merge when both sides have new
+##	                      commits. One that conflicts is backed out and fails
 ##	   2. Container image build the image from cicd/container/ when this recipe
 ##	                      has none, and fetch the crates the steps need
 ##	   3. Format          cargo fmt, clang-format, and black, in place, or as
@@ -423,7 +425,7 @@ fi
 ## is off in it, and every command that can fail needs || return 1.
 
 fStepSync() {
-	local branch='' upstream='' out='' ahead=0 behind=0 dirty=0 ff=0
+	local branch='' upstream='' out='' ahead=0 behind=0 dirty=0 ok=0
 	branch="$(git symbolic-ref --quiet --short HEAD || true)"
 	upstream="$(git rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' 2> /dev/null || true)"
 	if [[ -z "${branch}" ]]; then fEcho_Clean "WARNING: detached HEAD, so there's nothing to sync"; return 0; fi
@@ -434,10 +436,6 @@ fStepSync() {
 		return 0
 	fi
 	read -r ahead behind < <(git rev-list --left-right --count "HEAD...${upstream}")
-	if ((ahead && behind)); then
-		fEcho_Clean "${branch} and ${upstream} have diverged, with ${ahead} local and ${behind} remote commit(s). Reconcile them by hand"
-		return 1
-	fi
 	if ((! behind)); then
 		if ((ahead)); then fEcho_Clean "${ahead} commit(s) ahead of ${upstream}, nothing to take"; else fEcho_Clean "level with ${upstream}"; fi
 		return 0
@@ -445,14 +443,22 @@ fStepSync() {
 	## A fast-forward refuses to touch a modified file, so stash around it.
 	if ! git diff --quiet || ! git diff --cached --quiet || [[ -n "$(git ls-files --others --exclude-standard)" ]]; then dirty=1; fi
 	if ((dirty)); then git stash push --quiet --include-untracked --message "cicd sync $(fNow)" || return 1; fi
-	if git merge --ff-only --quiet "${upstream}"; then ff=1; fi
+	## Diverged: a clean merge goes in so the run tests both sides, and one that conflicts is backed out.
+	if ((ahead)); then
+		if out="$(git merge --no-ff --no-edit --quiet "${upstream}" 2>&1)"; then ok=1; else git merge --abort > /dev/null 2>&1 || true; fi
+	elif git merge --ff-only --quiet "${upstream}"; then ok=1; fi
 	## git keeps the entry when a pop conflicts.
 	if ((dirty)) && ! git stash pop --quiet; then
 		fEcho_Clean "the local changes conflict with ${upstream}, but they're safe in the stash. Resolve the conflict, then run 'git stash drop'"
 		return 1
 	fi
-	((ff)) || { fEcho_Clean "fast-forward from ${upstream} failed"; return 1; }
-	fEcho_Clean "fast-forwarded ${behind} commit(s) from ${upstream}"
+	if ((! ok && ahead)); then
+		[[ -z "${out}" ]] || fEcho_Clean "${out}"
+		fEcho_Clean "${branch} and ${upstream} have diverged, with ${ahead} local and ${behind} remote commit(s), and don't merge cleanly. The tree is back as it was, so reconcile them by hand"
+		return 1
+	fi
+	((ok)) || { fEcho_Clean "fast-forward from ${upstream} failed"; return 1; }
+	if ((ahead)); then fEcho_Clean "merged ${behind} commit(s) from ${upstream}, beside ${ahead} local one(s)"; else fEcho_Clean "fast-forwarded ${behind} commit(s) from ${upstream}"; fi
 }
 
 ## Lists the tracked and untracked files into ARRAY, only of the kinds given
@@ -1624,3 +1630,5 @@ exit 0
 ##		  for dogfood_tukzmon on other boxes.
 ##		- 2026-11-25: Miri runs last of the leak checks, goes on past a test
 ##		  that stops it, and keeps its log in cicd/artifacts/miri/.
+##		- 2026-11-29: Remote sync merges a diverged upstream when it merges
+##		  clean, and backs out one that doesn't.
