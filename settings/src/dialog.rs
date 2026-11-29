@@ -20,10 +20,7 @@ use crate::pick::{self, Field, Hsv};
 const HEADER: &str = "## tukzmon settings. Only values changed from their defaults are listed.\n";
 
 /// One row as the window shows it now.
-#[allow(
-	clippy::struct_excessive_bools,
-	reason = "a snapshot of one row for the window, and each flag stands alone"
-)]
+#[allow(clippy::struct_excessive_bools, reason = "a snapshot of one row for the window, and each flag stands alone")]
 #[derive(Debug)]
 pub struct RowState {
 	/// The value as text.
@@ -117,13 +114,7 @@ struct Picker {
 }
 
 fn read(path: &Path) -> Result<String, String> {
-	config::read_text(path).map_err(|e| {
-		format!(
-			"{} can't be read, since {}.",
-			path.display(),
-			tukzmon_core::plain_error(&e)
-		)
-	})
+	config::read_text(path).map_err(|e| format!("{} can't be read, since {}.", path.display(), tukzmon_core::plain_error(&e)))
 }
 
 // In the window's words rather than shcl's, which are for a log.
@@ -137,10 +128,7 @@ fn write_failed(file: &str, e: &shcl::WriteError) -> String {
 		S::IsDirectory => "it's a folder",
 		S::NotRegular => "it isn't a regular file",
 		S::Ok | S::Unreadable | S::Other => {
-			let raw = e
-				.message
-				.strip_prefix(&format!("{file}: "))
-				.unwrap_or(&e.message);
+			let raw = e.message.strip_prefix(&format!("{file}: ")).unwrap_or(&e.message);
 			return format!("{file} can't be written: {raw}");
 		}
 	};
@@ -151,10 +139,7 @@ fn write_failed(file: &str, e: &shcl::WriteError) -> String {
 // `was` laid over them. A theme the file still has gets only the name and
 // colors changed here, so another window's edits to it stay (2026110709074404).
 fn merge_themes(file: Vec<SavedTheme>, was: &[SavedTheme], now: &[SavedTheme]) -> Vec<SavedTheme> {
-	let mut out: Vec<SavedTheme> = file
-		.into_iter()
-		.filter(|t| now.iter().any(|n| n.key == t.key) || !was.iter().any(|w| w.key == t.key))
-		.collect();
+	let mut out: Vec<SavedTheme> = file.into_iter().filter(|t| now.iter().any(|n| n.key == t.key) || !was.iter().any(|w| w.key == t.key)).collect();
 	for t in now {
 		let before = was.iter().find(|w| w.key == t.key);
 		if before == Some(t) {
@@ -177,11 +162,7 @@ fn merge_themes(file: Vec<SavedTheme>, was: &[SavedTheme], now: &[SavedTheme]) -
 
 // Each entry the window changed since `was` goes onto `to`, set or taken out,
 // and the rest of `to` stays as the file has it now.
-fn carry<V: Clone + PartialEq>(
-	was: &BTreeMap<String, V>,
-	now: &BTreeMap<String, V>,
-	to: &mut BTreeMap<String, V>,
-) {
+fn carry<V: Clone + PartialEq>(was: &BTreeMap<String, V>, now: &BTreeMap<String, V>, to: &mut BTreeMap<String, V>) {
 	for key in was.keys().chain(now.keys()) {
 		match now.get(key) {
 			v if v == was.get(key) => {}
@@ -214,9 +195,7 @@ fn carry_theme(was: &Model, now: &Model, file_pick: &str, to: &mut Model) {
 }
 
 fn theme_members(m: &Model) -> &[String] {
-	m.spec
-		.group(THEME)
-		.map_or(&[][..], |g| g.members.as_slice())
+	m.spec.group(THEME).map_or(&[][..], |g| g.members.as_slice())
 }
 
 // The pick, or the changes on it, differ from the file as last read.
@@ -225,9 +204,7 @@ fn theme_touched(was: &Model, now: &Model) -> bool {
 	// a Custom color edited while Custom shows is an edit on the pick too
 	let on_custom = now.stored_choice(THEME, &NoEnv) == knobs::CUSTOM;
 	let (was, now) = (&was.values, &now.values);
-	let differs = |a: &BTreeMap<String, Value>, b: &BTreeMap<String, Value>| {
-		members.iter().any(|m| a.get(m) != b.get(m))
-	};
+	let differs = |a: &BTreeMap<String, Value>, b: &BTreeMap<String, Value>| members.iter().any(|m| a.get(m) != b.get(m));
 	let has_changes = |v: &knobs::Values| members.iter().any(|m| v.changes.contains_key(m));
 	was.own.get(THEME) != now.own.get(THEME)
 		|| differs(&was.changes, &now.changes)
@@ -260,11 +237,7 @@ impl Dialog {
 			.filter_map(|s| {
 				let (min, max) = config::slider_range(&s.id)?;
 				// the same setting, but over the slider's range
-				Some(Setting {
-					min,
-					max,
-					..s.clone()
-				})
+				Some(Setting { min, max, ..s.clone() })
 			})
 			.collect();
 		Ok(Dialog {
@@ -305,10 +278,7 @@ impl Dialog {
 
 	/// The setting as its slider sees it.
 	pub fn slider(&self, id: &str) -> Option<&Setting> {
-		self.short_sliders
-			.iter()
-			.find(|s| s.id == id)
-			.or_else(|| self.spec.get(id))
+		self.short_sliders.iter().find(|s| s.id == id).or_else(|| self.spec.get(id))
 	}
 
 	/// Keeps the window's place in `file` as it closes, for one opened again
@@ -341,10 +311,7 @@ impl Dialog {
 
 	/// The graphs' look as the window has it now, applied or not.
 	pub fn look(&self) -> config::Look {
-		config::Look {
-			session: self.session,
-			..config::Look::from_model(&self.model)
-		}
+		config::Look { session: self.session, ..config::Look::from_model(&self.model) }
 	}
 
 	/// True when a setting or a saved theme differs from the file.
@@ -366,13 +333,7 @@ impl Dialog {
 	///
 	/// Why the panel wasn't told.
 	pub fn reset_history(&self) -> Result<(), String> {
-		keep::reset(&self.history_dir, |_| true).map_err(|e| {
-			format!(
-				"History in {} wasn't reset, since {}.",
-				self.history_dir.display(),
-				tukzmon_core::plain_error(&e)
-			)
-		})
+		keep::reset(&self.history_dir, |_| true).map_err(|e| format!("History in {} wasn't reset, since {}.", self.history_dir.display(), tukzmon_core::plain_error(&e)))
 	}
 
 	// the saved theme in force, if it's one
@@ -387,21 +348,15 @@ impl Dialog {
 		if self.on_saved().is_none() {
 			return ThemeButtons::default();
 		}
-		ThemeButtons {
-			save: self.model.has_changes(THEME, &NoEnv),
-			rename: true,
-			delete: true,
-		}
+		ThemeButtons { save: self.model.has_changes(THEME, &NoEnv), rename: true, delete: true }
 	}
 
 	/// The saved theme in force, or "". Owned, for the window's side.
 	pub fn theme_name(&self) -> String {
-		self.on_saved()
-			.map(|i| self.themes[i].name.clone())
-			.unwrap_or_default()
+		self.on_saved().map(|i| self.themes[i].name.clone()).unwrap_or_default()
 	}
 
-	fn shown_colors(&self) -> std::collections::BTreeMap<String, String> {
+	fn shown_colors(&self) -> BTreeMap<String, String> {
 		self.spec
 			.group(THEME)
 			.map(|g| {
@@ -425,10 +380,7 @@ impl Dialog {
 
 	// the colors are the theme's own now, so nothing is changed on top of it
 	fn drop_theme_changes(&mut self) {
-		let members = self
-			.spec
-			.group(THEME)
-			.map_or(&[][..], |g| g.members.as_slice());
+		let members = self.spec.group(THEME).map_or(&[][..], |g| g.members.as_slice());
 		for id in members {
 			self.model.values.changes.remove(id);
 		}
@@ -440,10 +392,7 @@ impl Dialog {
 	// (2026103115231908).
 	fn make_room(&mut self, file: &[SavedTheme]) {
 		// the ones this window knew are in self.themes, or deleted here
-		let others: Vec<&SavedTheme> = file
-			.iter()
-			.filter(|f| !self.saved_themes.iter().any(|s| s.key == f.key))
-			.collect();
+		let others: Vec<&SavedTheme> = file.iter().filter(|f| !self.saved_themes.iter().any(|s| s.key == f.key)).collect();
 		if others.is_empty() {
 			return;
 		}
@@ -455,27 +404,13 @@ impl Dialog {
 				continue;
 			}
 			let key_taken = others.iter().any(|o| o.key.eq_ignore_ascii_case(&t.key));
-			let name_taken = |n: &str| {
-				others.iter().any(|o| o.name.eq_ignore_ascii_case(n))
-					|| self
-						.themes
-						.iter()
-						.enumerate()
-						.any(|(j, o)| j != i && o.name.eq_ignore_ascii_case(n))
-			};
+			let name_taken = |n: &str| others.iter().any(|o| o.name.eq_ignore_ascii_case(n)) || self.themes.iter().enumerate().any(|(j, o)| j != i && o.name.eq_ignore_ascii_case(n));
 			let new_name = name_taken(&t.name).then(|| {
 				// n names can take at most n of these
-				(2..=others.len() + self.themes.len() + 2)
-					.map(|n| format!("{} {n}", t.name))
-					.find(|n| !name_taken(n))
-					.unwrap_or_else(|| t.name.clone())
+				(2..=others.len() + self.themes.len() + 2).map(|n| format!("{} {n}", t.name)).find(|n| !name_taken(n)).unwrap_or_else(|| t.name.clone())
 			});
 			let new_key = key_taken.then(|| {
-				let keys = others
-					.iter()
-					.copied()
-					.chain(&self.themes)
-					.map(|o| o.key.as_str());
+				let keys = others.iter().copied().chain(&self.themes).map(|o| o.key.as_str());
 				config::theme_key(new_name.as_deref().unwrap_or(&t.name), keys)
 			});
 			if new_name.is_none() && new_key.is_none() {
@@ -518,11 +453,7 @@ impl Dialog {
 			return Err("A theme name has to fit on one line.".into());
 		}
 		let mine = skip.map(|i| self.themes[i].key.as_str());
-		let taken = self.spec.get(THEME).is_some_and(|s| {
-			s.options
-				.iter()
-				.any(|(k, l)| Some(k.as_str()) != mine && l.eq_ignore_ascii_case(name))
-		});
+		let taken = self.spec.get(THEME).is_some_and(|s| s.options.iter().any(|(k, l)| Some(k.as_str()) != mine && l.eq_ignore_ascii_case(name)));
 		if taken {
 			return Err(format!("There's already a theme called {name}."));
 		}
@@ -546,11 +477,7 @@ impl Dialog {
 	/// Why the name won't do.
 	pub fn save_theme_as(&mut self, name: &str) -> Result<(), String> {
 		let name = self.check_name(name, None)?;
-		let theme = SavedTheme {
-			key: config::theme_key(&name, self.themes.iter().map(|t| t.key.as_str())),
-			name,
-			colors: self.shown_colors(),
-		};
+		let theme = SavedTheme { key: config::theme_key(&name, self.themes.iter().map(|t| t.key.as_str())), name, colors: self.shown_colors() };
 		// the dropdown picks it by key, once it's in the list
 		let key = theme.key.clone();
 		self.themes.push(theme);
@@ -617,37 +544,22 @@ impl Dialog {
 		let v = self.model.value(id, &NoEnv);
 		let number = v.as_f64();
 		let mut tip = self.model.tip(id, &NoEnv);
-		// each lookup is a scan of every setting, and this runs per row per refresh
 		let setting = self.spec.get(id);
 		let short = self.short_sliders.iter().find(|s| s.id == id);
 		if let (Some(short), Some(s)) = (short, setting) {
 			if !tip.is_empty() {
 				tip.push_str("\n\n");
 			}
-			let _ = write!(
-				tip,
-				"The slider goes from {} to {}. Type in the box for anything from {} to {}.",
-				short.min, short.max, s.min, s.max
-			);
+			let _ = write!(tip, "The slider goes from {} to {}. Type in the box for anything from {} to {}.", short.min, short.max, s.min, s.max);
 		}
 		// grayed, but the value is kept and saved as it is
 		let remote = self.session == Session::Remote;
-		let calmed = remote
-			&& config::calmed_id(id)
-			&& self.model.value(config::CALM_REMOTE, &NoEnv).as_bool();
+		let calmed = remote && config::calmed_id(id) && self.model.value(config::CALM_REMOTE, &NoEnv).as_bool();
 		if id == config::CALM_REMOTE {
-			tip.push_str(if remote {
-				"\n\nThis is a remote desktop session."
-			} else {
-				"\n\nThis isn't a remote desktop session."
-			});
+			tip.push_str(if remote { "\n\nThis is a remote desktop session." } else { "\n\nThis isn't a remote desktop session." });
 		}
 		if let Some(why) = setting.and_then(|s| self.greyed_why(s, calmed)) {
-			tip = if tip.is_empty() {
-				why
-			} else {
-				format!("{why}\n\n{tip}")
-			};
+			tip = if tip.is_empty() { why } else { format!("{why}\n\n{tip}") };
 		}
 		let on = v.as_bool();
 		RowState {
@@ -692,16 +604,17 @@ impl Dialog {
 			});
 		}
 		calmed.then(|| {
-			"Reduce motion in remote session, on the General tab, overrides this during a remote desktop session. It's used again in a local session.".to_string()
+			let calm = self.spec.get(config::CALM_REMOTE);
+			let label = calm.map_or("", |c| c.label.as_str());
+			let tab = calm.and_then(|c| self.spec.tabs.get(c.tab)).map_or("", |t| t.label.as_str());
+			format!("{label}, on the {tab} tab, overrides this during a remote desktop session. It's used again in a local session.")
 		})
 	}
 
 	/// False for a row this build leaves out, or while its `shown_when`
 	/// dropdown is on another key.
 	pub fn shown(&self, id: &str) -> bool {
-		config::built_in(id)
-			&& config::shown_when(id)
-				.is_none_or(|(on, key)| self.model.value(on, &NoEnv).as_text() == key)
+		config::built_in(id) && config::shown_when(id).is_none_or(|(on, key)| self.model.value(on, &NoEnv).as_text() == key)
 	}
 
 	/// False when the value doesn't fit the setting, and nothing changes.
@@ -755,11 +668,7 @@ impl Dialog {
 	}
 
 	fn id_at(&self, path: &str) -> Option<&str> {
-		self.spec
-			.settings
-			.iter()
-			.find(|s| s.path == path)
-			.map(|s| s.id.as_str())
+		self.spec.settings.iter().find(|s| s.path == path).map(|s| s.id.as_str())
 	}
 
 	fn saved_order(&self) -> Vec<String> {
@@ -774,14 +683,7 @@ impl Dialog {
 			.into_iter()
 			.filter_map(|name| {
 				let id = |what: &str| self.id_at(&format!("{name}.{what}")).map(str::to_string);
-				Some(GraphRow {
-					name: name.to_string(),
-					show: id("show")?,
-					width: id("width")?,
-					sample: id("sample")?,
-					time: id("time")?,
-					vertical: id("vertical")?,
-				})
+				Some(GraphRow { name: name.to_string(), show: id("show")?, width: id("width")?, sample: id("sample")?, time: id("time")?, vertical: id("vertical")? })
 			})
 			.collect()
 	}
@@ -811,28 +713,15 @@ impl Dialog {
 	/// The graphs with a section, in the graph order, which is how they're
 	/// listed on their tab.
 	pub fn section_order(&self) -> Vec<String> {
-		let have: Vec<&str> = self
-			.sections()
-			.into_iter()
-			.flatten()
-			.map(|(g, _)| g)
-			.collect();
-		self.graph_rows()
-			.into_iter()
-			.map(|r| r.name)
-			.filter(|n| have.contains(&n.as_str()))
-			.collect()
+		let have: Vec<&str> = self.sections().into_iter().flatten().map(|(g, _)| g).collect();
+		self.graph_rows().into_iter().map(|r| r.name).filter(|n| have.contains(&n.as_str())).collect()
 	}
 
 	/// The settings drawn in the graph list rather than as rows of their
 	/// own, the order included. One call per window, since `graph_rows` scans
 	/// the spec.
 	pub fn graph_list_ids(&self) -> HashSet<String> {
-		self.graph_rows()
-			.into_iter()
-			.flat_map(|r| [r.show, r.width, r.sample, r.time, r.vertical])
-			.chain([ORDER.to_string()])
-			.collect()
+		self.graph_rows().into_iter().flat_map(|r| [r.show, r.width, r.sample, r.time, r.vertical]).chain([ORDER.to_string()]).collect()
 	}
 
 	/// Moves the graph list's row `from` to `to`, and keeps that as the order.
@@ -879,11 +768,7 @@ impl Dialog {
 		let Some(p) = self.picker.as_mut() else {
 			return;
 		};
-		p.hsv = Hsv {
-			h: hsv.h.rem_euclid(1.0),
-			s: hsv.s.clamp(0.0, 1.0),
-			v: hsv.v.clamp(0.0, 1.0),
-		};
+		p.hsv = Hsv { h: hsv.h.rem_euclid(1.0), s: hsv.s.clamp(0.0, 1.0), v: hsv.v.clamp(0.0, 1.0) };
 		// p borrows self, and set takes it
 		let (id, text) = (p.id.clone(), pick::hex(pick::to_rgb(p.hsv)));
 		self.set(&id, &Value::Text(text));
@@ -946,14 +831,10 @@ impl Dialog {
 		config::name_the_theme(&mut fresh);
 		let (body, _) = fresh.save(&NoEnv);
 		let Some(file) = self.path.to_str() else {
-			return Err(format!(
-				"{} can't be written, since its name isn't valid text.",
-				self.path.display()
-			));
+			return Err(format!("{} can't be written, since its name isn't valid text.", self.path.display()));
 		};
 		if let Some(dir) = self.path.parent() {
-			std::fs::create_dir_all(dir)
-				.map_err(|e| format!("{} can't be created: {e}", dir.display()))?;
+			std::fs::create_dir_all(dir).map_err(|e| format!("{} can't be created: {e}", dir.display()))?;
 		}
 		let themes_text = config::themes_text(&themes);
 		let text = stamped(keep_notes(doc, &format!("{body}{themes_text}")));
@@ -972,11 +853,7 @@ impl Dialog {
 /// later format change can tell what it was written for.
 fn stamped(mut text: String) -> String {
 	if shcl::format_version(&text).is_none() {
-		let at = if text.starts_with(HEADER) {
-			HEADER.len()
-		} else {
-			0
-		};
+		let at = if text.starts_with(HEADER) { HEADER.len() } else { 0 };
 		text.insert_str(at, &format!("{}\n", shcl::FORMAT_LINE));
 	}
 	text
@@ -1002,11 +879,7 @@ fn keep_notes(mut file: shcl::Document, fresh: &str) -> String {
 		if file.exists(&path) && file.children(&path).is_empty() && raw_text(&file, &path) == now {
 			continue;
 		}
-		let set = if now.is_empty() {
-			file.set_empty(&path)
-		} else {
-			file.set_literal(&path, &now)
-		};
+		let set = if now.is_empty() { file.set_empty(&path) } else { file.set_literal(&path, &now) };
 		if set != shcl::SetStatus::Ok {
 			return plain;
 		}
@@ -1015,11 +888,7 @@ fn keep_notes(mut file: shcl::Document, fresh: &str) -> String {
 	if !text.starts_with(HEADER) {
 		text.insert_str(0, HEADER);
 	}
-	if reads_the_same(&shcl::Document::parse(&text), &want) {
-		text
-	} else {
-		plain
-	}
+	if reads_the_same(&shcl::Document::parse(&text), &want) { text } else { plain }
 }
 
 fn raw_text(doc: &shcl::Document, path: &str) -> String {
@@ -1030,11 +899,7 @@ fn reads_the_same(a: &shcl::Document, b: &shcl::Document) -> bool {
 	let (mut on_a, mut on_b) = (a.paths(), b.paths());
 	on_a.sort_unstable();
 	on_b.sort_unstable();
-	a.error_count() == b.error_count()
-		&& on_a == on_b
-		&& on_a
-			.iter()
-			.all(|p| a.count(p) == b.count(p) && raw_text(a, p) == raw_text(b, p))
+	a.error_count() == b.error_count() && on_a == on_b && on_a.iter().all(|p| a.count(p) == b.count(p) && raw_text(a, p) == raw_text(b, p))
 }
 
 #[cfg(test)]
@@ -1053,30 +918,9 @@ mod tests {
 	// Test ID: df3aq
 	#[test]
 	fn write_failure_message() {
-		let e = |status, message: &str| shcl::WriteError {
-			status,
-			message: message.to_string(),
-		};
-		assert_eq!(
-			write_failed(
-				"/x/s.shcl",
-				&e(
-					shcl::WriteStatus::PermissionDenied,
-					"/x/s.shcl: cannot create temporary file: Permission denied (os error 13)"
-				)
-			),
-			"/x/s.shcl can't be written, since there's no permission to write there."
-		);
-		assert_eq!(
-			write_failed(
-				"/x/s.shcl",
-				&e(
-					shcl::WriteStatus::Other,
-					"/x/s.shcl: Input/output error (os error 5)"
-				)
-			),
-			"/x/s.shcl can't be written: Input/output error (os error 5)"
-		);
+		let e = |status, message: &str| shcl::WriteError { status, message: message.to_string() };
+		assert_eq!(write_failed("/x/s.shcl", &e(shcl::WriteStatus::PermissionDenied, "/x/s.shcl: cannot create temporary file: Permission denied (os error 13)")), "/x/s.shcl can't be written, since there's no permission to write there.");
+		assert_eq!(write_failed("/x/s.shcl", &e(shcl::WriteStatus::Other, "/x/s.shcl: Input/output error (os error 5)")), "/x/s.shcl can't be written: Input/output error (os error 5)");
 	}
 
 	/// Names each test in `text` that calls `.apply()` with no Miri ignore.
@@ -1098,10 +942,7 @@ mod tests {
 				}
 			}
 			let end = format!("{}}}", &head[..head.len() - head.trim_start().len()]);
-			let saves = lines
-				.by_ref()
-				.take_while(|l| *l != end)
-				.any(|l| l.contains(".apply()"));
+			let saves = lines.by_ref().take_while(|l| *l != end).any(|l| l.contains(".apply()"));
 			if saves && !ignored {
 				found.push(head.trim().to_string());
 			}
@@ -1123,11 +964,7 @@ mod tests {
 			if path.extension().is_some_and(|e| e == "rs") {
 				files += 1;
 				let text = std::fs::read_to_string(&path).unwrap();
-				found.extend(
-					saves_under_miri(&text)
-						.into_iter()
-						.map(|t| format!("{}: {t}", path.display())),
-				);
+				found.extend(saves_under_miri(&text).into_iter().map(|t| format!("{}: {t}", path.display())));
 			}
 		}
 		assert!(files > 3, "read only {files} files in {}", dir.display());
@@ -1139,10 +976,7 @@ mod tests {
 	}
 
 	fn scratch(name: &str) -> Dir {
-		let base = std::env::temp_dir().join(format!(
-			"test_tukzmon-settings_{}_{name}",
-			std::process::id()
-		));
+		let base = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_{name}", std::process::id()));
 		std::fs::create_dir_all(&base).unwrap();
 		Dir(base)
 	}
@@ -1355,10 +1189,7 @@ mod tests {
 		assert!(dlg.set_text("border", "2"));
 		dlg.apply().unwrap();
 		let text = std::fs::read_to_string(&fresh).unwrap();
-		assert!(
-			text.starts_with(&format!("{HEADER}{}\n", shcl::FORMAT_LINE)),
-			"{text}"
-		);
+		assert!(text.starts_with(&format!("{HEADER}{}\n", shcl::FORMAT_LINE)), "{text}");
 	}
 
 	// Test ID: debjc
@@ -1383,10 +1214,7 @@ mod tests {
 		std::fs::create_dir(&path).unwrap();
 		let e = Dialog::open(path.clone()).err().unwrap();
 		std::fs::remove_dir(&path).unwrap();
-		assert_eq!(
-			e,
-			format!("{} can't be read, since it's a folder.", path.display())
-		);
+		assert_eq!(e, format!("{} can't be read, since it's a folder.", path.display()));
 		std::fs::write(&path, "graph.width: 120\n").unwrap();
 		// Miri has no chmod
 		if cfg!(miri) {
@@ -1398,10 +1226,7 @@ mod tests {
 			assert!(Dialog::open(path.clone()).is_err());
 		}
 		std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
-		assert_eq!(
-			std::fs::read_to_string(&path).unwrap(),
-			"graph.width: 120\n"
-		);
+		assert_eq!(std::fs::read_to_string(&path).unwrap(), "graph.width: 120\n");
 	}
 
 	// Test ID: dejac
@@ -1416,61 +1241,20 @@ mod tests {
 			dlg.section_order()
 				.iter()
 				.map(|g| {
-					let head = dlg
-						.spec
-						.settings
-						.iter()
-						.find(|s| config::section_graph(&s.id) == Some(g.as_str()));
-					head.unwrap_or_else(|| panic!("{g} has no heading"))
-						.label
-						.clone()
+					let head = dlg.spec.settings.iter().find(|s| config::section_graph(&s.id) == Some(g.as_str()));
+					head.unwrap_or_else(|| panic!("{g} has no heading")).label.clone()
 				})
 				.collect()
 		};
 		// the spec lists them in the default graph order
-		let graphs = [
-			"CPU",
-			"Memory",
-			"Processes",
-			"GPU",
-			"GPU memory",
-			"Network",
-			"Disk",
-			"Temperature",
-			"Swap",
-			"Zswap",
-			"Load",
-			"tukzmon",
-			"Battery",
-		];
+		let graphs = ["CPU", "Memory", "Processes", "GPU", "GPU memory", "Network", "Disk", "Temperature", "Swap", "Zswap", "Load", "tukzmon", "Battery"];
 		assert_eq!(labels(&dlg), graphs);
 		let last = dlg.graph_rows().len() - 1;
 		assert!(dlg.move_graph(last, 0));
 		assert!(dlg.move_graph(2, 4));
-		let moved = [
-			"Battery",
-			"CPU",
-			"Processes",
-			"GPU",
-			"Memory",
-			"GPU memory",
-			"Network",
-			"Disk",
-			"Temperature",
-			"Swap",
-			"Zswap",
-			"Load",
-			"tukzmon",
-		];
+		let moved = ["Battery", "CPU", "Processes", "GPU", "Memory", "GPU memory", "Network", "Disk", "Temperature", "Swap", "Zswap", "Load", "tukzmon"];
 		assert_eq!(labels(&dlg), moved);
-		assert_eq!(
-			dlg.spec
-				.tabs
-				.iter()
-				.map(|t| t.label.clone())
-				.collect::<Vec<_>>(),
-			tabs
-		);
+		assert_eq!(dlg.spec.tabs.iter().map(|t| t.label.clone()).collect::<Vec<_>>(), tabs);
 		dlg.reset(ORDER);
 		assert_eq!(labels(&dlg), graphs);
 	}
@@ -1483,61 +1267,23 @@ mod tests {
 		let sections = dlg.sections();
 		let names: Vec<String> = dlg.graph_rows().into_iter().map(|r| r.name).collect();
 		assert_eq!(dlg.section_order(), names);
-		let colors = dlg
-			.spec
-			.tabs
-			.iter()
-			.position(|t| t.label == "Colors")
-			.unwrap();
+		let colors = dlg.spec.tabs.iter().position(|t| t.label == "Colors").unwrap();
 		for name in &names {
 			let mode = dlg.id_at(&format!("{name}.mode")).unwrap();
-			let mine: Vec<(&Setting, bool)> = dlg
-				.spec
-				.settings
-				.iter()
-				.zip(&sections)
-				.filter_map(|(s, at)| at.filter(|(g, _)| g == name).map(|(_, b)| (s, b)))
-				.collect();
+			let mine: Vec<(&Setting, bool)> = dlg.spec.settings.iter().zip(&sections).filter_map(|(s, at)| at.filter(|(g, _)| g == name).map(|(_, b)| (s, b))).collect();
 			// one run of rows, all on the one tab, and every one of them this graph's
-			let first = dlg
-				.spec
-				.settings
-				.iter()
-				.position(|s| s.id == mine[0].0.id)
-				.unwrap();
+			let first = dlg.spec.settings.iter().position(|s| s.id == mine[0].0.id).unwrap();
 			for (i, (s, _)) in mine.iter().enumerate() {
 				assert_eq!(dlg.spec.settings[first + i].id, s.id, "{name}");
 				assert_eq!(s.tab, colors, "{}", s.id);
-				assert!(
-					s.path.is_empty() || s.path.starts_with(&format!("{name}.")),
-					"{} in {name}",
-					s.id
-				);
+				assert!(s.path.is_empty() || s.path.starts_with(&format!("{name}.")), "{} in {name}", s.id);
 			}
-			let beside: Vec<&str> = mine
-				.iter()
-				.filter(|(_, b)| *b)
-				.map(|(s, _)| s.path.as_str())
-				.filter(|p| !p.is_empty())
-				.collect();
-			let want: Vec<String> = ["border", "top", "bottom"]
-				.iter()
-				.map(|c| format!("{name}.colors.{c}"))
-				.collect();
+			let beside: Vec<&str> = mine.iter().filter(|(_, b)| *b).map(|(s, _)| s.path.as_str()).filter(|p| !p.is_empty()).collect();
+			let want: Vec<String> = ["border", "top", "bottom"].iter().map(|c| format!("{name}.colors.{c}")).collect();
 			assert_eq!(beside, want, "{name}");
-			let left: Vec<&str> = mine
-				.iter()
-				.filter(|(_, b)| !*b)
-				.map(|(s, _)| s.id.as_str())
-				.collect();
+			let left: Vec<&str> = mine.iter().filter(|(_, b)| !*b).map(|(s, _)| s.id.as_str()).collect();
 			assert!(left.contains(&mode), "{name}");
-			assert!(
-				left.iter().any(|id| dlg
-					.spec
-					.get(id)
-					.is_some_and(|s| s.control == Control::Color)),
-				"{name}"
-			);
+			assert!(left.iter().any(|id| dlg.spec.get(id).is_some_and(|s| s.control == Control::Color)), "{name}");
 		}
 		// no graph's rows outside its section
 		for (s, at) in dlg.spec.settings.iter().zip(&sections) {
@@ -1557,16 +1303,9 @@ mod tests {
 		for typed in ["mem cpu", "mem, cpu"] {
 			assert!(dlg.set_text("graph_order", typed));
 			dlg.apply().unwrap();
-			assert_eq!(
-				config::Look::load(&path).unwrap().order,
-				["mem", "cpu"],
-				"{typed}"
-			);
+			assert_eq!(config::Look::load(&path).unwrap().order, ["mem", "cpu"], "{typed}");
 			// and the window takes the file back without a complaint
-			assert!(
-				Dialog::open(path.clone()).unwrap().apply().is_ok(),
-				"{typed}"
-			);
+			assert!(Dialog::open(path.clone()).unwrap().apply().is_ok(), "{typed}");
 		}
 	}
 
@@ -1575,47 +1314,17 @@ mod tests {
 	fn graph_list_rows_in_order() {
 		let d = scratch("list");
 		let mut dlg = Dialog::open(d.0.join("t.shcl")).unwrap();
-		let names = |dlg: &Dialog| -> Vec<String> {
-			dlg.graph_rows().into_iter().map(|r| r.name).collect()
-		};
-		assert_eq!(
-			dlg.graph_rows()[1],
-			GraphRow {
-				name: "mem".into(),
-				show: "show_memory".into(),
-				width: "mem_width".into(),
-				sample: "mem_sample".into(),
-				time: "mem_time".into(),
-				vertical: "mem_vertical".into(),
-			}
-		);
+		let names = |dlg: &Dialog| -> Vec<String> { dlg.graph_rows().into_iter().map(|r| r.name).collect() };
+		assert_eq!(dlg.graph_rows()[1], GraphRow { name: "mem".into(), show: "show_memory".into(), width: "mem_width".into(), sample: "mem_sample".into(), time: "mem_time".into(), vertical: "mem_vertical".into() });
 		// every graph the panel draws, so a new one can't be left off the list
 		let default = tukzmon_core::config::Look::default().order;
 		assert_eq!(names(&dlg), tukzmon_core::graphs::draw_order(&default));
-		assert_eq!(
-			names(&dlg).len(),
-			tukzmon_core::graphs::draw_order(&[]).len()
-		);
+		assert_eq!(names(&dlg).len(), tukzmon_core::graphs::draw_order(&[]).len());
 		// the rest follow in the order the graphs were added
 		assert!(dlg.set_text(ORDER, "mem, cpu"));
-		assert_eq!(
-			names(&dlg),
-			[
-				"mem", "cpu", "gpu", "vram", "net", "swap", "zswap", "load", "disk", "temp",
-				"battery", "self", "procs"
-			]
-		);
+		assert_eq!(names(&dlg), ["mem", "cpu", "gpu", "vram", "net", "swap", "zswap", "load", "disk", "temp", "battery", "self", "procs"]);
 		let listed = dlg.graph_list_ids();
-		for id in [
-			"show_cpu",
-			"cpu_width",
-			"cpu_time",
-			"cpu_vertical",
-			"show_memory",
-			"mem_width",
-			"mem_time",
-			ORDER,
-		] {
+		for id in ["show_cpu", "cpu_width", "cpu_time", "cpu_vertical", "show_memory", "mem_width", "mem_time", ORDER] {
 			assert!(listed.contains(id), "{id}");
 		}
 		for id in ["width", "time_axis", "vertical_axis", "graphshead", "theme"] {
@@ -1637,26 +1346,14 @@ mod tests {
 		assert!(!dlg.move_graph(0, 13));
 		assert!(!dlg.dirty());
 		assert!(dlg.move_graph(0, 1));
-		assert_eq!(
-			dlg.state(ORDER).text,
-			"mem cpu procs gpu vram net disk temp swap zswap load self battery"
-		);
+		assert_eq!(dlg.state(ORDER).text, "mem cpu procs gpu vram net disk temp swap zswap load self battery");
 		dlg.apply().unwrap();
-		assert_eq!(
-			config::Look::load(&path).unwrap().order,
-			[
-				"mem", "cpu", "procs", "gpu", "vram", "net", "disk", "temp", "swap", "zswap",
-				"load", "self", "battery"
-			]
-		);
+		assert_eq!(config::Look::load(&path).unwrap().order, ["mem", "cpu", "procs", "gpu", "vram", "net", "disk", "temp", "swap", "zswap", "load", "self", "battery"]);
 		assert!(dlg.move_graph(1, 0));
 		assert!(!dlg.state(ORDER).can_reset);
 		assert!(dlg.set_text(ORDER, "nope mem cpu"));
 		assert!(dlg.move_graph(0, 1));
-		assert_eq!(
-			dlg.state(ORDER).text,
-			"cpu mem gpu vram net swap zswap load disk temp battery self procs nope"
-		);
+		assert_eq!(dlg.state(ORDER).text, "cpu mem gpu vram net swap zswap load disk temp battery self procs nope");
 	}
 
 	// Test ID: df34m
@@ -1678,10 +1375,7 @@ mod tests {
 		assert!(dlg.set_text("user", "123abc"));
 		dlg.apply().unwrap();
 		let text = std::fs::read_to_string(&path).unwrap();
-		assert!(
-			!text.contains("max_days") && !text.contains("sample_ms"),
-			"{text}"
-		);
+		assert!(!text.contains("max_days") && !text.contains("sample_ms"), "{text}");
 	}
 
 	// Test ID: debjd
@@ -1699,10 +1393,7 @@ mod tests {
 		assert!(text.starts_with("##"));
 		assert!(text.contains("#123abc"));
 		assert!(!text.contains("width"));
-		assert_eq!(
-			config::Look::load(&path).unwrap()[Which::Cpu].colors[2],
-			config::Rgb(0x12, 0x3a, 0xbc)
-		);
+		assert_eq!(config::Look::load(&path).unwrap()[Which::Cpu].colors[2], config::Rgb(0x12, 0x3a, 0xbc));
 	}
 
 	// Test ID: deqw1
@@ -1721,11 +1412,7 @@ mod tests {
 		assert!(dlg.set_text("user", "123abc"));
 		dlg.apply().unwrap();
 		for link in [&path, &d.0.join("mid.shcl")] {
-			assert!(
-				std::fs::symlink_metadata(link).unwrap().is_symlink(),
-				"{}",
-				link.display()
-			);
+			assert!(std::fs::symlink_metadata(link).unwrap().is_symlink(), "{}", link.display());
 		}
 		let text = std::fs::read_to_string(d.0.join("real/t.shcl")).unwrap();
 		assert!(text.contains("#123abc"));
@@ -1733,11 +1420,7 @@ mod tests {
 		assert!(dlg.set_text("user", "456def"));
 		dlg.apply().unwrap();
 		assert!(std::fs::symlink_metadata(&path).unwrap().is_symlink());
-		assert!(
-			std::fs::read_to_string(d.0.join("real/t.shcl"))
-				.unwrap()
-				.contains("#456def")
-		);
+		assert!(std::fs::read_to_string(d.0.join("real/t.shcl")).unwrap().contains("#456def"));
 	}
 
 	// Test ID: debje
@@ -1785,12 +1468,7 @@ mod tests {
 		let old = "graph:\n\twidth: 300\n\twidht: 120\ncpu:\n\tsample_ms: 500\n\t: 7\n\
 			themes:\n\tmine:\n\t\tname: Mine\n\t\tuser: blue\n\t\tzswap_ratio: \"#123456\"\n\t\tcpu_low: \"#010203\"\n";
 		let doc = shcl::Document::parse(old);
-		assert!(
-			doc.diagnostics()
-				.iter()
-				.any(|d| d.severity == shcl::Severity::Error),
-			"wants a line that doesn't parse"
-		);
+		assert!(doc.diagnostics().iter().any(|d| d.severity == shcl::Severity::Error), "wants a line that doesn't parse");
 		std::fs::write(&path, old).unwrap();
 		let mut dlg = Dialog::open(path.clone()).unwrap();
 		assert!(dlg.set_text("border", "2"));
@@ -1814,8 +1492,7 @@ mod tests {
 	fn apply_keeps_hand_comments() {
 		let d = scratch("notes");
 		let path = d.0.join("t.shcl");
-		let mine =
-			"# mine\ngraph:\n\twidth: 300  # why\n\tborder: 5  # thin\n\twidht: 120  # typo\n";
+		let mine = "# mine\ngraph:\n\twidth: 300  # why\n\tborder: 5  # thin\n\twidht: 120  # typo\n";
 		std::fs::write(&path, mine).unwrap();
 		let mut dlg = Dialog::open(path.clone()).unwrap();
 		assert!(dlg.set_text("border", "2"));
@@ -1834,10 +1511,7 @@ mod tests {
 		assert!(dlg.set_text("border", "3"));
 		dlg.apply().unwrap();
 		let again = std::fs::read_to_string(&path).unwrap();
-		assert!(
-			again.contains("# mine\n") && again.contains("# why"),
-			"{again}"
-		);
+		assert!(again.contains("# mine\n") && again.contains("# why"), "{again}");
 		assert_eq!(again.matches(HEADER).count(), 1, "{again}");
 	}
 
@@ -1863,27 +1537,14 @@ mod tests {
 		for id in set_aside {
 			assert!(dlg.state(id).counts, "{id}");
 		}
-		assert!(
-			dlg.state(config::CALM_REMOTE)
-				.tip
-				.ends_with("isn't a remote desktop session.")
-		);
+		assert!(dlg.state(config::CALM_REMOTE).tip.ends_with("isn't a remote desktop session."));
 		dlg.watch_session(Watch::fixed(Session::Remote));
 		assert!(!dlg.follow_session());
-		assert!(
-			dlg.state(config::CALM_REMOTE)
-				.tip
-				.ends_with("This is a remote desktop session.")
-		);
+		assert!(dlg.state(config::CALM_REMOTE).tip.ends_with("This is a remote desktop session."));
 		for id in set_aside {
 			let s = dlg.state(id);
 			assert!(!s.counts, "{id}");
-			assert!(
-				s.tip
-					.starts_with("Reduce motion in remote session, on the General tab,"),
-				"{id}: {}",
-				s.tip
-			);
+			assert!(s.tip.starts_with("Reduce motion in remote session, on the General tab,"), "{id}: {}", s.tip);
 		}
 		assert!(dlg.state(config::CALM_REMOTE).counts && dlg.state("cpu_width").counts);
 		assert!(dlg.look().calmed());
@@ -1897,29 +1558,10 @@ mod tests {
 	fn greyed_tip_says_why() {
 		let d = scratch("greyed-why");
 		let mut dlg = Dialog::open(d.0.join("t.shcl")).unwrap();
-		let cases = [
-			(
-				"max_days",
-				"keep_history",
-				"Turn on Keep across restarts to use this.",
-			),
-			(
-				"disk_drives",
-				"show_disk",
-				"Turn on Disk, on the Graphs tab, to use this.",
-			),
-			(
-				"back_top",
-				"back_all",
-				"Turn on One background for every graph to use this.",
-			),
-		];
+		let cases = [("max_days", "keep_history", "Turn on Keep across restarts to use this."), ("disk_drives", "show_disk", "Turn on Disk, on the Graphs tab, to use this."), ("back_top", "back_all", "Turn on One background for every graph to use this.")];
 		for (id, gate, why) in cases {
 			let plain = dlg.state(id).tip;
-			assert!(
-				!plain.is_empty() && !plain.starts_with("Turn on"),
-				"{id}: {plain}"
-			);
+			assert!(!plain.is_empty() && !plain.starts_with("Turn on"), "{id}: {plain}");
 			assert!(dlg.set(gate, &Value::Bool(false)));
 			let s = dlg.state(id);
 			assert!(!s.counts, "{id}");
@@ -1927,18 +1569,11 @@ mod tests {
 			assert!(dlg.set(gate, &Value::Bool(true)));
 			assert_eq!(dlg.state(id).tip, plain, "{id}");
 		}
-		assert!(
-			dlg.state("net_split")
-				.tip
-				.starts_with("Turn on Network, on the Graphs tab, to use this.\n\n")
-		);
+		assert!(dlg.state("net_split").tip.starts_with("Turn on Network, on the Graphs tab, to use this.\n\n"));
 		// the remote session's why takes the same way in
 		dlg.watch_session(Watch::fixed(Session::Remote));
 		let tip = dlg.state("net_sample").tip;
-		assert!(
-			tip.starts_with("Reduce motion in remote session, on the General tab,"),
-			"{tip}"
-		);
+		assert!(tip.starts_with("Reduce motion in remote session, on the General tab,"), "{tip}");
 	}
 
 	// Test ID: dfsfs
@@ -1955,10 +1590,7 @@ mod tests {
 		dlg.apply().unwrap();
 		let text = std::fs::read_to_string(&path).unwrap();
 		assert!(text.contains("sample_ms: 400"), "{text}");
-		assert!(
-			!text.contains("animate") && !text.contains("calm_remote"),
-			"{text}"
-		);
+		assert!(!text.contains("animate") && !text.contains("calm_remote"), "{text}");
 		assert!(!config::Look::load(&path).unwrap().calmed());
 	}
 
@@ -2069,10 +1701,7 @@ mod tests {
 		assert!(dlg.set_text("theme", "embers"));
 		assert!(shown(&dlg, "cpu_medium"));
 		dlg.apply().unwrap();
-		assert_eq!(
-			config::Look::load(&path).unwrap()[Which::Cpu].mode,
-			config::Mode::Gradient
-		);
+		assert_eq!(config::Look::load(&path).unwrap()[Which::Cpu].mode, config::Mode::Gradient);
 		let text = std::fs::read_to_string(&path).unwrap();
 		assert!(text.contains("cpu_mode: gradient"), "{text}");
 	}
@@ -2119,14 +1748,7 @@ mod tests {
 		dlg.randomize_from(42);
 		assert_eq!(dlg.state("border_all").text, "off");
 		assert_eq!(dlg.state("back_all").text, "off");
-		assert_eq!(
-			dlg.state("cpu_back_top").text,
-			crate::dice::theme(42)
-				.into_iter()
-				.find(|(id, _)| *id == "cpu_back_top")
-				.unwrap()
-				.1
-		);
+		assert_eq!(dlg.state("cpu_back_top").text, crate::dice::theme(42).into_iter().find(|(id, _)| *id == "cpu_back_top").unwrap().1);
 		// picking a shared color is asking for it everywhere
 		assert!(dlg.set_text("back_top", "#123456"));
 		assert_eq!(dlg.state("back_all").text, "on");
@@ -2162,49 +1784,22 @@ mod tests {
 			assert!(dlg.set_text("cpu_border_color", "#aa0000"));
 			dlg.apply().unwrap();
 			let l = config::Look::load(&path).unwrap();
-			assert_eq!(
-				l[Which::Mem].outline.border,
-				config::Rgb(0x12, 0x34, 0x56),
-				"{n}"
-			);
-			assert_eq!(
-				l[Which::Cpu].outline.border,
-				config::Rgb(0x12, 0x34, 0x56),
-				"{n}"
-			);
-			assert_eq!(
-				l[Which::Own].outline.top,
-				config::Rgb(0x65, 0x43, 0x21),
-				"{n}"
-			);
+			assert_eq!(l[Which::Mem].outline.border, config::Rgb(0x12, 0x34, 0x56), "{n}");
+			assert_eq!(l[Which::Cpu].outline.border, config::Rgb(0x12, 0x34, 0x56), "{n}");
+			assert_eq!(l[Which::Own].outline.top, config::Rgb(0x65, 0x43, 0x21), "{n}");
 			assert!(dlg.set_text("border_all", "off"));
 			assert!(dlg.set_text("back_all", "off"));
 			dlg.apply().unwrap();
 			let l = config::Look::load(&path).unwrap();
-			assert_eq!(
-				l[Which::Cpu].outline,
-				config::Outline {
-					border: mine,
-					..grey
-				},
-				"{n}"
-			);
-			assert_eq!(
-				[l[Which::Mem].outline, l[Which::Own].outline],
-				[grey; 2],
-				"{n}"
-			);
+			assert_eq!(l[Which::Cpu].outline, config::Outline { border: mine, ..grey }, "{n}");
+			assert_eq!([l[Which::Mem].outline, l[Which::Own].outline], [grey; 2], "{n}");
 			// and again through a window opened on that file
 			let mut dlg = Dialog::open(path.clone()).unwrap();
 			assert_eq!(dlg.state("border_color").text, "#123456", "{n}");
 			assert!(dlg.set_text("border", "2"));
 			dlg.apply().unwrap();
 			let l = config::Look::load(&path).unwrap();
-			assert_eq!(
-				[l[Which::Mem].outline, l[Which::Disk].outline],
-				[grey; 2],
-				"{n}"
-			);
+			assert_eq!([l[Which::Mem].outline, l[Which::Disk].outline], [grey; 2], "{n}");
 			assert_eq!(l[Which::Cpu].outline.border, mine, "{n}");
 		}
 		// a file from before each graph had its own still saves, and keeps its look
@@ -2238,10 +1833,7 @@ mod tests {
 		assert!(!doc.exists("disk.log"), "{text}");
 		assert_eq!(doc.get_string("disk.vertical").unwrap(), "log10", "{text}");
 		let l = config::Look::load(&path).unwrap();
-		assert_eq!(
-			l[Which::Disk].vertical,
-			Some(tukzmon_core::render::Vertical::Log10)
-		);
+		assert_eq!(l[Which::Disk].vertical, Some(tukzmon_core::render::Vertical::Log10));
 	}
 
 	// Test ID: dejjv
@@ -2314,10 +1906,7 @@ mod tests {
 		assert!(dlg.set_text("theme", "custom"));
 		assert!(dlg.set_text("user", "#123456"));
 		dlg.apply().unwrap();
-		assert_eq!(
-			config::Look::load(&path).unwrap()[Which::Cpu].colors[2],
-			config::Rgb(0x12, 0x34, 0x56)
-		);
+		assert_eq!(config::Look::load(&path).unwrap()[Which::Cpu].colors[2], config::Rgb(0x12, 0x34, 0x56));
 		dlg.reset("theme");
 		dlg.apply().unwrap();
 		let dlg = Dialog::open(path.clone()).unwrap();
@@ -2391,14 +1980,7 @@ mod tests {
 		assert_eq!(dlg.state("user").text, "#111111");
 		assert_eq!(dlg.state("nice").text, "#1f6a10");
 		assert!(!dlg.state("user").can_reset);
-		assert_eq!(
-			dlg.state("theme")
-				.options
-				.iter()
-				.map(|(_, l)| l.as_str())
-				.nth(9),
-			Some("Night")
-		);
+		assert_eq!(dlg.state("theme").options.iter().map(|(_, l)| l.as_str()).nth(9), Some("Night"));
 		let b = dlg.theme_buttons();
 		assert!(!b.save && b.rename && b.delete);
 		assert!(dlg.save_theme_as("night").is_err());
@@ -2410,10 +1992,7 @@ mod tests {
 		let dlg = Dialog::open(path.clone()).unwrap();
 		assert_eq!(dlg.state("theme").choice, "Night");
 		assert!(!dlg.dirty());
-		assert_eq!(
-			config::Look::load(&path).unwrap()[Which::Cpu].colors[2],
-			config::Rgb(0x11, 0x11, 0x11)
-		);
+		assert_eq!(config::Look::load(&path).unwrap()[Which::Cpu].colors[2], config::Rgb(0x11, 0x11, 0x11));
 	}
 
 	// Test ID: deccz
@@ -2458,10 +2037,7 @@ mod tests {
 		assert_eq!(dlg.theme_name(), "OTHER");
 		dlg.apply().unwrap();
 		let text = std::fs::read_to_string(&path).unwrap();
-		assert!(
-			text.contains("name: OTHER") && text.contains("name: other"),
-			"{text}"
-		);
+		assert!(text.contains("name: OTHER") && text.contains("name: other"), "{text}");
 		dlg.delete_theme();
 		assert_eq!(dlg.state("theme").choice, "Default");
 		dlg.apply().unwrap();
@@ -2483,17 +2059,10 @@ mod tests {
 		assert!(dlg.set_text("theme", "gone"));
 		dlg.delete_theme();
 		dlg.save_theme_as("Mine").unwrap();
-		std::fs::write(
-			&path,
-			"themes:\n\tgone:\n\t\tuser: \"#010101\"\n\thand:\n\t\tuser: \"#020202\"\n",
-		)
-		.unwrap();
+		std::fs::write(&path, "themes:\n\tgone:\n\t\tuser: \"#010101\"\n\thand:\n\t\tuser: \"#020202\"\n").unwrap();
 		dlg.apply().unwrap();
 		let text = std::fs::read_to_string(&path).unwrap();
-		assert!(
-			!text.contains("gone") && text.contains("#020202") && text.contains("mine:"),
-			"{text}"
-		);
+		assert!(!text.contains("gone") && text.contains("#020202") && text.contains("mine:"), "{text}");
 		assert_eq!(dlg.state("theme").options.len(), 12);
 	}
 
@@ -2627,20 +2196,9 @@ mod tests {
 		second.save_theme_as("a 2").unwrap();
 		second.apply().unwrap();
 		let doc = shcl::Document::parse(&std::fs::read_to_string(&path).unwrap());
-		let saved: Vec<(String, String)> = config::saved_themes(&doc)
-			.into_iter()
-			.map(|t| (t.key, t.name))
-			.collect();
-		let want = [
-			("a", "A"),
-			("a_2", "A 2"),
-			("a_3", "a 3"),
-			("a_2_2", "a 2 2"),
-		];
-		let want: Vec<(String, String)> = want
-			.iter()
-			.map(|(k, n)| ((*k).into(), (*n).into()))
-			.collect();
+		let saved: Vec<(String, String)> = config::saved_themes(&doc).into_iter().map(|t| (t.key, t.name)).collect();
+		let want = [("a", "A"), ("a_2", "A 2"), ("a_3", "a 3"), ("a_2_2", "a 2 2")];
+		let want: Vec<(String, String)> = want.iter().map(|(k, n)| ((*k).into(), (*n).into())).collect();
 		assert_eq!(saved, want);
 		assert_eq!(second.state("theme").choice, "a 2 2");
 		assert_eq!(second.model.values.changed_on.get(THEME), None);
@@ -2690,11 +2248,7 @@ mod tests {
 		let start = dlg.pick_hsv().unwrap();
 		assert_eq!(pick::hex(pick::to_rgb(start)), was);
 		// the square's top left is white at any hue
-		dlg.pick_set(Hsv {
-			s: 0.0,
-			v: 1.0,
-			..start
-		});
+		dlg.pick_set(Hsv { s: 0.0, v: 1.0, ..start });
 		assert_eq!(dlg.state("user").text, "#ffffff", "the row follows at once");
 		assert_eq!(dlg.state("theme").choice, "Default *");
 		assert!(dlg.dirty());
@@ -2702,16 +2256,9 @@ mod tests {
 		assert_eq!(dlg.state("user").text, was);
 		assert_eq!(dlg.state("theme").choice, "Default");
 		assert!(!dlg.dirty());
-		assert_eq!(
-			dlg.model.values, dlg.saved.values,
-			"a save would still write the row"
-		);
+		assert_eq!(dlg.model.values, dlg.saved.values, "a save would still write the row");
 		// and with it closed, nothing moves the row
-		dlg.pick_set(Hsv {
-			s: 0.0,
-			v: 1.0,
-			..start
-		});
+		dlg.pick_set(Hsv { s: 0.0, v: 1.0, ..start });
 		assert_eq!(dlg.state("user").text, was);
 	}
 
@@ -2723,10 +2270,7 @@ mod tests {
 		let path = d.0.join("t.shcl");
 		let mut dlg = Dialog::open(path.clone()).unwrap();
 		assert!(dlg.pick_open("nice"));
-		assert!(
-			!dlg.pick_type(Field::Hex, "#33"),
-			"half-typed changes nothing"
-		);
+		assert!(!dlg.pick_type(Field::Hex, "#33"), "half-typed changes nothing");
 		assert!(dlg.pick_type(Field::Hex, "#3366cc"));
 		let hsv = dlg.pick_hsv().unwrap();
 		assert_eq!(Field::Red.percent(hsv), Some(20));

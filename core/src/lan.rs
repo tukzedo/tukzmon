@@ -157,9 +157,7 @@ pub(crate) fn opens(snmp: &str) -> Option<u64> {
 		.zip(values.split_whitespace())
 		.filter(|(name, _)| matches!(*name, "ActiveOpens" | "PassiveOpens"))
 		// only compared for a change, so a wrap does no harm
-		.try_fold(0, |sum: u64, (_, v)| {
-			Some(sum.wrapping_add(v.parse().ok()?))
-		})
+		.try_fold(0, |sum: u64, (_, v)| Some(sum.wrapping_add(v.parse().ok()?)))
 }
 
 /// A TCP socket with a private far end, with its bytes sent and received on
@@ -197,11 +195,7 @@ fn lan_socket(msg: &[u8], away: &Away) -> Option<(u64, Sock)> {
 	};
 	let addr = |at: usize| -> Option<IpAddr> {
 		let b = msg.get(at..at + 16)?;
-		Some(if v6 {
-			IpAddr::V6(Ipv6Addr::from(<[u8; 16]>::try_from(b).ok()?))
-		} else {
-			IpAddr::V4(Ipv4Addr::new(b[0], b[1], b[2], b[3]))
-		})
+		Some(if v6 { IpAddr::V6(Ipv6Addr::from(<[u8; 16]>::try_from(b).ok()?)) } else { IpAddr::V4(Ipv4Addr::new(b[0], b[1], b[2], b[3])) })
 	};
 	let (near, far) = (addr(8)?, addr(24)?);
 	if !on_lan(near, far)? {
@@ -223,15 +217,7 @@ fn lan_socket(msg: &[u8], away: &Away) -> Option<(u64, Sock)> {
 			let segs = |at: usize| u64::from(u32_at(info, at).unwrap_or(0)) * overhead(wire_v6);
 			let sent = u64_at(info, ACKED)?.saturating_add(segs(SEGS_OUT));
 			let received = u64_at(info, RECEIVED)?.saturating_add(segs(SEGS_IN));
-			return Some((
-				cookie,
-				Sock {
-					moved: [sent, received],
-					lan,
-					family: msg[0],
-					id,
-				},
-			));
+			return Some((cookie, Sock { moved: [sent, received], lan, family: msg[0], id }));
 		}
 		at += align(len);
 	}
@@ -265,9 +251,7 @@ fn parse(buf: &[u8], seq: u32, away: &Away, out: &mut HashMap<u64, Sock>) -> Dum
 fn walk(buf: &[u8], seq: u32, mut each: impl FnMut(u16, &[u8])) -> Dump {
 	let mut at = 0;
 	while at + HEADER <= buf.len() {
-		let (Some(len), Some(kind), Some(its_seq)) =
-			(u32_at(buf, at), u16_at(buf, at + 4), u32_at(buf, at + 8))
-		else {
+		let (Some(len), Some(kind), Some(its_seq)) = (u32_at(buf, at), u16_at(buf, at + 4), u32_at(buf, at + 8)) else {
 			return Dump::Bad;
 		};
 		let len = len as usize;
@@ -291,13 +275,7 @@ fn walk(buf: &[u8], seq: u32, mut each: impl FnMut(u16, &[u8])) -> Dump {
 /// A netlink socket for `protocol`.
 fn netlink(protocol: i32) -> Option<File> {
 	// SAFETY: socket(2) with constant arguments touches no memory of ours.
-	let fd = unsafe {
-		libc::socket(
-			libc::AF_NETLINK,
-			libc::SOCK_RAW | libc::SOCK_CLOEXEC,
-			protocol,
-		)
-	};
+	let fd = unsafe { libc::socket(libc::AF_NETLINK, libc::SOCK_RAW | libc::SOCK_CLOEXEC, protocol) };
 	if fd < 0 {
 		return None;
 	}
@@ -327,13 +305,7 @@ fn dump(sock: &mut File, buf: &mut [u8], req: &[u8], mut parse: impl FnMut(&[u8]
 /// puts the sockets found into `now`, and returns how many replies there
 /// were. A socket that closed gets ENOENT and is left out. None for any
 /// other error or message.
-fn answers(
-	buf: &[u8],
-	first: u32,
-	n: u32,
-	away: &Away,
-	now: &mut HashMap<u64, Sock>,
-) -> Option<u32> {
+fn answers(buf: &[u8], first: u32, n: u32, away: &Away, now: &mut HashMap<u64, Sock>) -> Option<u32> {
 	let mut had = 0;
 	let mut at = 0;
 	while at + HEADER <= buf.len() {
@@ -367,15 +339,7 @@ fn answers(
 /// Looks up every socket of `was` again, into `now`, `ASKS` to a write.
 /// False when a reply is bad or missing, as when the receive buffer
 /// overflowed.
-fn follow(
-	sock: &mut File,
-	buf: &mut [u8],
-	asks: &mut Vec<u8>,
-	seq: &mut u32,
-	was: &HashMap<u64, Sock>,
-	away: &Away,
-	now: &mut HashMap<u64, Sock>,
-) -> bool {
+fn follow(sock: &mut File, buf: &mut [u8], asks: &mut Vec<u8>, seq: &mut u32, was: &HashMap<u64, Sock>, away: &Away, now: &mut HashMap<u64, Sock>) -> bool {
 	let mut left = was.values().peekable();
 	while left.peek().is_some() {
 		asks.clear();
@@ -392,14 +356,7 @@ fn follow(
 		let mut had = 0;
 		while had < n {
 			// SAFETY: recv writes at most buf.len() bytes into buf.
-			let got = unsafe {
-				libc::recv(
-					sock.as_raw_fd(),
-					buf.as_mut_ptr().cast(),
-					buf.len(),
-					libc::MSG_DONTWAIT,
-				)
-			};
+			let got = unsafe { libc::recv(sock.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len(), libc::MSG_DONTWAIT) };
 			// nothing queued means a reply was lost
 			let Some(got) = usize::try_from(got).ok().filter(|g| *g > 0) else {
 				return false;
@@ -463,12 +420,10 @@ pub(crate) fn neighbors(mut each: impl FnMut(IpAddr, [u8; 6])) -> bool {
 /// lost, with what it moved after `was`. One that was away then counts from
 /// what it had then.
 fn rise(was: &HashMap<u64, Sock>, now: &HashMap<u64, Sock>) -> [u64; 2] {
-	now.iter()
-		.filter(|(_, s)| s.lan)
-		.fold([0; 2], |sum, (cookie, now)| {
-			let then = was.get(cookie).map_or([0; 2], |s| s.moved);
-			[0, 1].map(|i| sum[i].saturating_add(now.moved[i].saturating_sub(then[i])))
-		})
+	now.iter().filter(|(_, s)| s.lan).fold([0; 2], |sum, (cookie, now)| {
+		let then = was.get(cookie).map_or([0; 2], |s| s.moved);
+		[0, 1].map(|i| sum[i].saturating_add(now.moved[i].saturating_sub(then[i])))
+	})
 }
 
 /// The 5 series of the split network graph, from the 3 of
@@ -477,15 +432,10 @@ fn rise(was: &HashMap<u64, Sock>, now: &HashMap<u64, Sock>) -> [u64; 2] {
 /// capped at what the interfaces counted. Everything else counts as
 /// internet, including UDP and QUIC.
 pub fn split([local, sent, received]: [f32; 3], [lan_sent, lan_received]: [f32; 2]) -> [f32; 5] {
-	let lan_sent = lan_sent.clamp(0.0, sent);
-	let lan_received = lan_received.clamp(0.0, received);
-	[
-		local,
-		lan_sent,
-		lan_received,
-		sent - lan_sent,
-		received - lan_received,
-	]
+	// clamp panics on a NaN or negative top
+	let lan_sent = lan_sent.max(0.0).min(sent);
+	let lan_received = lan_received.max(0.0).min(received);
+	[local, lan_sent, lan_received, sent - lan_sent, received - lan_received]
 }
 
 /// Bytes per second over TCP to and from the LAN, sent and received. UDP
@@ -552,21 +502,11 @@ impl LanReader {
 		};
 		let (away, now) = (&self.away, &mut self.now);
 		let ok = if opens.is_some() && opens == self.opens {
-			follow(
-				sock,
-				&mut self.buf,
-				&mut self.asks,
-				&mut self.seq,
-				&self.was,
-				away,
-				now,
-			)
+			follow(sock, &mut self.buf, &mut self.asks, &mut self.seq, &self.was, away, now)
 		} else {
 			self.seq = self.seq.wrapping_add(1);
 			let seq = self.seq;
-			dump(sock, &mut self.buf, &census(seq), |b| {
-				parse(b, seq, away, now)
-			})
+			dump(sock, &mut self.buf, &census(seq), |b| parse(b, seq, away, now))
 		};
 		self.opens = opens.filter(|_| ok);
 		if !ok {
@@ -592,13 +532,8 @@ impl Collector<2> for LanReader {
 			return None;
 		}
 		let at = Instant::now();
-		let secs = self
-			.at
-			.replace(at)
-			.map(|then| at.saturating_duration_since(then).as_secs_f64());
-		let out = secs
-			.filter(|s| *s > 0.0)
-			.map(|secs| rise(&self.was, &self.now).map(|x| (x as f64 / secs) as f32));
+		let secs = self.at.replace(at).map(|then| at.saturating_duration_since(then).as_secs_f64());
+		let out = secs.filter(|s| *s > 0.0).map(|secs| rise(&self.was, &self.now).map(|x| (x as f64 / secs) as f32));
 		std::mem::swap(&mut self.was, &mut self.now);
 		out
 	}
@@ -617,11 +552,7 @@ mod tests {
 	fn message(near: &str, far: &str, cookie: u64, bytes: [u64; 2], segs: [u32; 2]) -> Vec<u8> {
 		let (near, far) = (ip(near), ip(far));
 		let mut body = vec![0u8; DIAG_MSG];
-		body[0] = (if near.is_ipv6() {
-			libc::AF_INET6
-		} else {
-			libc::AF_INET
-		}) as u8;
+		body[0] = (if near.is_ipv6() { libc::AF_INET6 } else { libc::AF_INET }) as u8;
 		for (at, a) in [(8, near), (24, far)] {
 			match a {
 				IpAddr::V4(v4) => body[at..at + 4].copy_from_slice(&v4.octets()),
@@ -669,12 +600,9 @@ mod tests {
 		assert_eq!(lan("2001:db8:1:2::5", "2001:db8:1:3::9"), Some(false));
 		assert_eq!(lan("2001:db8::5", "fd12::1"), Some(true));
 		assert_eq!(lan("2001:db8::5", "fe80::1"), Some(true));
-		assert_eq!(
-			lan("::ffff:192.168.1.123", "::ffff:192.168.1.9"),
-			Some(true)
-		);
+		assert_eq!(lan("::ffff:192.168.1.123", "::ffff:192.168.1.9"), Some(true));
 		assert_eq!(lan("::ffff:192.168.1.123", "::ffff:1.1.1.1"), Some(false));
-		// lo carries these, which the graph counts as local
+		// these go through lo, which the graph counts as local
 		assert_eq!(lan("127.0.0.1", "127.0.0.1"), None);
 		assert_eq!(lan("::1", "::1"), None);
 		assert_eq!(lan("192.168.1.123", "192.168.1.123"), None);
@@ -685,13 +613,7 @@ mod tests {
 	// Test ID: dekq6
 	#[test]
 	fn dump_gives_wire_bytes() {
-		let mut buf = message(
-			"192.168.1.123",
-			"192.168.1.182",
-			1 << 40 | 7,
-			[1000, 5000],
-			[10, 20],
-		);
+		let mut buf = message("192.168.1.123", "192.168.1.182", 1 << 40 | 7, [1000, 5000], [10, 20]);
 		buf.extend(message("192.168.1.123", "8.8.8.8", 8, [9, 9], [1, 1]));
 		buf.extend(message("2001:db8::5", "fd00::2", 9, [100, 0], [1, 0]));
 		buf.extend(message("127.0.0.1", "127.0.0.1", 10, [9, 9], [1, 1]));
@@ -700,14 +622,8 @@ mod tests {
 		assert_eq!(out.len(), 2);
 		assert_eq!(out[&(1 << 40 | 7)].moved, [1000 + 10 * 66, 5000 + 20 * 66]);
 		assert_eq!(out[&9].moved, [100 + 86, 0]);
-		assert_eq!(
-			parse(&wrap(NLMSG_DONE, &[0; 4]), 0, &Away::default(), &mut out),
-			Dump::Done
-		);
-		assert_eq!(
-			parse(&wrap(NLMSG_ERROR, &[0; 20]), 0, &Away::default(), &mut out),
-			Dump::Bad
-		);
+		assert_eq!(parse(&wrap(NLMSG_DONE, &[0; 4]), 0, &Away::default(), &mut out), Dump::Done);
+		assert_eq!(parse(&wrap(NLMSG_ERROR, &[0; 20]), 0, &Away::default(), &mut out), Dump::Bad);
 		// a length past the read, or under a header
 		let mut cut = message("10.0.0.1", "10.0.0.2", 1, [1, 1], [1, 1]);
 		cut.truncate(100);
@@ -747,44 +663,15 @@ mod tests {
 	#[test]
 	fn away_socket_not_lan() {
 		let mut buf = message("10.5.0.2", "10.5.0.1", 1, [5, 5], [0, 0]);
-		buf.extend(message(
-			"192.168.122.1",
-			"192.168.122.40",
-			2,
-			[5, 5],
-			[0, 0],
-		));
-		buf.extend(message(
-			"::ffff:10.5.0.2",
-			"::ffff:10.20.0.3",
-			3,
-			[5, 5],
-			[0, 0],
-		));
-		buf.extend(message(
-			"fe80::fc54:ff:fe01:2",
-			"fe80::5054:ff:fe01:2",
-			4,
-			[5, 5],
-			[0, 0],
-		));
+		buf.extend(message("192.168.122.1", "192.168.122.40", 2, [5, 5], [0, 0]));
+		buf.extend(message("::ffff:10.5.0.2", "::ffff:10.20.0.3", 3, [5, 5], [0, 0]));
+		buf.extend(message("fe80::fc54:ff:fe01:2", "fe80::5054:ff:fe01:2", 4, [5, 5], [0, 0]));
 		buf.extend(message("192.168.1.123", "192.168.1.9", 5, [5, 5], [0, 0]));
 		buf.extend(message("fe80::1:2", "fe80::9", 6, [5, 5], [0, 0]));
-		let away = Away {
-			mine: vec![
-				ip("10.5.0.2"),
-				ip("192.168.122.1"),
-				ip("fe80::fc54:ff:fe01:2"),
-			],
-			guests: Vec::new(),
-		};
+		let away = Away { mine: vec![ip("10.5.0.2"), ip("192.168.122.1"), ip("fe80::fc54:ff:fe01:2")], guests: Vec::new() };
 		let mut out = HashMap::new();
 		assert_eq!(parse(&buf, 0, &away, &mut out), Dump::More);
-		let mut kept: Vec<u64> = out
-			.into_iter()
-			.filter(|(_, s)| s.lan)
-			.map(|(c, _)| c)
-			.collect();
+		let mut kept: Vec<u64> = out.into_iter().filter(|(_, s)| s.lan).map(|(c, _)| c).collect();
 		kept.sort_unstable();
 		assert_eq!(kept, [5, 6]);
 	}
@@ -793,26 +680,13 @@ mod tests {
 	#[test]
 	fn bridge_vm_socket_not_lan() {
 		let mut buf = message("192.168.1.123", "192.168.1.118", 1, [5, 5], [0, 0]);
-		buf.extend(message(
-			"::ffff:192.168.1.123",
-			"::ffff:192.168.1.118",
-			2,
-			[5, 5],
-			[0, 0],
-		));
+		buf.extend(message("::ffff:192.168.1.123", "::ffff:192.168.1.118", 2, [5, 5], [0, 0]));
 		buf.extend(message("2001:db8::5", "2001:db8::77", 3, [5, 5], [0, 0]));
 		buf.extend(message("192.168.1.123", "192.168.1.9", 4, [5, 5], [0, 0]));
-		let away = Away {
-			mine: Vec::new(),
-			guests: vec![ip("192.168.1.118"), ip("2001:db8::77")],
-		};
+		let away = Away { mine: Vec::new(), guests: vec![ip("192.168.1.118"), ip("2001:db8::77")] };
 		let mut out = HashMap::new();
 		assert_eq!(parse(&buf, 0, &away, &mut out), Dump::More);
-		let kept: Vec<u64> = out
-			.into_iter()
-			.filter(|(_, s)| s.lan)
-			.map(|(c, _)| c)
-			.collect();
+		let kept: Vec<u64> = out.into_iter().filter(|(_, s)| s.lan).map(|(c, _)| c).collect();
 		assert_eq!(kept, [4]);
 	}
 
@@ -820,10 +694,7 @@ mod tests {
 	#[test]
 	fn stopped_away_counts_from_last() {
 		let vm = |moved: [u64; 2]| message("192.168.1.123", "192.168.1.118", 1, moved, [0, 0]);
-		let mut away = Away {
-			mine: Vec::new(),
-			guests: vec![ip("192.168.1.118")],
-		};
+		let mut away = Away { mine: Vec::new(), guests: vec![ip("192.168.1.118")] };
 		let (mut was, mut now) = (HashMap::new(), HashMap::new());
 		parse(&vm([4_000_000, 9_000_000]), 0, &away, &mut was);
 		assert_eq!(rise(&HashMap::new(), &was), [0, 0], "away moves nothing");
@@ -836,13 +707,7 @@ mod tests {
 	// Test ID: df35d
 	#[test]
 	fn dual_stack_ipv4_headers() {
-		let mut buf = message(
-			"::ffff:192.168.1.123",
-			"::ffff:192.168.1.9",
-			1,
-			[1000, 2000],
-			[10, 20],
-		);
+		let mut buf = message("::ffff:192.168.1.123", "::ffff:192.168.1.9", 1, [1000, 2000], [10, 20]);
 		buf.extend(message("fd00::5", "fd00::9", 2, [1000, 2000], [10, 20]));
 		let mut out = HashMap::new();
 		parse(&buf, 0, &Away::default(), &mut out);
@@ -931,54 +796,28 @@ mod tests {
 			(c, listener.accept().unwrap().0)
 		};
 		let v4 = pair("127.0.0.1:0");
-		let v6 = std::net::TcpListener::bind("[::1]:0")
-			.is_ok()
-			.then(|| pair("[::1]:0"));
+		let v6 = std::net::TcpListener::bind("[::1]:0").is_ok().then(|| pair("[::1]:0"));
 		let mut sock = netlink(libc::NETLINK_SOCK_DIAG).unwrap();
 		let mut buf = vec![0; 32 * 1024];
 		let mut found = Vec::new();
-		assert!(dump(&mut sock, &mut buf, &census(8), |b| walk(
-			b,
-			8,
-			|kind, body| {
-				if kind == TCPDIAG_GETSOCK {
-					let port = u16::from_be_bytes([body[4], body[5]]);
-					found.push((
-						i32::from(body[0]),
-						port,
-						<[u8; 48]>::try_from(&body[4..52]).unwrap(),
-					));
-				}
+		assert!(dump(&mut sock, &mut buf, &census(8), |b| walk(b, 8, |kind, body| {
+			if kind == TCPDIAG_GETSOCK {
+				let port = u16::from_be_bytes([body[4], body[5]]);
+				found.push((i32::from(body[0]), port, <[u8; 48]>::try_from(&body[4..52]).unwrap()));
 			}
-		)));
+		})));
 		let port = |s: &std::net::TcpStream| s.local_addr().unwrap().port();
-		let Some(&(_, _, id)) = found
-			.iter()
-			.find(|(family, p, _)| *family == libc::AF_INET && *p == port(&v4.0))
-		else {
+		let Some(&(_, _, id)) = found.iter().find(|(family, p, _)| *family == libc::AF_INET && *p == port(&v4.0)) else {
 			panic!("the IPv4 pair isn't in the census");
 		};
 		if let Some((c, _)) = &v6 {
-			assert!(
-				found
-					.iter()
-					.any(|(family, p, _)| *family == libc::AF_INET6 && *p == port(c)),
-				"the IPv6 pair isn't in the census"
-			);
+			assert!(found.iter().any(|(family, p, _)| *family == libc::AF_INET6 && *p == port(c)), "the IPv6 pair isn't in the census");
 		}
-		let target = Sock {
-			moved: [0; 2],
-			lan: true,
-			family: libc::AF_INET as u8,
-			id,
-		};
+		let target = Sock { moved: [0; 2], lan: true, family: libc::AF_INET as u8, id };
 		let mut lookup = |seq: u32| {
 			sock.write_all(&ask(&target, seq)).unwrap();
 			let n = sock.read(&mut buf).unwrap();
-			(
-				u16_at(&buf[..n], 4),
-				buf.get(HEADER + 4..HEADER + 52).map(<[u8]>::to_vec),
-			)
+			(u16_at(&buf[..n], 4), buf.get(HEADER + 4..HEADER + 52).map(<[u8]>::to_vec))
 		};
 		assert_eq!(lookup(9), (Some(SOCK_DIAG_BY_FAMILY), Some(id.to_vec())));
 		// A close doesn't end the connection while another copy of the fd is
@@ -986,18 +825,9 @@ mod tests {
 		// connect to AF_UNSPEC resets the connection itself, and a reset
 		// leaves no TIME_WAIT behind to be found.
 		let held = v4.0.try_clone().unwrap();
-		let unspec = libc::sockaddr {
-			sa_family: libc::AF_UNSPEC as libc::sa_family_t,
-			sa_data: [0; 14],
-		};
+		let unspec = libc::sockaddr { sa_family: libc::AF_UNSPEC as libc::sa_family_t, sa_data: [0; 14] };
 		// SAFETY: connect reads size_of::<sockaddr>() bytes of unspec.
-		let reset = unsafe {
-			libc::connect(
-				v4.0.as_raw_fd(),
-				&raw const unspec,
-				size_of::<libc::sockaddr>() as u32,
-			)
-		};
+		let reset = unsafe { libc::connect(v4.0.as_raw_fd(), &raw const unspec, size_of::<libc::sockaddr>() as u32) };
 		assert_eq!(reset, 0);
 		assert_eq!(lookup(10).0, Some(NLMSG_ERROR));
 		drop((v4, held));
@@ -1044,31 +874,16 @@ mod tests {
 		assert!(r.read().is_some());
 		// loopback is never kept, so put both ends in as if they were the LAN's
 		let mut sock = netlink(libc::NETLINK_SOCK_DIAG).unwrap();
-		let ports = [
-			c.local_addr().unwrap().port(),
-			s.local_addr().unwrap().port(),
-		];
+		let ports = [c.local_addr().unwrap().port(), s.local_addr().unwrap().port()];
 		let mut ends = HashMap::new();
-		assert!(dump(&mut sock, &mut r.buf, &census(1), |b| walk(
-			b,
-			1,
-			|kind, body| {
-				let port = u16::from_be_bytes([body[4], body[5]]);
-				if kind == TCPDIAG_GETSOCK
-					&& body[0] == libc::AF_INET as u8
-					&& ports.contains(&port)
-				{
-					let id: [u8; 48] = body[4..52].try_into().unwrap();
-					let sock = Sock {
-						moved: [0; 2],
-						lan: true,
-						family: body[0],
-						id,
-					};
-					ends.insert(u64::from(port), sock);
-				}
+		assert!(dump(&mut sock, &mut r.buf, &census(1), |b| walk(b, 1, |kind, body| {
+			let port = u16::from_be_bytes([body[4], body[5]]);
+			if kind == TCPDIAG_GETSOCK && body[0] == libc::AF_INET as u8 && ports.contains(&port) {
+				let id: [u8; 48] = body[4..52].try_into().unwrap();
+				let sock = Sock { moved: [0; 2], lan: true, family: body[0], id };
+				ends.insert(u64::from(port), sock);
 			}
-		)));
+		})));
 		assert_eq!(ends.len(), 2);
 		let asked = |r: &mut LanReader, ends: &HashMap<u64, Sock>| {
 			r.was.clone_from(ends);
@@ -1078,11 +893,7 @@ mod tests {
 		};
 		assert_eq!(asked(&mut r, &ends), (true, 2), "a lookup each, no dump");
 		drop(c);
-		assert_eq!(
-			asked(&mut r, &ends),
-			(true, 2),
-			"one that's closing isn't a gap"
-		);
+		assert_eq!(asked(&mut r, &ends), (true, 2), "one that's closing isn't a gap");
 		r.buf.truncate(64);
 		assert!(!asked(&mut r, &ends).0, "a reply cut short is a gap");
 		r.buf.resize(32 * 1024, 0);
@@ -1125,31 +936,14 @@ mod tests {
 			}
 		});
 		assert_eq!(done, Dump::Done);
-		assert_eq!(
-			seen,
-			[(ip("192.168.1.118"), mac), (ip("2001:db8::77"), mac)]
-		);
+		assert_eq!(seen, [(ip("192.168.1.118"), mac), (ip("2001:db8::77"), mac)]);
 		assert!(neighbors(|_, _| {}), "a neighbor dump needs no root");
 	}
 
 	// Test ID: dekq7
 	#[test]
 	fn new_socket_counts_all() {
-		let lan = |m: [(u64, [u64; 2]); 2]| {
-			m.into_iter()
-				.map(|(c, moved)| {
-					(
-						c,
-						Sock {
-							moved,
-							lan: true,
-							family: 0,
-							id: [0; 48],
-						},
-					)
-				})
-				.collect::<HashMap<_, _>>()
-		};
+		let lan = |m: [(u64, [u64; 2]); 2]| m.into_iter().map(|(c, moved)| (c, Sock { moved, lan: true, family: 0, id: [0; 48] })).collect::<HashMap<_, _>>();
 		let was = lan([(1, [100, 1000]), (2, [50, 50])]);
 		let now = lan([(1, [150, 1600]), (3, [10, 20])]);
 		assert_eq!(rise(&was, &now), [60, 620]);
@@ -1160,19 +954,10 @@ mod tests {
 	// Test ID: dekq8
 	#[test]
 	fn lan_capped_by_interfaces() {
-		assert_eq!(
-			split([5.0, 100.0, 300.0], [40.0, 200.0]),
-			[5.0, 40.0, 200.0, 60.0, 100.0]
-		);
+		assert_eq!(split([5.0, 100.0, 300.0], [40.0, 200.0]), [5.0, 40.0, 200.0, 60.0, 100.0]);
 		// headers guessed a little high, or a read a moment apart
-		assert_eq!(
-			split([0.0, 100.0, 300.0], [120.0, 300.5]),
-			[0.0, 100.0, 300.0, 0.0, 0.0]
-		);
-		assert_eq!(
-			split([0.0, 10.0, 10.0], [0.0, 0.0]),
-			[0.0, 0.0, 0.0, 10.0, 10.0]
-		);
+		assert_eq!(split([0.0, 100.0, 300.0], [120.0, 300.5]), [0.0, 100.0, 300.0, 0.0, 0.0]);
+		assert_eq!(split([0.0, 10.0, 10.0], [0.0, 0.0]), [0.0, 0.0, 0.0, 10.0, 10.0]);
 	}
 
 	// Test ID: dekq9
@@ -1193,19 +978,8 @@ mod tests {
 	/// dump's, and the dump may end. Also returns each message as `walk`
 	/// should give it, and where each length, type, sequence, and error
 	/// field is.
-	fn rolled_dump(
-		dice: &mut crate::fuzz::Dice,
-		seq: u32,
-	) -> (Vec<u8>, Vec<Sent>, Vec<(usize, usize)>) {
-		let addrs = [
-			"192.168.1.5",
-			"10.0.0.9",
-			"8.8.8.8",
-			"fe80::1",
-			"2001:db8::5",
-			"fd12::7",
-			"::ffff:192.168.1.9",
-		];
+	fn rolled_dump(dice: &mut crate::fuzz::Dice, seq: u32) -> (Vec<u8>, Vec<Sent>, Vec<(usize, usize)>) {
+		let addrs = ["192.168.1.5", "10.0.0.9", "8.8.8.8", "fe80::1", "2001:db8::5", "fd12::7", "::ffff:192.168.1.9"];
 		let (mut buf, mut sent, mut fields) = (Vec::new(), Vec::new(), Vec::new());
 		for _ in 0..dice.below(12) {
 			let at = buf.len();
@@ -1214,32 +988,19 @@ mod tests {
 				0 | 1 => {
 					let bytes = [dice.next() >> dice.below(64), dice.next() >> dice.below(64)];
 					let segs = [dice.next() as u32, dice.next() as u32];
-					let m = message(
-						dice.pick(&addrs),
-						dice.pick(&addrs),
-						dice.next(),
-						bytes,
-						segs,
-					);
+					let m = message(dice.pick(&addrs), dice.pick(&addrs), dice.next(), bytes, segs);
 					attrs.extend([HEADER + DIAG_MSG, HEADER + DIAG_MSG + 12]);
 					m
 				}
 				2 | 3 => {
 					let dst = ip(dice.pick(&addrs));
 					let mut body = vec![0u8; ND_MSG];
-					body[0] = (if dst.is_ipv6() {
-						libc::AF_INET6
-					} else {
-						libc::AF_INET
-					}) as u8;
+					body[0] = (if dst.is_ipv6() { libc::AF_INET6 } else { libc::AF_INET }) as u8;
 					let octets = match dst {
 						IpAddr::V4(v4) => v4.octets().to_vec(),
 						IpAddr::V6(v6) => v6.octets().to_vec(),
 					};
-					for (kind, data) in [
-						(NDA_DST, octets),
-						(NDA_LLADDR, dice.next().to_ne_bytes()[..6].to_vec()),
-					] {
+					for (kind, data) in [(NDA_DST, octets), (NDA_LLADDR, dice.next().to_ne_bytes()[..6].to_vec())] {
 						attrs.push(HEADER + body.len());
 						body.extend_from_slice(&((data.len() + 4) as u16).to_ne_bytes());
 						body.extend_from_slice(&kind.to_ne_bytes());
@@ -1257,11 +1018,7 @@ mod tests {
 				}
 				_ => wrap(*dice.pick(&[NLMSG_DONE, 0, 99]), &[0; 4]),
 			};
-			let its_seq = if dice.one_in(5) {
-				seq.wrapping_add(1)
-			} else {
-				seq
-			};
+			let its_seq = if dice.one_in(5) { seq.wrapping_add(1) } else { seq };
 			m[8..12].copy_from_slice(&its_seq.to_ne_bytes());
 			let kind = u16::from_ne_bytes([m[4], m[5]]);
 			let len = u32::from_ne_bytes(m[..4].try_into().unwrap()) as usize;
@@ -1288,10 +1045,7 @@ mod tests {
 		let mut body = vec![0u8; 20];
 		body[..4].copy_from_slice(&i32::MIN.to_ne_bytes());
 		let mut now = HashMap::new();
-		assert_eq!(
-			answers(&wrap(NLMSG_ERROR, &body), 0, 1, &Away::default(), &mut now),
-			None
-		);
+		assert_eq!(answers(&wrap(NLMSG_ERROR, &body), 0, 1, &Away::default(), &mut now), None);
 		let huge = message("10.0.0.1", "10.0.0.2", 1, [u64::MAX; 2], [9, 9]);
 		let (_, sock) = lan_socket(&huge[HEADER..], &Away::default()).unwrap();
 		assert_eq!(sock.moved, [u64::MAX; 2]);
@@ -1302,10 +1056,7 @@ mod tests {
 	// Test ID: df4fm
 	#[test]
 	fn fuzz_dump_messages() {
-		let away = Away {
-			mine: vec![ip("10.0.0.9")],
-			guests: vec![],
-		};
+		let away = Away { mine: vec![ip("10.0.0.9")], guests: vec![] };
 		let tally = crate::fuzz::run("netlink dump", |dice| {
 			let seq = dice.next() as u32;
 			let (mut buf, sent, fields) = rolled_dump(dice, seq);
@@ -1326,9 +1077,7 @@ mod tests {
 				let to_end = ours.take_while(|(k, _, _)| *k != NLMSG_DONE && *k != NLMSG_ERROR);
 				let want: Vec<_> = to_end.map(|(k, _, b)| (*k, b.clone())).collect();
 				assert_eq!(got, want);
-				let ended = sent
-					.iter()
-					.find(|(k, s, _)| *s == seq && (*k == NLMSG_DONE || *k == NLMSG_ERROR));
+				let ended = sent.iter().find(|(k, s, _)| *s == seq && (*k == NLMSG_DONE || *k == NLMSG_ERROR));
 				let want_end = match ended.map(|(k, _, _)| *k) {
 					Some(NLMSG_DONE) => Dump::Done,
 					Some(_) => Dump::Bad,

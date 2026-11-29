@@ -111,9 +111,9 @@ trap fDone EXIT
 ## Always in a worktree, since a clean checkout can still change while a check
 ## runs.
 fTreeOf() {   ## fTreeOf SHA
-	[[ -n "${runTmp}" ]] || fRunTmpMake || { fSay "couldn't make a temp folder, so the push is refused"; exit 1; }
+	[[ -n "${runTmp}" ]] || fRunTmpMake || { fSay "couldn't make a temp folder, so the push is refused" >&2; exit 1; }
 	worktree="${runTmp}/tree"
-	git -C "${root}" worktree add --detach --quiet "${worktree}" "$1" || { fSay "couldn't check out ${1:0:12} to test it, so the push is refused"; exit 1; }
+	git -C "${root}" worktree add --detach --quiet "${worktree}" "$1" || { fSay "couldn't check out ${1:0:12} to test it, so the push is refused" >&2; exit 1; }
 }
 fTreeDone() { if [[ -n "${worktree}" ]]; then git -C "${root}" worktree remove --force "${worktree}" || true; worktree=""; fi; }
 

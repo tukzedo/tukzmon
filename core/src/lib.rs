@@ -51,6 +51,8 @@ use own::OwnReader;
 use procs::ProcsReader;
 use render::{Canvas, Frame, Paint, Peak, Scale, Scratch, Vertical};
 use temp::TempReader;
+use when::Said;
+use zswap::ZswapReader;
 
 /// A file error in words for a tip or a message box. A system error gets
 /// plain words for the usual kinds, and any other error is already in them,
@@ -70,8 +72,6 @@ pub fn plain_error(e: &std::io::Error) -> String {
 	}
 	.to_string()
 }
-use when::Said;
-use zswap::ZswapReader;
 
 /// No graph is read more often than this, the finest history tier.
 pub const FASTEST_MS: u32 = 50;
@@ -135,9 +135,7 @@ pub fn clock_ms() -> f64 {
 }
 
 fn unix_now() -> f64 {
-	SystemTime::now()
-		.duration_since(SystemTime::UNIX_EPOCH)
-		.map_or(0.0, |d| d.as_secs_f64())
+	SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64())
 }
 
 /// Milliseconds to the next graph's read, for a one-shot timer. `next` is
@@ -210,10 +208,7 @@ fn percent(x: f32) -> i32 {
 
 // "Highest Read: 80 MB/s", a line each, in the order the tip names them
 fn highest(names: &[(&str, f32)], show: impl Fn(f32) -> String) -> String {
-	let lines: Vec<String> = names
-		.iter()
-		.map(|&(name, top)| format!("Highest {name}: {}", show(top)))
-		.collect();
+	let lines: Vec<String> = names.iter().map(|&(name, top)| format!("Highest {name}: {}", show(top))).collect();
 	lines.join("\n")
 }
 
@@ -223,14 +218,7 @@ impl Source<4> for CpuReader {
 
 	fn text(&self, v: &[f32; 4]) -> String {
 		let busy: f32 = v.iter().sum();
-		format!(
-			"CPU {}%\nUser {}%\nSystem {}%\nNice {}%\nI/O wait {}%",
-			percent(busy),
-			percent(v[2]),
-			percent(v[1]),
-			percent(v[3]),
-			percent(v[0])
-		)
+		format!("CPU {}%\nUser {}%\nSystem {}%\nNice {}%\nI/O wait {}%", percent(busy), percent(v[2]), percent(v[1]), percent(v[3]), percent(v[0]))
 	}
 }
 
@@ -239,12 +227,7 @@ impl Source<3> for MemoryReader {
 	const TITLE: &'static str = "Memory";
 
 	fn text(&self, v: &[f32; 3]) -> String {
-		format!(
-			"Memory {}% in use\nBuffers {}%\nCache {}%",
-			percent(v[0]),
-			percent(v[1]),
-			percent(v[2])
-		)
+		format!("Memory {}% in use\nBuffers {}%\nCache {}%", percent(v[0]), percent(v[1]), percent(v[2]))
 	}
 }
 
@@ -271,12 +254,7 @@ impl Source<1> for VramReader {
 		if total == 0.0 {
 			return format!("GPU memory {}% used", percent(v[0]));
 		}
-		format!(
-			"GPU memory {}% used\n{} of {} GiB",
-			percent(v[0]),
-			gib(f64::from(v[0].clamp(0.0, 1.0)) * total),
-			gib(total)
-		)
+		format!("GPU memory {}% used\n{} of {} GiB", percent(v[0]), gib(f64::from(v[0].clamp(0.0, 1.0)) * total), gib(total))
 	}
 }
 
@@ -328,11 +306,7 @@ fn per_sec(bytes: f32) -> String {
 		v /= 1000.0;
 		unit += 1;
 	}
-	if unit > 0 && v < 9.95 {
-		format!("{v:.1} {}", UNITS[unit])
-	} else {
-		format!("{v:.0} {}", UNITS[unit])
-	}
+	if unit > 0 && v < 9.95 { format!("{v:.1} {}", UNITS[unit]) } else { format!("{v:.0} {}", UNITS[unit]) }
 }
 
 impl Source<5> for Traffic {
@@ -357,17 +331,7 @@ impl Source<5> for Traffic {
 
 	fn text_topped(&self, v: &[f32; 5], top: &[f32; 5]) -> String {
 		let [local, lan_sent, lan_received, sent, received] = *top;
-		let names: &[(&str, f32)] = if self.split() {
-			&[
-				("Internet received", received),
-				("Internet sent", sent),
-				("LAN received", lan_received),
-				("LAN sent", lan_sent),
-				("Local", local),
-			]
-		} else {
-			&[("Received", received), ("Sent", sent), ("Local", local)]
-		};
+		let names: &[(&str, f32)] = if self.split() { &[("Internet received", received), ("Internet sent", sent), ("LAN received", lan_received), ("LAN sent", lan_sent), ("Local", local)] } else { &[("Received", received), ("Sent", sent), ("Local", local)] };
 		format!("{}\n{}", self.text(v), highest(names, per_sec))
 	}
 
@@ -428,19 +392,13 @@ impl Source<2> for TempReader {
 	const TITLE: &'static str = "Temperature";
 
 	fn text(&self, v: &[f32; 2]) -> String {
-		format!(
-			"Temperature {:.0} \u{b0}C\nCritical at {:.0} \u{b0}C",
-			v[0] + v[1],
-			self.limit()
-		)
+		format!("Temperature {:.0} \u{b0}C\nCritical at {:.0} \u{b0}C", v[0] + v[1], self.limit())
 	}
 
 	// normal stops at the crit and critical starts there, so the sum of
 	// their highests is the highest reading
 	fn text_topped(&self, v: &[f32; 2], top: &[f32; 2]) -> String {
-		let line = highest(&[("Temperature", top[0] + top[1])], |x| {
-			format!("{x:.0} \u{b0}C")
-		});
+		let line = highest(&[("Temperature", top[0] + top[1])], |x| format!("{x:.0} \u{b0}C"));
 		format!("{}\n{line}", self.text(v))
 	}
 
@@ -470,12 +428,7 @@ impl Source<1> for OwnReader {
 
 	fn text(&self, v: &[f32; 1]) -> String {
 		let all = v[0] * 100.0;
-		let tip = format!(
-			"{} {} of all CPUs\n{} of one CPU",
-			self.host().name(),
-			fine_pc(all),
-			fine_pc(all * cpus())
-		);
+		let tip = format!("{} {} of all CPUs\n{} of one CPU", self.host().name(), fine_pc(all), fine_pc(all * cpus()));
 		match self.host() {
 			own::Host::Panel => format!("{tip}\nCounts the whole panel, other plugins too"),
 			own::Host::Own | own::Host::Settings => tip,
@@ -495,19 +448,13 @@ impl Source<3> for ProcsReader {
 
 	fn text(&self, v: &[f32; 3]) -> String {
 		let [system, others, me] = v.map(|x| x.max(0.0).round() as u32);
-		format!(
-			"Processes {}\nYours {me}\nOther users {others}\nSystem {system}",
-			system + others + me
-		)
+		format!("Processes {}\nYours {me}\nOther users {others}\nSystem {system}", system + others + me)
 	}
 
 	// no total, since the history keeps only each kind's own max
 	fn text_topped(&self, v: &[f32; 3], top: &[f32; 3]) -> String {
 		let [system, others, me] = *top;
-		let lines = highest(
-			&[("Yours", me), ("Other users", others), ("System", system)],
-			|x| (x.max(0.0).round() as u32).to_string(),
-		);
+		let lines = highest(&[("Yours", me), ("Other users", others), ("System", system)], |x| (x.max(0.0).round() as u32).to_string());
 		format!("{}\n{lines}", self.text(v))
 	}
 
@@ -552,12 +499,7 @@ pub struct Graph<S: Source<N> = CpuReader, const N: usize = 4> {
 // By hand, to leave out the pixel buffer and the samples.
 impl<S: Source<N>, const N: usize> std::fmt::Debug for Graph<S, N> {
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-		f.debug_struct("Graph")
-			.field("which", &S::WHICH)
-			.field("read_at", &self.read_at)
-			.field("latest", &self.latest)
-			.field("hover", &self.hover)
-			.finish_non_exhaustive()
+		f.debug_struct("Graph").field("which", &S::WHICH).field("read_at", &self.read_at).field("latest", &self.latest).field("hover", &self.hover).finish_non_exhaustive()
 	}
 }
 
@@ -630,8 +572,7 @@ impl Graph<ProcsReader, 3> {
 }
 
 impl Graph<DiskReader, 2> {
-	/// None where `/proc/diskstats` can't be read, or with all disks picked
-	/// on a box that has none.
+	/// None where the drives can't be read, or with all disks picked on a box that has none.
 	pub fn disk(look: impl Into<Rc<Look>>) -> Option<Self> {
 		let look = look.into();
 		DiskReader::new(look.drives()).map(|src| Graph::with(look, src))
@@ -736,14 +677,7 @@ impl<S: Source<N>, const N: usize> Graph<S, N> {
 	/// that reads. The history in memory is left as it was.
 	#[cfg(test)]
 	pub fn load(&mut self, path: &std::path::Path) -> std::io::Result<()> {
-		if self.adopt(&keep::read(path)?) {
-			Ok(())
-		} else {
-			Err(std::io::Error::new(
-				std::io::ErrorKind::InvalidData,
-				format!("no {} history", S::SECTION),
-			))
-		}
+		if self.adopt(&keep::read(path)?) { Ok(()) } else { Err(std::io::Error::new(std::io::ErrorKind::InvalidData, format!("no {} history", S::SECTION))) }
 	}
 
 	/// Swaps in this graph's saved history from a file's sections, read once
@@ -752,12 +686,7 @@ impl<S: Source<N>, const N: usize> Graph<S, N> {
 	/// its history ends more than [`AHEAD_MAX`] after now.
 	pub fn adopt(&mut self, sections: &[(String, Vec<u8>)]) -> bool {
 		let now = self.now();
-		let Some(saved) = sections
-			.iter()
-			.find(|(name, _)| name == S::SECTION)
-			.and_then(|(_, body)| History::decode(body))
-			.filter(|h| h.last().is_none_or(|last| last <= now + AHEAD_MAX))
-		else {
+		let Some(saved) = sections.iter().find(|(name, _)| name == S::SECTION).and_then(|(_, body)| History::decode(body)).filter(|h| h.last().is_none_or(|last| last <= now + AHEAD_MAX)) else {
 			return false;
 		};
 		// a clock set back mustn't hide new samples behind old ones
@@ -805,9 +734,7 @@ impl<S: Source<N>, const N: usize> Graph<S, N> {
 			self.hist.add(was, now, &v);
 			self.latest = Some(v);
 			// the axis ease takes a gap or a jump, so it doesn't slide
-			self.slide = shown
-				.filter(|&from| self.slides() && now - from <= self.slack())
-				.map(|from| (from, self.now()));
+			self.slide = shown.filter(|&from| self.slides() && now - from <= self.slack()).map(|from| (from, self.now()));
 		}
 		self.read_at = Some(now);
 	}
@@ -839,10 +766,7 @@ impl<S: Source<N>, const N: usize> Graph<S, N> {
 
 	/// True while the newest sample is still sliding in.
 	pub fn sliding(&self) -> bool {
-		self.slides()
-			&& self
-				.slide
-				.is_some_and(|(_, at)| self.now() - at < self.period())
+		self.slides() && self.slide.is_some_and(|(_, at)| self.now() - at < self.period())
 	}
 
 	/// True while the graph moves between samples, as it slides or its axis
@@ -864,9 +788,7 @@ impl<S: Source<N>, const N: usize> Graph<S, N> {
 		let rate = f64::from(self.sample_ms());
 		let beat = ((at + EARLY_MS) / rate).floor();
 		// a span much shorter than a beat is mostly noise, as after a new rate
-		let due = self
-			.beat
-			.is_none_or(|(b, was)| b != beat && at - was >= rate / 2.0);
+		let due = self.beat.is_none_or(|(b, was)| b != beat && at - was >= rate / 2.0);
 		if due {
 			self.sample();
 			self.beat = Some((beat, at));
@@ -887,10 +809,7 @@ impl<S: Source<N>, const N: usize> Graph<S, N> {
 
 	fn basis(&self, columns: usize) -> Basis {
 		match S::timing(&self.look) {
-			Timing::Log(curve) => Basis::Log {
-				curve,
-				span: self.hist.first().zip(self.edge()),
-			},
+			Timing::Log(curve) => Basis::Log { curve, span: self.hist.first().zip(self.edge()) },
 			Timing::Linear => Basis::Linear(columns as f64 * f64::from(self.sample_ms()) / 1000.0),
 		}
 	}
@@ -901,8 +820,8 @@ impl<S: Source<N>, const N: usize> Graph<S, N> {
 		self.ease.easing(self.now())
 	}
 
-	fn columns(&self, w: usize, scale: usize) -> usize {
-		w.saturating_sub(2 * self.look.border as usize * scale)
+	fn columns(&self, w: usize, h: usize, scale: usize) -> usize {
+		w.saturating_sub(2 * self.border_px(w, h, scale))
 	}
 
 	// as Frame::draw clamps it
@@ -921,7 +840,7 @@ impl<S: Source<N>, const N: usize> Graph<S, N> {
 		let plot_w = w - 2 * border;
 		let thick = scale.clamp(1, plot_w);
 		let x0 = x.clamp(border, border + plot_w - thick) - border;
-		let axis = self.axis(self.columns(w, scale));
+		let axis = self.axis(self.columns(w, h, scale));
 		let axis = self.ease.view(&axis, self.now());
 		let u = |cx: usize| (plot_w - cx) as f64 / plot_w as f64;
 		Some((now - axis.age(u(x0)), now - axis.age(u(x0 + thick))))
@@ -960,27 +879,14 @@ impl<S: Source<N>, const N: usize> Graph<S, N> {
 	/// As [`Self::render`], into a part of a bigger image.
 	pub fn render_in(&mut self, canvas: &mut Canvas<'_>, scale: usize) {
 		let (w, h) = (canvas.w(), canvas.h());
-		let basis = self.basis(self.columns(w, scale));
+		let basis = self.basis(self.columns(w, h, scale));
 		let axis = Axis::of(&basis);
 		let t = self.now();
 		let edge = self.edge().unwrap_or(0.0);
 		let sample = self.period();
 		self.ease.update(&axis, basis, t, self.slack());
-		let peak = self.src.peak_floor().map(|floor| Scale {
-			peak: &mut self.peak,
-			floor,
-		});
-		Frame {
-			hist: &self.hist,
-			axis: &self.ease.view(&axis, t),
-			now: edge,
-			sample,
-			look: &self.look,
-			paint: S::paint(&self.look),
-			outline: S::outline(&self.look),
-			vertical: S::vertical(&self.look),
-		}
-		.draw_in(canvas, scale, peak, &mut self.scratch);
+		let peak = self.src.peak_floor().map(|floor| Scale { peak: &mut self.peak, floor });
+		Frame { hist: &self.hist, axis: &self.ease.view(&axis, t), now: edge, sample, look: &self.look, paint: S::paint(&self.look), outline: S::outline(&self.look), vertical: S::vertical(&self.look) }.draw_in(canvas, scale, peak, &mut self.scratch);
 		if let Some(x) = self.hover {
 			let border = self.border_px(w, h, scale);
 			canvas.line(border, x, scale, self.look.hover);
@@ -1026,33 +932,17 @@ mod tests {
 	// Test ID: dehzn
 	#[test]
 	fn network_decimal_units() {
-		for (bytes, want) in [
-			(0.0, "0 B/s"),
-			(-3.0, "0 B/s"),
-			(f32::NAN, "0 B/s"),
-			(999.0, "999 B/s"),
-			(999.6, "1.0 kB/s"),
-			(1234.0, "1.2 kB/s"),
-			(12_345.0, "12 kB/s"),
-			(3e6, "3.0 MB/s"),
-			(5e15, "5000 TB/s"),
-		] {
+		for (bytes, want) in [(0.0, "0 B/s"), (-3.0, "0 B/s"), (f32::NAN, "0 B/s"), (999.0, "999 B/s"), (999.6, "1.0 kB/s"), (1234.0, "1.2 kB/s"), (12_345.0, "12 kB/s"), (3e6, "3.0 MB/s"), (5e15, "5000 TB/s")] {
 			assert_eq!(per_sec(bytes), want, "{bytes}");
 		}
-		assert_eq!(
-			Traffic::default().text(&[2000.0, 0.0, 0.0, 30_000.0, 1.5e6]),
-			"Network\nReceived 1.5 MB/s\nSent 30 kB/s\nLocal 2.0 kB/s"
-		);
+		assert_eq!(Traffic::default().text(&[2000.0, 0.0, 0.0, 30_000.0, 1.5e6]), "Network\nReceived 1.5 MB/s\nSent 30 kB/s\nLocal 2.0 kB/s");
 	}
 
 	// Test ID: demw3
 	#[test]
 	fn pre_split_history_resets() {
 		let mut old = History::<3>::default();
-		let now = SystemTime::now()
-			.duration_since(SystemTime::UNIX_EPOCH)
-			.unwrap()
-			.as_secs_f64();
+		let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs_f64();
 		for i in 0..600 {
 			let t = now - 600.0 + f64::from(i);
 			old.add(t, t + 1.0, &[1.0, 2.0, 3.0]);
@@ -1072,10 +962,7 @@ mod tests {
 	#[test]
 	fn v1_three_series_refused() {
 		let mut old = History::<3>::default();
-		let now = SystemTime::now()
-			.duration_since(SystemTime::UNIX_EPOCH)
-			.unwrap()
-			.as_secs_f64();
+		let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs_f64();
 		for i in 0..600 {
 			let t = now - 600.0 + f64::from(i);
 			old.add(t, t + 1.0, &[1.0, 2.0, 3.0]);
@@ -1121,14 +1008,7 @@ mod tests {
 	// Test ID: dekmb
 	#[test]
 	fn gpu_tip_gib() {
-		let t = collect::Tree::new(
-			"gpu_tip",
-			&[
-				("device/gpu_busy_percent", "44\n"),
-				("device/mem_info_vram_used", "2684354560\n"),
-				("device/mem_info_vram_total", "8589934592\n"),
-			],
-		);
+		let t = collect::Tree::new("gpu_tip", &[("device/gpu_busy_percent", "44\n"), ("device/mem_info_vram_used", "2684354560\n"), ("device/mem_info_vram_total", "8589934592\n")]);
 		let (mut gpu, mut vram) = gpu::amd_readers(&t.at("device"));
 		let v = gpu.read().unwrap();
 		assert_eq!(gpu.text(&v), "GPU 44% busy");
@@ -1147,10 +1027,7 @@ mod tests {
 		let cpus = std::thread::available_parallelism().unwrap().get() as f32;
 		assert_eq!(load.peak_floor(), Some(cpus));
 		let disk = DiskReader::new(disk::Drives::Only(Vec::new())).unwrap();
-		assert_eq!(
-			disk.text(&[30_000.0, 1.5e6]),
-			"Disk\nRead 1.5 MB/s\nWrite 30 kB/s"
-		);
+		assert_eq!(disk.text(&[30_000.0, 1.5e6]), "Disk\nRead 1.5 MB/s\nWrite 30 kB/s");
 		assert_eq!(disk.peak_floor(), Some(100_000.0));
 		let log = Look::default().with(Which::Disk, |e| e.vertical = Some(Vertical::Log10));
 		assert_eq!(DiskReader::vertical(&log), Vertical::Log10);
@@ -1164,15 +1041,9 @@ mod tests {
 	#[cfg_attr(miri, ignore = "Miri has no netlink sockets")]
 	fn highest_on_no_top_tips() {
 		let load = LoadReader::default();
-		assert_eq!(
-			load.text_topped(&[1.254], &[7.8]),
-			"Load 1.25\nHighest Load: 7.80"
-		);
+		assert_eq!(load.text_topped(&[1.254], &[7.8]), "Load 1.25\nHighest Load: 7.80");
 		let disk = DiskReader::new(disk::Drives::Only(Vec::new())).unwrap();
-		assert_eq!(
-			disk.text_topped(&[30_000.0, 1.5e6], &[1.2e8, 8e7]),
-			"Disk\nRead 1.5 MB/s\nWrite 30 kB/s\nHighest Read: 80 MB/s\nHighest Write: 120 MB/s"
-		);
+		assert_eq!(disk.text_topped(&[30_000.0, 1.5e6], &[1.2e8, 8e7]), "Disk\nRead 1.5 MB/s\nWrite 30 kB/s\nHighest Read: 80 MB/s\nHighest Write: 120 MB/s");
 		let v = [2000.0, 1000.0, 5e5, 30_000.0, 1.5e6];
 		let top = [3e8, 5e7, 1.1e8, 1.1e6, 1.2e7];
 		let mut net = Traffic::default();
@@ -1194,14 +1065,8 @@ mod tests {
 		// the reading's highest, from normal up to the crit and critical over it
 		let temp = TempReader::default();
 		let tip = temp.text_topped(&[60.0, 0.0], &[95.0, 3.4]);
-		assert_eq!(
-			tip,
-			"Temperature 60 \u{b0}C\nCritical at 95 \u{b0}C\nHighest Temperature: 98 \u{b0}C"
-		);
-		assert!(
-			temp.text_topped(&[60.0, 0.0], &[71.6, 0.0])
-				.ends_with("\nHighest Temperature: 72 \u{b0}C")
-		);
+		assert_eq!(tip, "Temperature 60 \u{b0}C\nCritical at 95 \u{b0}C\nHighest Temperature: 98 \u{b0}C");
+		assert!(temp.text_topped(&[60.0, 0.0], &[71.6, 0.0]).ends_with("\nHighest Temperature: 72 \u{b0}C"));
 		let mut tips = vec![load.text_topped(&[1.0], &[2.0]), split, tip];
 		#[cfg(unix)]
 		{
@@ -1216,20 +1081,11 @@ mod tests {
 		}
 		// a graph with a clear top leaves it out
 		let cpu = [0.01, 0.02, 0.03, 0.04];
-		assert_eq!(
-			CpuReader::default().text_topped(&cpu, &[1.0; 4]),
-			CpuReader::default().text(&cpu)
-		);
-		assert_eq!(
-			OwnReader::default().text_topped(&[0.5], &[1.0]),
-			OwnReader::default().text(&[0.5])
-		);
+		assert_eq!(CpuReader::default().text_topped(&cpu, &[1.0; 4]), CpuReader::default().text(&cpu));
+		assert_eq!(OwnReader::default().text_topped(&[0.5], &[1.0]), OwnReader::default().text(&[0.5]));
 		// still a value a line, as dep7b has it
 		for line in tips.iter().flat_map(|t| t.lines()) {
-			let values = line
-				.split(|c: char| !(c.is_ascii_digit() || c == '.'))
-				.filter(|w| w.starts_with(|c: char| c.is_ascii_digit()))
-				.count();
+			let values = line.split(|c: char| !(c.is_ascii_digit() || c == '.')).filter(|w| w.starts_with(|c: char| c.is_ascii_digit())).count();
 			assert!(values <= 1, "{line:?}");
 		}
 	}
@@ -1237,10 +1093,7 @@ mod tests {
 	// Test ID: dfejk
 	#[test]
 	fn graph_tip_gives_history_highest() {
-		let look = Look {
-			said: Said::Ago,
-			..Look::default()
-		};
+		let look = Look { said: Said::Ago, ..Look::default() };
 		let mut g = Graph::with(look, LoadReader::default());
 		assert_eq!(g.tooltip(), "Load");
 		let now = g.now();
@@ -1260,34 +1113,15 @@ mod tests {
 	// Test ID: dejb6
 	#[test]
 	fn own_use_fine_percents() {
-		for (p, want) in [
-			(0.0, "0.000%"),
-			(-1.0, "0.000%"),
-			(f32::NAN, "0.000%"),
-			(0.0144, "0.014%"),
-			(0.0996, "0.10%"),
-			(0.46, "0.46%"),
-			(1.234, "1.2%"),
-			(9.96, "10%"),
-			(100.0, "100%"),
-		] {
+		for (p, want) in [(0.0, "0.000%"), (-1.0, "0.000%"), (f32::NAN, "0.000%"), (0.0144, "0.014%"), (0.0996, "0.10%"), (0.46, "0.46%"), (1.234, "1.2%"), (9.96, "10%"), (100.0, "100%")] {
 			assert_eq!(fine_pc(p), want, "{p}");
 		}
 		let mut own = OwnReader::default();
 		let one = 0.0046 / cpus();
-		assert_eq!(
-			own.text(&[one]),
-			format!(
-				"tukzmon {} of all CPUs\n0.46% of one CPU",
-				fine_pc(one * 100.0)
-			)
-		);
+		assert_eq!(own.text(&[one]), format!("tukzmon {} of all CPUs\n0.46% of one CPU", fine_pc(one * 100.0)));
 		own.host = own::Host::Panel;
 		assert!(own.text(&[one]).starts_with("Panel "));
-		assert!(
-			own.text(&[one])
-				.ends_with("\nCounts the whole panel, other plugins too")
-		);
+		assert!(own.text(&[one]).ends_with("\nCounts the whole panel, other plugins too"));
 		assert_eq!(own.peak_floor(), Some(1.0));
 		assert_eq!(OwnReader::vertical(&Look::default()), Vertical::Linear);
 	}
@@ -1296,10 +1130,7 @@ mod tests {
 	#[test]
 	fn temp_degrees_to_crit() {
 		let t = TempReader::default();
-		assert_eq!(
-			t.text(&[95.0, 3.4]),
-			"Temperature 98 \u{b0}C\nCritical at 95 \u{b0}C"
-		);
+		assert_eq!(t.text(&[95.0, 3.4]), "Temperature 98 \u{b0}C\nCritical at 95 \u{b0}C");
 		assert_eq!(t.peak_floor(), Some(temp::CRIT_UNKNOWN));
 		assert_eq!(TempReader::vertical(&Look::default()), Vertical::Linear);
 	}
@@ -1308,41 +1139,14 @@ mod tests {
 	#[test]
 	#[cfg_attr(miri, ignore = "Miri has no netlink sockets")]
 	fn tip_line_per_pair() {
-		assert_eq!(
-			CpuReader::default().text(&[0.01, 0.02, 0.03, 0.04]),
-			"CPU 10%\nUser 3%\nSystem 2%\nNice 4%\nI/O wait 1%"
-		);
-		assert_eq!(
-			MemoryReader::default().text(&[0.4, 0.02, 0.3]),
-			"Memory 40% in use\nBuffers 2%\nCache 30%"
-		);
-		let t = collect::Tree::new(
-			"one_pair_tip",
-			&[
-				("device/gpu_busy_percent", "44\n"),
-				("device/mem_info_vram_used", "2684354560\n"),
-				("device/mem_info_vram_total", "8589934592\n"),
-			],
-		);
+		assert_eq!(CpuReader::default().text(&[0.01, 0.02, 0.03, 0.04]), "CPU 10%\nUser 3%\nSystem 2%\nNice 4%\nI/O wait 1%");
+		assert_eq!(MemoryReader::default().text(&[0.4, 0.02, 0.3]), "Memory 40% in use\nBuffers 2%\nCache 30%");
+		let t = collect::Tree::new("one_pair_tip", &[("device/gpu_busy_percent", "44\n"), ("device/mem_info_vram_used", "2684354560\n"), ("device/mem_info_vram_total", "8589934592\n")]);
 		let (gpu, vram) = gpu::amd_readers(&t.at("device"));
 		let mut split = Traffic::default();
 		split.set_split(config::Split::Sockets);
 		let disk = DiskReader::new(disk::Drives::Only(Vec::new())).unwrap();
-		let mut tips = vec![
-			CpuReader::default().text(&[0.01, 0.02, 0.03, 0.04]),
-			MemoryReader::default().text(&[0.4, 0.02, 0.3]),
-			gpu.text(&[0.44]),
-			vram.text(&[0.31]),
-			SwapReader.text(&[0.1]),
-			BatteryReader::default().text(&[0.5, 0.1, 0.0]),
-			ZswapReader::zswap_on("/proc/no/such").text(&[0.35]),
-			Traffic::default().text(&[2000.0, 0.0, 0.0, 30_000.0, 1.5e6]),
-			split.text(&[2000.0, 1000.0, 5e5, 30_000.0, 1.5e6]),
-			LoadReader::default().text(&[1.25]),
-			disk.text(&[30_000.0, 1.5e6]),
-			TempReader::default().text(&[60.0, 0.0]),
-			OwnReader::default().text(&[0.001]),
-		];
+		let mut tips = vec![CpuReader::default().text(&[0.01, 0.02, 0.03, 0.04]), MemoryReader::default().text(&[0.4, 0.02, 0.3]), gpu.text(&[0.44]), vram.text(&[0.31]), SwapReader.text(&[0.1]), BatteryReader::default().text(&[0.5, 0.1, 0.0]), ZswapReader::zswap_on("/proc/no/such").text(&[0.35]), Traffic::default().text(&[2000.0, 0.0, 0.0, 30_000.0, 1.5e6]), split.text(&[2000.0, 1000.0, 5e5, 30_000.0, 1.5e6]), LoadReader::default().text(&[1.25]), disk.text(&[30_000.0, 1.5e6]), TempReader::default().text(&[60.0, 0.0]), OwnReader::default().text(&[0.001])];
 		#[cfg(unix)]
 		tips.push(ProcsReader::at("/proc/no/such", 1000).text(&[100.0, 50.0, 50.0]));
 		for tip in &tips {
@@ -1350,11 +1154,7 @@ mod tests {
 			assert!(tip.lines().all(|l| !l.contains("  ")), "{tip:?}");
 			// and a value a line, however the pairs are joined. "2 of 8 GiB" is one
 			for line in tip.lines() {
-				let values = line
-					.replace(" of ", "/")
-					.split(|c: char| !(c.is_ascii_digit() || c == '.' || c == '/'))
-					.filter(|w| w.starts_with(|c: char| c.is_ascii_digit()))
-					.count();
+				let values = line.replace(" of ", "/").split(|c: char| !(c.is_ascii_digit() || c == '.' || c == '/')).filter(|w| w.starts_with(|c: char| c.is_ascii_digit())).count();
 				assert!(values <= 1, "{line:?} in {tip:?}");
 			}
 		}
@@ -1383,37 +1183,17 @@ mod tests {
 	// Test ID: debj5
 	#[test]
 	fn linear_axis_rate() {
-		let g = Graph::new(
-			Look {
-				time: Timing::Linear,
-				sample_ms: 250,
-				..Look::default()
-			}
-			.with(Which::Cpu, |e| e.sample = 100),
-		);
+		let g = Graph::new(Look { time: Timing::Linear, sample_ms: 250, ..Look::default() }.with(Which::Cpu, |e| e.sample = 100));
 		assert_eq!(g.axis(100), Axis::linear(25.0));
 		// a graph's own rate rules its own axis
-		let g = Graph::new(
-			Look {
-				time: Timing::Linear,
-				sample_ms: 250,
-				..Look::default()
-			}
-			.with(Which::Cpu, |e| e.sample = 400),
-		);
+		let g = Graph::new(Look { time: Timing::Linear, sample_ms: 250, ..Look::default() }.with(Which::Cpu, |e| e.sample = 400));
 		assert_eq!(g.axis(100), Axis::linear(100.0));
 	}
 
 	// Test ID: dej9z
 	#[test]
 	fn reads_on_own_beat() {
-		let mut g = Graph::new(
-			Look {
-				sample_ms: 500,
-				..Look::default()
-			}
-			.with(Which::Cpu, |e| e.sample = 100),
-		);
+		let mut g = Graph::new(Look { sample_ms: 500, ..Look::default() }.with(Which::Cpu, |e| e.sample = 100));
 		assert_eq!(g.sample_ms(), 500);
 		// the first call primes it, wherever it falls
 		assert_eq!(g.tick(1230.0), 270.0);
@@ -1443,10 +1223,7 @@ mod tests {
 		assert_eq!(g.sample_ms(), 500);
 		Rc::make_mut(&mut g.look)[Which::Cpu].sample = 33;
 		assert_eq!(g.sample_ms(), 165);
-		assert_eq!(
-			(wait_ms(0.2), wait_ms(504.1), wait_ms(f64::NAN)),
-			(1, 505, 50)
-		);
+		assert_eq!((wait_ms(0.2), wait_ms(504.1), wait_ms(f64::NAN)), (1, 505, 50));
 	}
 
 	// Test ID: decby
@@ -1463,13 +1240,9 @@ mod tests {
 
 	// a busy hour, then an idle one, ending now
 	fn two_hours() -> Graph {
-		let mut g = Graph::new(Look {
-			said: Said::Ago,
-			..Look::default()
-		});
+		let mut g = Graph::new(Look { said: Said::Ago, ..Look::default() });
 		let now = g.now();
-		g.hist
-			.add(now - 7200.0, now - 3600.0, &[0.0, 0.0, 0.8, 0.0]);
+		g.hist.add(now - 7200.0, now - 3600.0, &[0.0, 0.0, 0.8, 0.0]);
 		g.hist.add(now - 3600.0, now, &[0.0, 0.0, 0.1, 0.0]);
 		g
 	}
@@ -1482,10 +1255,7 @@ mod tests {
 		// 130 px wide, 1 px border: 128 columns, as render would draw them
 		let (w, h) = (130, 20);
 		let (a, b) = g.span_at(1, w, h, 1).unwrap();
-		assert!(
-			near_secs(a, g.hist.first().unwrap()),
-			"left edge is the first sample"
-		);
+		assert!(near_secs(a, g.hist.first().unwrap()), "left edge is the first sample");
 		assert!(b > a);
 		let (a, b) = g.span_at(128, w, h, 1).unwrap();
 		assert!(near_secs(b, g.hist.last().unwrap()), "right edge is now");
@@ -1508,25 +1278,14 @@ mod tests {
 	#[test]
 	#[cfg_attr(miri, ignore = "Miri runs too slow for the real clock's margins")]
 	fn still_pointer_keeps_age() {
-		let mut g = Graph::new(
-			Look {
-				time: Timing::Linear,
-				sample_ms: 500,
-				said: Said::Ago,
-				..Look::default()
-			}
-			.with(Which::Cpu, |e| e.sample = 100),
-		);
+		let mut g = Graph::new(Look { time: Timing::Linear, sample_ms: 500, said: Said::Ago, ..Look::default() }.with(Which::Cpu, |e| e.sample = 100));
 		let now = g.now();
 		g.hist.add(now - 300.0, now, &[0.1; 4]);
 		// 128 columns of 0.5 s: column 65 is 31.75 s back, clear of a rounding edge
 		let (w, h) = (130, 20);
 		let age = |g: &Graph| {
 			let (a, b) = g.span_at(65, w, h, 1).unwrap();
-			(
-				f64::midpoint(a, b),
-				g.hist.last().unwrap() - f64::midpoint(a, b),
-			)
+			(f64::midpoint(a, b), g.hist.last().unwrap() - f64::midpoint(a, b))
 		};
 		let (t0, age0) = age(&g);
 		let tip0 = g.hover_tip(65, w, h, 1);
@@ -1535,16 +1294,10 @@ mod tests {
 			let from = g.hist.last().unwrap();
 			g.skip(1.0);
 			g.hist.add(from, from + 1.0, &[0.1; 4]);
-			assert!(
-				near_secs(age(&g).1, age0),
-				"the column under the line is a fixed age"
-			);
+			assert!(near_secs(age(&g).1, age0), "the column under the line is a fixed age");
 			assert!(g.hover_tip(65, w, h, 1).starts_with("31 sec ago\n"));
 		}
-		assert!(
-			near_secs(age(&g).0 - t0, 4.0),
-			"the clock time under the line moves on with each sample"
-		);
+		assert!(near_secs(age(&g).0 - t0, 4.0), "the clock time under the line moves on with each sample");
 	}
 
 	fn near_secs(a: f64, b: f64) -> bool {
@@ -1554,20 +1307,7 @@ mod tests {
 	// Test ID: df3e4
 	#[test]
 	fn frame_split_30_to_60() {
-		for (hz, apart) in [
-			(60.0, 1),
-			(59.94, 1),
-			(60.0024, 1),
-			(75.0, 2),
-			(120.0, 2),
-			(144.0, 3),
-			(165.0, 3),
-			(240.0, 4),
-			(360.0, 6),
-			(30.0, 1),
-			(0.0, 1),
-			(f64::NAN, 1),
-		] {
+		for (hz, apart) in [(60.0, 1), (59.94, 1), (60.0024, 1), (75.0, 2), (120.0, 2), (144.0, 3), (165.0, 3), (240.0, 4), (360.0, 6), (30.0, 1), (0.0, 1), (f64::NAN, 1)] {
 			assert_eq!(Pace::UpTo60.frames_apart(hz), apart, "{hz} Hz");
 		}
 		for hz in 60..=500 {
@@ -1579,36 +1319,13 @@ mod tests {
 	// Test ID: df3me
 	#[test]
 	fn quarter_pace_24_to_50() {
-		for (hz, apart) in [
-			(60.0, 2),
-			(59.94, 2),
-			(75.0, 3),
-			(90.0, 3),
-			(95.9, 4),
-			(99.99, 4),
-			(100.0, 4),
-			(120.0, 4),
-			(144.0, 4),
-			(165.0, 4),
-			(200.01, 4),
-			(240.0, 5),
-			(360.0, 8),
-			(48.0, 2),
-			(30.0, 1),
-			(24.0, 1),
-			(20.0, 1),
-			(0.0, 1),
-			(f64::NAN, 1),
-		] {
+		for (hz, apart) in [(60.0, 2), (59.94, 2), (75.0, 3), (90.0, 3), (95.9, 4), (99.99, 4), (100.0, 4), (120.0, 4), (144.0, 4), (165.0, 4), (200.01, 4), (240.0, 5), (360.0, 8), (48.0, 2), (30.0, 1), (24.0, 1), (20.0, 1), (0.0, 1), (f64::NAN, 1)] {
 			assert_eq!(Pace::Quarter.frames_apart(hz), apart, "{hz} Hz");
 		}
 		for hz in 48..=1000 {
 			let apart = Pace::Quarter.frames_apart(f64::from(hz));
 			let fps = f64::from(hz) / f64::from(apart);
-			assert!(
-				(23.75..=50.5).contains(&fps),
-				"{hz} Hz draws {fps} a second"
-			);
+			assert!((23.75..=50.5).contains(&fps), "{hz} Hz draws {fps} a second");
 			if (96..=200).contains(&hz) {
 				assert_eq!(apart, 4, "{hz} Hz");
 			}
@@ -1619,14 +1336,7 @@ mod tests {
 	#[test]
 	#[cfg_attr(miri, ignore = "Miri runs too slow for the real clock's margins")]
 	fn slide_steady_gap_jumps() {
-		let look = |motion| {
-			Look {
-				motion,
-				sample_ms: 1000,
-				..Look::default()
-			}
-			.with(Which::Mem, |e| e.sample = 100)
-		};
+		let look = |motion| Look { motion, sample_ms: 1000, ..Look::default() }.with(Which::Mem, |e| e.sample = 100);
 		let near = |a: f64, b: f64| (a - b).abs() < 0.02;
 		// memory, since CPU reads nothing when no real time went by
 		let mut g = Graph::with(look(Motion::On), MemoryReader::default());
@@ -1638,16 +1348,10 @@ mod tests {
 		let (from, _) = g.slide.unwrap();
 		let last = g.hist.last().unwrap();
 		assert!(near(last - from, 1.0));
-		assert!(
-			near(g.edge().unwrap(), from),
-			"it starts where it was drawn"
-		);
+		assert!(near(g.edge().unwrap(), from), "it starts where it was drawn");
 		assert!(g.sliding() && g.moving());
 		g.skip(0.5);
-		assert!(
-			near(g.edge().unwrap(), from + 0.5),
-			"half way at half the time"
-		);
+		assert!(near(g.edge().unwrap(), from + 0.5), "half way at half the time");
 		g.skip(0.5);
 		assert_eq!(g.edge(), Some(last));
 		assert!(!g.sliding());
@@ -1670,18 +1374,7 @@ mod tests {
 	#[test]
 	#[cfg_attr(miri, ignore = "Miri runs too slow for the real clock's margins")]
 	fn right_column_fills_tip() {
-		let mut g = Graph::new(
-			Look {
-				motion: Motion::On,
-				time: Timing::Linear,
-				sample_ms: 1000,
-				spikes: 0.0,
-				blur_x: 0.0,
-				blur_y: 0.0,
-				..Look::default()
-			}
-			.with(Which::Cpu, |e| e.sample = 100),
-		);
+		let mut g = Graph::new(Look { motion: Motion::On, time: Timing::Linear, sample_ms: 1000, spikes: 0.0, blur_x: 0.0, blur_y: 0.0, ..Look::default() }.with(Which::Cpu, |e| e.sample = 100));
 		let now = g.now();
 		g.hist.add(now - 10.0, now - 1.0, &[0.0; 4]);
 		g.hist.add(now - 1.0, now, &[1.0, 0.0, 0.0, 0.0]);
@@ -1697,10 +1390,7 @@ mod tests {
 		g.skip(0.5);
 		let half = column(&mut g);
 		let (a, b) = g.span_at(right, w, h, 1).unwrap();
-		assert!(
-			(b - (now - 0.5)).abs() < 0.02 && (b - a - 1.0).abs() < 1e-6,
-			"{a} {b}"
-		);
+		assert!((b - (now - 0.5)).abs() < 0.02 && (b - a - 1.0).abs() < 1e-6, "{a} {b}");
 		g.skip(0.6);
 		let end = column(&mut g);
 		let user = end[end.len() - 1];
@@ -1708,11 +1398,7 @@ mod tests {
 		assert_eq!(filled(&start), 0, "{start:x?}");
 		// half in, it's drawn full height at about half strength
 		let red = |p: u32| (p >> 16) & 0xff;
-		assert!(
-			half.iter()
-				.all(|&p| p != user && (0x70..0xb0).contains(&red(p))),
-			"{half:x?}"
-		);
+		assert!(half.iter().all(|&p| p != user && (0x70..0xb0).contains(&red(p))), "{half:x?}");
 		assert!(filled(&end) >= 17, "{end:x?}");
 	}
 
@@ -1722,10 +1408,7 @@ mod tests {
 		let g = Graph::new(Look::default());
 		assert_eq!(g.span_at(5, 130, 20, 1), None);
 		assert_eq!(g.hover_tip(5, 130, 20, 1), "CPU");
-		let mut g = Graph::new(Look {
-			time: Timing::Linear,
-			..Look::default()
-		});
+		let mut g = Graph::new(Look { time: Timing::Linear, ..Look::default() });
 		let now = g.now();
 		g.hist.add(now - 10.0, now, &[0.1; 4]);
 		// linear at 1000 ms covers 128 s, so the left edge is before the first sample
@@ -1757,10 +1440,7 @@ mod tests {
 	}
 
 	fn scratch(name: &str) -> std::path::PathBuf {
-		std::env::temp_dir().join(format!(
-			"test_tukzmon_graph_{}_{name}.hist",
-			std::process::id()
-		))
+		std::env::temp_dir().join(format!("test_tukzmon_graph_{}_{name}.hist", std::process::id()))
 	}
 
 	// Test ID: decbp
@@ -1776,10 +1456,7 @@ mod tests {
 		std::thread::sleep(std::time::Duration::from_millis(30));
 		let mut back = Graph::new(Look::default());
 		back.load(&path).unwrap();
-		assert_eq!(
-			(back.hist.first(), back.hist.last()),
-			(Some(first), Some(last))
-		);
+		assert_eq!((back.hist.first(), back.hist.last()), (Some(first), Some(last)));
 		// the first read after a load only primes, so the time between is a gap
 		back.sample();
 		assert_eq!(back.hist.last(), Some(last));
@@ -1814,10 +1491,7 @@ mod tests {
 		g.sample();
 		let had = g.hist.last().unwrap();
 		g.wall_shift = 3600.0;
-		assert!(
-			(g.now() - g.wall()).abs() < 0.01,
-			"tips go by the wall clock"
-		);
+		assert!((g.now() - g.wall()).abs() < 0.01, "tips go by the wall clock");
 		g.sample();
 		assert_eq!(g.hist.last(), Some(had), "the first read after only primes");
 		g.skip(1.0);
@@ -1875,14 +1549,10 @@ mod tests {
 		let path = scratch("trim");
 		let mut g = Graph::new(Look::default());
 		let now = g.now();
-		g.hist
-			.add(now - 3.0 * 86400.0, now - 3.0 * 86400.0 + 60.0, &[0.1; 4]);
+		g.hist.add(now - 3.0 * 86400.0, now - 3.0 * 86400.0 + 60.0, &[0.1; 4]);
 		g.hist.add(now - 60.0, now - 59.0, &[0.2; 4]);
 		g.save(&path).unwrap();
-		let mut back = Graph::new(Look {
-			max_age: 86400,
-			..Look::default()
-		});
+		let mut back = Graph::new(Look { max_age: 86400, ..Look::default() });
 		back.load(&path).unwrap();
 		assert!(back.hist.first().unwrap() > now - 86401.0);
 		assert_eq!(back.hist.last(), Some(now - 59.0));

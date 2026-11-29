@@ -23,22 +23,13 @@ fn hidden_graphs_release_nvidia() {
 		// NVML isn't asked, so nothing would be open to count
 		return;
 	}
-	let nvidia_files = || {
-		std::fs::read_dir("/proc/self/fd")
-			.unwrap()
-			.filter_map(|e| std::fs::read_link(e.ok()?.path()).ok())
-			.filter(|p| p.to_string_lossy().starts_with("/dev/nvidia"))
-			.count()
-	};
+	let nvidia_files = || std::fs::read_dir("/proc/self/fd").unwrap().filter_map(|e| std::fs::read_link(e.ok()?.path()).ok()).filter(|p| p.to_string_lossy().starts_with("/dev/nvidia")).count();
 	let mut g = Graphs::new(shown(false));
 	assert_eq!(nvidia_files(), 0);
 	g.set_look(shown(true), None).unwrap();
 	g.sample();
 	let open = nvidia_files();
-	assert!(
-		open == 0 || g.has(Which::Gpu),
-		"{open} open with no GPU graph"
-	);
+	assert!(open == 0 || g.has(Which::Gpu), "{open} open with no GPU graph");
 	g.set_look(shown(false), None).unwrap();
 	assert_eq!(nvidia_files(), 0, "{open} were open while shown");
 	g.set_look(shown(true), None).unwrap();

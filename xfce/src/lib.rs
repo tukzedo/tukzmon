@@ -124,11 +124,7 @@ fn to_syslog(line: &str) {
 
 /// The text a panic was given, as panic! and the std asserts make it.
 fn panic_text(payload: &(dyn Any + Send)) -> &str {
-	payload
-		.downcast_ref::<&str>()
-		.copied()
-		.or_else(|| payload.downcast_ref::<String>().map(String::as_str))
-		.unwrap_or("a panic")
+	payload.downcast_ref::<&str>().copied().or_else(|| payload.downcast_ref::<String>().map(String::as_str)).unwrap_or("a panic")
 }
 
 /// One line per panic through complain, rather than std's 3 on stderr alone.
@@ -137,14 +133,8 @@ fn report_panics() {
 	static ONCE: std::sync::Once = std::sync::Once::new();
 	ONCE.call_once(|| {
 		std::panic::set_hook(Box::new(|info| {
-			let at = info
-				.location()
-				.map(|l| format!(" at {}:{}", l.file(), l.line()))
-				.unwrap_or_default();
-			complain(format_args!(
-				"stopped by a bug{at}: {}",
-				panic_text(info.payload()).replace('\n', " ")
-			));
+			let at = info.location().map(|l| format!(" at {}:{}", l.file(), l.line())).unwrap_or_default();
+			complain(format_args!("stopped by a bug{at}: {}", panic_text(info.payload()).replace('\n', " ")));
 		}));
 	});
 }
@@ -152,11 +142,7 @@ fn report_panics() {
 /// Runs a handler's body on the Plugin at `data`, or `stopped` once a panic
 /// has stopped the item. A panic stops only this item. Otherwise on Wayland
 /// it would take down the panel and every plugin in it.
-fn guarded<R>(
-	data: *mut c_void,
-	stopped: impl FnOnce(&str) -> R,
-	body: impl FnOnce(&mut Plugin) -> R,
-) -> R {
+fn guarded<R>(data: *mut c_void, stopped: impl FnOnce(&str) -> R, body: impl FnOnce(&mut Plugin) -> R) -> R {
 	// SAFETY: data is the Plugin the handler was connected with, alive until
 	// free-data.
 	let p = unsafe { &mut *data.cast::<Plugin>() };
@@ -178,11 +164,7 @@ fn read_look(path: &Path, unreadable: &mut Option<String>, session: Session) -> 
 			Some(Look { session, ..look })
 		}
 		Err(e) => {
-			let what = format!(
-				"can't read {}: {}",
-				path.display(),
-				tukzmon_core::plain_error(&e)
-			);
+			let what = format!("can't read {}: {}", path.display(), tukzmon_core::plain_error(&e));
 			if unreadable.as_ref() != Some(&what) {
 				complain(format_args!("{what}"));
 			}
@@ -192,8 +174,7 @@ fn read_look(path: &Path, unreadable: &mut Option<String>, session: Session) -> 
 	}
 }
 
-// with the size, since a file watch can wake on a write still under way, and
-// the rest of it may come within the same tick of the file clock
+/// The mtime with the size, since a file watch can wake on a write still under way, and the rest of it may come within the same tick of the file clock.
 fn modified(p: &Path) -> Option<(SystemTime, u64)> {
 	let m = std::fs::metadata(p).ok()?;
 	Some((m.modified().ok()?, m.len()))
@@ -221,14 +202,7 @@ impl Plugin {
 
 	fn start_frames(&mut self) {
 		// SAFETY: as start_timer, and quiet stops this one too.
-		self.frame = unsafe {
-			gtk_widget_add_tick_callback(
-				self.area,
-				frame,
-				std::ptr::from_mut(self).cast(),
-				std::ptr::null(),
-			)
-		};
+		self.frame = unsafe { gtk_widget_add_tick_callback(self.area, frame, std::ptr::from_mut(self).cast(), std::ptr::null()) };
 	}
 
 	/// The next draw a period after `from`, or after now where that's past,
@@ -282,16 +256,8 @@ impl Plugin {
 		// every screen.
 		let mhz = unsafe {
 			let window = gtk_widget_get_window(self.area);
-			let monitor = if window.is_null() {
-				std::ptr::null_mut()
-			} else {
-				gdk_display_get_monitor_at_window(gtk_widget_get_display(self.area), window)
-			};
-			if monitor.is_null() {
-				0
-			} else {
-				gdk_monitor_get_refresh_rate(monitor)
-			}
+			let monitor = if window.is_null() { std::ptr::null_mut() } else { gdk_display_get_monitor_at_window(gtk_widget_get_display(self.area), window) };
+			if monitor.is_null() { 0 } else { gdk_monitor_get_refresh_rate(monitor) }
 		};
 		self.monitor = Some((mhz, Instant::now()));
 		mhz
@@ -300,11 +266,7 @@ impl Plugin {
 	/// Logged, and kept for the tip, since a restarted panel's stderr is
 	/// /dev/null.
 	fn history_trouble(&mut self, doing: &str, e: &std::io::Error) {
-		let what = format!(
-			"can't {doing} {}: {}",
-			self.history.display(),
-			tukzmon_core::plain_error(e)
-		);
+		let what = format!("can't {doing} {}: {}", self.history.display(), tukzmon_core::plain_error(e));
 		complain(format_args!("{what}"));
 		self.trouble = Some(what);
 	}
@@ -332,14 +294,11 @@ impl Plugin {
 
 	/// The graphs' tip, with any settings or history trouble under it.
 	fn tip(&self, graphs: String) -> String {
+		use std::fmt::Write as _;
 		let mut tip = graphs;
-		for (head, t) in [
-			("Settings", &self.unreadable),
-			("History", &self.trouble),
-			("Properties", &self.properties),
-		] {
+		for (head, t) in [("Settings", &self.unreadable), ("History", &self.trouble), ("Properties", &self.properties)] {
 			if let Some(t) = t {
-				tip = format!("{tip}\n\n{head}: {t}");
+				let _ = write!(tip, "\n\n{head}: {t}");
 			}
 		}
 		tip
@@ -397,8 +356,7 @@ impl Plugin {
 		self.locks.draw();
 		self.start_timer(next);
 		// a still pointer's time moves on too
-		(!self.locks.hidden() && self.graphs.hovered() && self.moved_at.elapsed() >= TIP_SHOWN)
-			.then_some(self.area)
+		(!self.locks.hidden() && self.graphs.hovered() && self.moved_at.elapsed() >= TIP_SHOWN).then_some(self.area)
 	}
 
 	/// Forgets a settings window that closed, and says so in the tip when it
@@ -432,21 +390,14 @@ impl Plugin {
 	fn open_settings(&mut self, program: &Path) {
 		self.reap_settings();
 		if self.settings.is_none() {
-			self.settings = windows_on(&self.config)
-				.first()
-				.copied()
-				.map(SettingsWindow::Stray);
+			self.settings = windows_on(&self.config).first().copied().map(SettingsWindow::Stray);
 		}
 		if let Some(pid) = self.settings.as_ref().map(SettingsWindow::pid) {
 			let shown = wake(pid) && std::env::var_os("WAYLAND_DISPLAY").is_none();
 			self.properties = (!shown).then(|| "its window is open already".into());
 			return;
 		}
-		match Command::new(program)
-			.arg("--config")
-			.arg(&self.config)
-			.spawn()
-		{
+		match Command::new(program).arg("--config").arg(&self.config).spawn() {
 			Ok(child) => {
 				self.settings = Some(SettingsWindow::Ours(child));
 				self.properties = None;
@@ -480,10 +431,7 @@ impl Plugin {
 			return;
 		}
 		self.session = session;
-		self.show(Look {
-			session,
-			..self.graphs.look().clone()
-		});
+		self.show(Look { session, ..self.graphs.look().clone() });
 	}
 
 	fn show(&mut self, look: Look) {
@@ -497,7 +445,8 @@ impl Plugin {
 			if keep.0 && (!keep.1 || dropped) {
 				self.save_history();
 			}
-			let from = keep.1.then_some(self.history.as_path());
+			// turned on, load_history below reads it for every graph
+			let from = (keep == (true, true)).then_some(self.history.as_path());
 			if let Err(e) = self.graphs.set_look(look, from) {
 				self.history_trouble("read", &e);
 			}
@@ -560,11 +509,7 @@ impl Plugin {
 /// # Safety
 ///
 /// `data` must outlive the monitor, which [`unwatch`] ends.
-unsafe fn watch(
-	path: &Path,
-	changed: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, c_int, *mut c_void),
-	data: *mut c_void,
-) -> *mut c_void {
+unsafe fn watch(path: &Path, changed: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, c_int, *mut c_void), data: *mut c_void) -> *mut c_void {
 	let Ok(c) = CString::new(path.as_os_str().as_bytes()) else {
 		return std::ptr::null_mut();
 	};
@@ -588,11 +533,7 @@ unsafe fn watch(
 /// # Safety
 ///
 /// As for [`watch`].
-unsafe fn watch_settings(
-	path: &Path,
-	changed: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, c_int, *mut c_void),
-	data: *mut c_void,
-) -> Vec<*mut c_void> {
+unsafe fn watch_settings(path: &Path, changed: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, c_int, *mut c_void), data: *mut c_void) -> Vec<*mut c_void> {
 	let end = config::through_links(path);
 	// SAFETY: as said above.
 	let mut watches = vec![unsafe { watch(path, changed, data) }];
@@ -603,6 +544,8 @@ unsafe fn watch_settings(
 	watches
 }
 
+/// Stops a file watch from [`watch`].
+///
 /// # Safety
 ///
 /// `monitor` is from [`watch`], or null, and isn't used again.
@@ -618,13 +561,7 @@ unsafe fn unwatch(monitor: *mut c_void) {
 
 /// A save in the settings window, or Reset history, shows at once rather than
 /// at the next graph's read, which can be a minute away.
-unsafe extern "C" fn changed(
-	_monitor: *mut c_void,
-	_file: *mut c_void,
-	_other: *mut c_void,
-	_event: c_int,
-	data: *mut c_void,
-) {
+unsafe extern "C" fn changed(_monitor: *mut c_void, _file: *mut c_void, _other: *mut c_void, _event: c_int, data: *mut c_void) {
 	requery(guarded(
 		data,
 		|_| None,
@@ -672,13 +609,7 @@ fn draw_graphs(p: &mut Plugin, widget: *mut c_void, cr: *mut c_void) -> Gboolean
 		}
 		let px = p.graphs.render(w as usize, h as usize, scale as usize);
 		// cairo only reads a source surface, so the const cast is fine
-		let surf = cairo_image_surface_create_for_data(
-			px.as_ptr().cast_mut().cast(),
-			CAIRO_FORMAT_ARGB32,
-			w,
-			h,
-			w * 4,
-		);
+		let surf = cairo_image_surface_create_for_data(px.as_ptr().cast_mut().cast(), CAIRO_FORMAT_ARGB32, w, h, w * 4);
 		cairo_surface_set_device_scale(surf, scale as f64, scale as f64);
 		cairo_set_source_surface(cr, surf, 0.0, 0.0);
 		cairo_paint(cr);
@@ -709,11 +640,7 @@ fn pacing(interval_us: i64, presented_us: i64, monitor_mhz: impl FnOnce() -> c_i
 		return Pacing::Frames(1e6 / interval_us as f64);
 	}
 	let mhz = monitor_mhz();
-	Pacing::Timer(if mhz > 0 {
-		f64::from(mhz) / 1000.0
-	} else {
-		60.0
-	})
+	Pacing::Timer(if mhz > 0 { f64::from(mhz) / 1000.0 } else { 60.0 })
 }
 
 // On the screen's own frames, so a slide doesn't beat against them.
@@ -783,19 +710,12 @@ extern "C" fn motion(widget: *mut c_void, event: *mut c_void, data: *mut c_void)
 			// SAFETY: event is the motion event GTK is handing us, and widget its widget.
 			let (got, scale, w, h) = unsafe {
 				gdk_event_request_motions(event);
-				(
-					gdk_event_get_coords(event, &raw mut x, &raw mut y) != 0,
-					gtk_widget_get_scale_factor(widget).max(1) as usize,
-					gtk_widget_get_allocated_width(widget).max(0) as usize,
-					gtk_widget_get_allocated_height(widget).max(0) as usize,
-				)
+				(gdk_event_get_coords(event, &raw mut x, &raw mut y) != 0, gtk_widget_get_scale_factor(widget).max(1) as usize, gtk_widget_get_allocated_width(widget).max(0) as usize, gtk_widget_get_allocated_height(widget).max(0) as usize)
 			};
 			if got {
 				p.moved_at = Instant::now();
 				let px = |v: f64| v.max(0.0).floor() as usize * scale;
-				if p.graphs
-					.hover(Some((px(x), px(y))), w * scale, h * scale, scale)
-				{
+				if p.graphs.hover(Some((px(x), px(y))), w * scale, h * scale, scale) {
 					// SAFETY: widget is live for this event.
 					unsafe { gtk_widget_queue_draw(widget) };
 				}
@@ -819,34 +739,15 @@ extern "C" fn leave(widget: *mut c_void, _event: *mut c_void, data: *mut c_void)
 	)
 }
 
-extern "C" fn query_tooltip(
-	widget: *mut c_void,
-	x: c_int,
-	y: c_int,
-	keyboard: Gboolean,
-	tooltip: *mut c_void,
-	data: *mut c_void,
-) -> Gboolean {
+extern "C" fn query_tooltip(widget: *mut c_void, x: c_int, y: c_int, keyboard: Gboolean, tooltip: *mut c_void, data: *mut c_void) -> Gboolean {
 	let tip = guarded(
 		data,
 		|why| format!("tukzmon stopped after a bug: {why}\nRestart the panel to start it again."),
 		|p| {
 			let graphs = if keyboard == 0 {
 				// SAFETY: widget is the live drawing area GTK is asking about.
-				let (scale, w, h) = unsafe {
-					(
-						gtk_widget_get_scale_factor(widget).max(1),
-						gtk_widget_get_allocated_width(widget).max(0),
-						gtk_widget_get_allocated_height(widget).max(0),
-					)
-				};
-				p.graphs.hover_tip(
-					(x.max(0) * scale) as usize,
-					(y.max(0) * scale) as usize,
-					(w * scale) as usize,
-					(h * scale) as usize,
-					scale as usize,
-				)
+				let (scale, w, h) = unsafe { (gtk_widget_get_scale_factor(widget).max(1), gtk_widget_get_allocated_width(widget).max(0), gtk_widget_get_allocated_height(widget).max(0)) };
+				p.graphs.hover_tip((x.max(0) * scale) as usize, (y.max(0) * scale) as usize, (w * scale) as usize, (h * scale) as usize, scale as usize)
 			} else {
 				p.graphs.tooltip()
 			};
@@ -877,11 +778,7 @@ fn settings_program() -> PathBuf {
 	let found = unsafe { dladdr(settings_program as *const c_void, &raw mut info) } != 0;
 	if found && !info.dli_fname.is_null() {
 		// SAFETY: dladdr gives a NUL-terminated path that lives as long as the library.
-		let lib = PathBuf::from(
-			unsafe { CStr::from_ptr(info.dli_fname) }
-				.to_string_lossy()
-				.into_owned(),
-		);
+		let lib = PathBuf::from(OsStr::from_bytes(unsafe { CStr::from_ptr(info.dli_fname) }.to_bytes()));
 		if let Some(dir) = lib.canonicalize().ok().as_deref().and_then(Path::parent) {
 			let beside = dir.join("tukzmon-settings");
 			if beside.is_file() {
@@ -897,11 +794,7 @@ fn windows_on(config: &Path) -> Vec<u32> {
 	let (Ok(me), Ok(all)) = (std::fs::metadata("/proc/self"), std::fs::read_dir("/proc")) else {
 		return Vec::new();
 	};
-	all.filter_map(Result::ok)
-		.filter(|e| e.metadata().is_ok_and(|m| m.uid() == me.uid()))
-		.filter_map(|e| e.file_name().to_str()?.parse().ok())
-		.filter(|&pid| edits(pid, config))
-		.collect()
+	all.filter_map(Result::ok).filter(|e| e.metadata().is_ok_and(|m| m.uid() == me.uid())).filter_map(|e| e.file_name().to_str()?.parse().ok()).filter(|&pid| edits(pid, config)).collect()
 }
 
 /// Asks the settings window in process `pid` to come to the front. SIGUSR1
@@ -932,9 +825,7 @@ fn edits(pid: u32, config: &Path) -> bool {
 		return false;
 	};
 	let mut args = line.split(|&b| b == 0);
-	args.next()
-		.is_some_and(|a| Path::new(OsStr::from_bytes(a)).ends_with("tukzmon-settings"))
-		&& args.skip_while(|&a| a != b"--config").nth(1) == Some(config.as_os_str().as_bytes())
+	args.next().is_some_and(|a| Path::new(OsStr::from_bytes(a)).ends_with("tukzmon-settings")) && args.skip_while(|&a| a != b"--config").nth(1) == Some(config.as_os_str().as_bytes())
 }
 
 /// The panel's own file for the item, `xfce4/panel/<name>-<id>.rc`.
@@ -976,6 +867,11 @@ extern "C" fn free_data(_plugin: *mut c_void, data: *mut c_void) {
 	);
 	// SAFETY: data came from Box::into_raw in realize, and this is its last use.
 	let mut p = unsafe { Box::from_raw(data.cast::<Plugin>()) };
+	// a signal during teardown, such as a leave, mustn't reach the freed item
+	for obj in [p.xpp, p.area].into_iter().filter(|o| !o.is_null()) {
+		// SAFETY: both are live until the panel drops the item, which is after this.
+		unsafe { g_signal_handlers_disconnect_matched(obj, G_SIGNAL_MATCH_DATA, 0, 0, std::ptr::null_mut(), std::ptr::null(), data) };
+	}
 	p.quiet();
 }
 
@@ -997,10 +893,7 @@ impl Plugin {
 			None => complain(format_args!("no panel file for item {id}")),
 		}
 		if let Err(e) = config::start_from(&config, &config::config_file()) {
-			complain(format_args!(
-				"can't start {} from the shared file: {e}",
-				config.display()
-			));
+			complain(format_args!("can't start {} from the shared file: {e}", config.display()));
 		}
 		// so the reset mark's folder can be watched from the start
 		if let Err(e) = std::fs::create_dir_all(&data) {
@@ -1015,35 +908,7 @@ impl Plugin {
 			Some(_) => modified(&config),
 			None => Some((SystemTime::UNIX_EPOCH, u64::MAX)),
 		};
-		let mut p = Plugin {
-			xpp: plugin,
-			area: std::ptr::null_mut(),
-			graphs: Graphs::new(look.unwrap_or_else(|| Look {
-				session,
-				..Look::default()
-			})),
-			timer: 0,
-			frame: 0,
-			pacer: 0,
-			paced_due: Instant::now(),
-			monitor: None,
-			config_time,
-			config,
-			settings: None,
-			properties: None,
-			history,
-			reset: keep::ResetWatch::new(&data),
-			watches: Vec::new(),
-			saved_at: Instant::now(),
-			moved_at: Instant::now(),
-			removed: false,
-			trouble: None,
-			unreadable,
-			session,
-			watch,
-			locks: lock::Locks::none(),
-			stopped: None,
-		};
+		let mut p = Plugin { xpp: plugin, area: std::ptr::null_mut(), graphs: Graphs::new(look.unwrap_or_else(|| Look { session, ..Look::default() })), timer: 0, frame: 0, pacer: 0, paced_due: Instant::now(), monitor: None, config_time, config, settings: None, properties: None, history, reset: keep::ResetWatch::new(&data), watches: Vec::new(), saved_at: Instant::now(), moved_at: Instant::now(), removed: false, trouble: None, unreadable, session, watch, locks: lock::Locks::none(), stopped: None };
 		if p.graphs.look().keep {
 			p.load_history();
 		}
@@ -1061,42 +926,16 @@ impl Plugin {
 			gtk_container_add(plugin, self.area);
 			// the area has a window of its own, so clicks stop there unless it takes
 			// them and hands right-clicks on to the panel's menu
-			gtk_widget_add_events(
-				self.area,
-				GDK_BUTTON_PRESS_MASK
-					| GDK_BUTTON_RELEASE_MASK
-					| GDK_POINTER_MOTION_MASK
-					| GDK_LEAVE_NOTIFY_MASK,
-			);
+			gtk_widget_add_events(self.area, GDK_BUTTON_PRESS_MASK | GDK_BUTTON_RELEASE_MASK | GDK_POINTER_MOTION_MASK | GDK_LEAVE_NOTIFY_MASK);
 			xfce_panel_plugin_add_action_widget(plugin, self.area);
 			gtk_widget_set_has_tooltip(self.area, 1);
 			connect(self.area, c"draw", draw as *const c_void, data);
-			connect(
-				self.area,
-				c"motion-notify-event",
-				motion as *const c_void,
-				data,
-			);
-			connect(
-				self.area,
-				c"leave-notify-event",
-				leave as *const c_void,
-				data,
-			);
-			connect(
-				self.area,
-				c"query-tooltip",
-				query_tooltip as *const c_void,
-				data,
-			);
+			connect(self.area, c"motion-notify-event", motion as *const c_void, data);
+			connect(self.area, c"leave-notify-event", leave as *const c_void, data);
+			connect(self.area, c"query-tooltip", query_tooltip as *const c_void, data);
 			connect(plugin, c"size-changed", size_changed as *const c_void, data);
 			connect(plugin, c"mode-changed", mode_changed as *const c_void, data);
-			connect(
-				plugin,
-				c"configure-plugin",
-				configure as *const c_void,
-				data,
-			);
+			connect(plugin, c"configure-plugin", configure as *const c_void, data);
 			connect(plugin, c"removed", removed as *const c_void, data);
 			xfce_panel_plugin_menu_show_configure(plugin);
 			// before anything below can panic, so a stopped item's tip shows
@@ -1115,12 +954,7 @@ impl Plugin {
 /// # Safety
 ///
 /// `instance` must be a `GObject` and `cb` a function matching the signal.
-unsafe fn connect(
-	instance: *mut c_void,
-	signal: &CStr,
-	cb: *const c_void,
-	data: *mut c_void,
-) -> c_ulong {
+unsafe fn connect(instance: *mut c_void, signal: &CStr, cb: *const c_void, data: *mut c_void) -> c_ulong {
 	// SAFETY: passed through from the caller.
 	unsafe { g_signal_connect_data(instance, signal.as_ptr(), cb, data, std::ptr::null(), 0) }
 }
@@ -1128,15 +962,7 @@ unsafe fn connect(
 extern "C" fn realize(plugin: *mut c_void, _data: *mut c_void) {
 	// SAFETY: plugin is the instance this handler was connected to.
 	unsafe {
-		g_signal_handlers_disconnect_matched(
-			plugin,
-			G_SIGNAL_MATCH_FUNC,
-			0,
-			0,
-			std::ptr::null_mut(),
-			realize as *const c_void,
-			std::ptr::null_mut(),
-		);
+		g_signal_handlers_disconnect_matched(plugin, G_SIGNAL_MATCH_FUNC, 0, 0, std::ptr::null_mut(), realize as *const c_void, std::ptr::null_mut());
 	}
 	// a panic here leaves the item empty, with nothing to free
 	let Ok(p) = catch_unwind(|| Plugin::new(plugin)) else {
@@ -1156,39 +982,12 @@ extern "C" fn realize(plugin: *mut c_void, _data: *mut c_void) {
 ///
 /// Called by the panel with its own valid strings.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn xfce_panel_module_construct(
-	name: *const c_char,
-	unique_id: c_int,
-	display_name: *const c_char,
-	comment: *const c_char,
-	arguments: *mut *mut c_char,
-	_screen: *mut c_void,
-) -> *mut c_void {
+pub unsafe extern "C" fn xfce_panel_module_construct(name: *const c_char, unique_id: c_int, display_name: *const c_char, comment: *const c_char, arguments: *mut *mut c_char, _screen: *mut c_void) -> *mut c_void {
 	report_panics();
 	// SAFETY: the property list matches XfcePanelPlugin's, ended by NULL.
 	unsafe {
-		let plugin = g_object_new(
-			xfce_panel_plugin_get_type(),
-			c"name".as_ptr(),
-			name,
-			c"unique-id".as_ptr(),
-			unique_id,
-			c"display-name".as_ptr(),
-			display_name,
-			c"comment".as_ptr(),
-			comment,
-			c"arguments".as_ptr(),
-			arguments,
-			std::ptr::null::<c_char>(),
-		);
-		g_signal_connect_data(
-			plugin,
-			c"realize".as_ptr(),
-			realize as *const c_void,
-			std::ptr::null_mut(),
-			std::ptr::null(),
-			G_CONNECT_AFTER,
-		);
+		let plugin = g_object_new(xfce_panel_plugin_get_type(), c"name".as_ptr(), name, c"unique-id".as_ptr(), unique_id, c"display-name".as_ptr(), display_name, c"comment".as_ptr(), comment, c"arguments".as_ptr(), arguments, std::ptr::null::<c_char>());
+		g_signal_connect_data(plugin, c"realize".as_ptr(), realize as *const c_void, std::ptr::null_mut(), std::ptr::null(), G_CONNECT_AFTER);
 		plugin
 	}
 }
@@ -1208,40 +1007,14 @@ mod tests {
 	fn plugin(dir: &Path, config: &Path, history: &Path) -> *mut c_void {
 		let look = tukzmon_core::config::Look::default();
 		assert!(look.keep, "free-data saves only when kept");
-		let p = Box::new(super::Plugin {
-			xpp: std::ptr::null_mut(),
-			area: std::ptr::null_mut(),
-			graphs: tukzmon_core::graphs::Graphs::new(look),
-			timer: 0,
-			frame: 0,
-			pacer: 0,
-			paced_due: Instant::now(),
-			monitor: None,
-			config: config.to_path_buf(),
-			config_time: None,
-			settings: None,
-			properties: None,
-			history: history.to_path_buf(),
-			reset: keep::ResetWatch::new(dir),
-			watches: Vec::new(),
-			saved_at: Instant::now(),
-			moved_at: Instant::now(),
-			removed: false,
-			trouble: None,
-			unreadable: None,
-			session: tukzmon_core::remote::Session::Local,
-			watch: tukzmon_core::remote::Watch::fixed(tukzmon_core::remote::Session::Local),
-			locks: super::lock::Locks::none(),
-			stopped: None,
-		});
+		let p = Box::new(super::Plugin { xpp: std::ptr::null_mut(), area: std::ptr::null_mut(), graphs: tukzmon_core::graphs::Graphs::new(look), timer: 0, frame: 0, pacer: 0, paced_due: Instant::now(), monitor: None, config: config.to_path_buf(), config_time: None, settings: None, properties: None, history: history.to_path_buf(), reset: keep::ResetWatch::new(dir), watches: Vec::new(), saved_at: Instant::now(), moved_at: Instant::now(), removed: false, trouble: None, unreadable: None, session: tukzmon_core::remote::Session::Local, watch: tukzmon_core::remote::Watch::fixed(tukzmon_core::remote::Session::Local), locks: super::lock::Locks::none(), stopped: None });
 		Box::into_raw(p).cast()
 	}
 
 	// Test ID: dekps
 	#[test]
 	fn history_save_failure_in_tip() {
-		let dir =
-			std::env::temp_dir().join(format!("test_tukzmon_xfce_{}_trouble", std::process::id()));
+		let dir = std::env::temp_dir().join(format!("test_tukzmon_xfce_{}_trouble", std::process::id()));
 		std::fs::create_dir_all(&dir).unwrap();
 		// a file where its folder should be
 		let blocked = dir.join("blocked");
@@ -1259,21 +1032,14 @@ mod tests {
 			let _ = std::fs::remove_file(f);
 		}
 		std::fs::remove_dir(&dir).unwrap();
-		assert!(
-			failed.starts_with("graphs\n\nHistory: can't save ")
-				&& failed.contains(&*blocked.display().to_string()),
-			"{failed}"
-		);
+		assert!(failed.starts_with("graphs\n\nHistory: can't save ") && failed.contains(&*blocked.display().to_string()), "{failed}");
 		assert_eq!(saved, "graphs");
 	}
 
 	// Test ID: dena9
 	#[test]
 	fn unreadable_file_keeps_look() {
-		let dir = std::env::temp_dir().join(format!(
-			"test_tukzmon_xfce_{}_unreadable",
-			std::process::id()
-		));
+		let dir = std::env::temp_dir().join(format!("test_tukzmon_xfce_{}_unreadable", std::process::id()));
 		std::fs::create_dir_all(&dir).unwrap();
 		let own = dir.join("own.shcl");
 		std::fs::write(&own, "cpu:\n\tcolors:\n\t\tuser: \"#123456\"\n").unwrap();
@@ -1291,10 +1057,7 @@ mod tests {
 		std::fs::remove_dir(&own).unwrap();
 		std::fs::write(&own, "cpu:\n\tcolors:\n\t\tuser: \"#654321\"\n").unwrap();
 		p.reload_if_changed();
-		let fixed = (
-			p.graphs.look()[Which::Cpu].colors[2],
-			p.tip("graphs".into()),
-		);
+		let fixed = (p.graphs.look()[Which::Cpu].colors[2], p.tip("graphs".into()));
 		p.removed = true;
 		super::free_data(std::ptr::null_mut(), data);
 		std::fs::remove_file(&own).unwrap();
@@ -1302,19 +1065,14 @@ mod tests {
 		// a color, since a new size would call into the missing widgets
 		let (old, new) = (Rgb(0x12, 0x34, 0x56), Rgb(0x65, 0x43, 0x21));
 		assert_eq!((first, kept), (old, old));
-		assert!(
-			failed.starts_with("graphs\n\nSettings: can't read ")
-				&& failed.contains(&*own.display().to_string()),
-			"{failed}"
-		);
+		assert!(failed.starts_with("graphs\n\nSettings: can't read ") && failed.contains(&*own.display().to_string()), "{failed}");
 		assert_eq!(fixed, (new, "graphs".to_string()));
 	}
 
 	// Test ID: dekpt
 	#[test]
 	fn handler_panic_stops_one_item() {
-		let dir =
-			std::env::temp_dir().join(format!("test_tukzmon_xfce_{}_stopped", std::process::id()));
+		let dir = std::env::temp_dir().join(format!("test_tukzmon_xfce_{}_stopped", std::process::id()));
 		std::fs::create_dir_all(&dir).unwrap();
 		let hist = dir.join("history");
 		let data = plugin(&dir, &dir.join("own.shcl"), &hist);
@@ -1322,10 +1080,7 @@ mod tests {
 		// a handler that ran would call GTK with a null area
 		let ran = super::guarded(data, |_| false, |_| true);
 		assert_eq!(super::tick(data), 0);
-		assert_eq!(
-			super::frame(std::ptr::null_mut(), std::ptr::null_mut(), data),
-			0
-		);
+		assert_eq!(super::frame(std::ptr::null_mut(), std::ptr::null_mut(), data), 0);
 		assert_eq!(super::paced(data), 0);
 		// a stopped item's history isn't saved
 		super::free_data(std::ptr::null_mut(), data);
@@ -1354,9 +1109,7 @@ mod tests {
 	fn handlers_catch_panics() {
 		let mut seen = Vec::new();
 		let mut bare = Vec::new();
-		let code = [include_str!("lib.rs"), include_str!("lock.rs")]
-			.map(|text| text.split("#[cfg(test)]\nmod tests").next().unwrap())
-			.concat();
+		let code = [include_str!("lib.rs"), include_str!("lock.rs")].map(|text| text.split("#[cfg(test)]\nmod tests").next().unwrap()).concat();
 		for part in code.split("extern \"C\" fn ").skip(1) {
 			let name = part.split('(').next().unwrap();
 			// only C calls, before anything of ours runs
@@ -1370,10 +1123,7 @@ mod tests {
 			}
 		}
 		assert!(seen.len() >= 13, "only {seen:?}");
-		assert!(
-			bare.is_empty(),
-			"a panic in these aborts the panel: {bare:?}"
-		);
+		assert!(bare.is_empty(), "a panic in these aborts the panel: {bare:?}");
 	}
 
 	// Test ID: deqvc
@@ -1381,41 +1131,21 @@ mod tests {
 	fn tip_requery_after_release() {
 		let text = include_str!("lib.rs");
 		let code = text.split("#[cfg(test)]\nmod tests").next().unwrap();
-		let fns: Vec<&str> = code
-			.split("\nfn ")
-			.filter(|f| f.contains("gtk_widget_trigger_tooltip_query("))
-			.map(|f| f.split('(').next().unwrap())
-			.collect();
-		assert_eq!(
-			fns,
-			["requery"],
-			"query-tooltip would borrow the Plugin twice"
-		);
+		let fns: Vec<&str> = code.split("\nfn ").filter(|f| f.contains("gtk_widget_trigger_tooltip_query(")).map(|f| f.split('(').next().unwrap()).collect();
+		assert_eq!(fns, ["requery"], "query-tooltip would borrow the Plugin twice");
 		let calls: Vec<&str> = code.split("requery(").skip(1).collect();
 		assert!(calls.len() >= 3, "{}", calls.len());
 		for call in calls {
-			assert!(
-				call.starts_with("guarded(") || call.starts_with("area: "),
-				"requery inside a borrow: {}",
-				&call[..40.min(call.len())]
-			);
+			assert!(call.starts_with("guarded(") || call.starts_with("area: "), "requery inside a borrow: {}", &call[..40.min(call.len())]);
 		}
 	}
 
 	// Test ID: dekpv
 	#[test]
 	fn release_build_unwinds() {
-		let toml =
-			std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../Cargo.toml"))
-				.unwrap();
-		let release = toml
-			.split("\n[")
-			.find(|s| s.starts_with("profile.release]"))
-			.unwrap();
-		let panic: Vec<&str> = release
-			.lines()
-			.filter(|l| l.trim_start().starts_with("panic"))
-			.collect();
+		let toml = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../Cargo.toml")).unwrap();
+		let release = toml.split("\n[").find(|s| s.starts_with("profile.release]")).unwrap();
+		let panic: Vec<&str> = release.lines().filter(|l| l.trim_start().starts_with("panic")).collect();
 		assert_eq!(panic, ["panic = \"unwind\""]);
 	}
 
@@ -1424,17 +1154,10 @@ mod tests {
 	#[cfg_attr(miri, ignore = "GIO is C")]
 	fn reset_mark_calls_back() {
 		static HITS: AtomicUsize = AtomicUsize::new(0);
-		unsafe extern "C" fn hit(
-			_: *mut c_void,
-			_: *mut c_void,
-			_: *mut c_void,
-			_: c_int,
-			_: *mut c_void,
-		) {
+		unsafe extern "C" fn hit(_: *mut c_void, _: *mut c_void, _: *mut c_void, _: c_int, _: *mut c_void) {
 			HITS.fetch_add(1, Ordering::SeqCst);
 		}
-		let dir =
-			std::env::temp_dir().join(format!("test_tukzmon_xfce_{}_watch", std::process::id()));
+		let dir = std::env::temp_dir().join(format!("test_tukzmon_xfce_{}_watch", std::process::id()));
 		std::fs::create_dir_all(&dir).unwrap();
 		// SAFETY: hit takes no data.
 		let w = unsafe { super::watch(&keep::reset_mark(&dir), hit, std::ptr::null_mut()) };
@@ -1460,17 +1183,10 @@ mod tests {
 	#[cfg_attr(miri, ignore = "GIO is C")]
 	fn linked_save_calls_back() {
 		static HITS: AtomicUsize = AtomicUsize::new(0);
-		unsafe extern "C" fn hit(
-			_: *mut c_void,
-			_: *mut c_void,
-			_: *mut c_void,
-			_: c_int,
-			_: *mut c_void,
-		) {
+		unsafe extern "C" fn hit(_: *mut c_void, _: *mut c_void, _: *mut c_void, _: c_int, _: *mut c_void) {
 			HITS.fetch_add(1, Ordering::SeqCst);
 		}
-		let dir =
-			std::env::temp_dir().join(format!("test_tukzmon_xfce_{}_link", std::process::id()));
+		let dir = std::env::temp_dir().join(format!("test_tukzmon_xfce_{}_link", std::process::id()));
 		let (item, real) = (dir.join("item"), dir.join("real"));
 		std::fs::create_dir_all(&item).unwrap();
 		std::fs::create_dir_all(&real).unwrap();
@@ -1509,8 +1225,7 @@ mod tests {
 	#[test]
 	fn remove_takes_files() {
 		use tukzmon_core::config;
-		let dir =
-			std::env::temp_dir().join(format!("test_tukzmon_xfce_{}_removed", std::process::id()));
+		let dir = std::env::temp_dir().join(format!("test_tukzmon_xfce_{}_removed", std::process::id()));
 		std::fs::create_dir_all(&dir).unwrap();
 		let shared = dir.join("tukzmon.shcl");
 		std::fs::write(&shared, "shared\n").unwrap();
@@ -1539,8 +1254,7 @@ mod tests {
 	#[test]
 	fn remove_takes_mark() {
 		use tukzmon_core::config;
-		let dir =
-			std::env::temp_dir().join(format!("test_tukzmon_xfce_{}_mark", std::process::id()));
+		let dir = std::env::temp_dir().join(format!("test_tukzmon_xfce_{}_mark", std::process::id()));
 		std::fs::create_dir_all(&dir).unwrap();
 		let own = config::instance_file(&dir, 9);
 		let hist = keep::history_file(&dir, 9);
@@ -1561,9 +1275,7 @@ mod tests {
 	/// Reaps the Plugin's settings window until it's gone, for up to 5 s.
 	fn reap_until_gone(p: &mut super::Plugin) {
 		let t0 = Instant::now();
-		while matches!(p.settings, Some(super::SettingsWindow::Ours(_)))
-			&& t0.elapsed() < Duration::from_secs(5)
-		{
+		while matches!(p.settings, Some(super::SettingsWindow::Ours(_))) && t0.elapsed() < Duration::from_secs(5) {
 			p.reap_settings();
 			std::thread::sleep(Duration::from_millis(10));
 		}
@@ -1572,8 +1284,7 @@ mod tests {
 	// Test ID: der60
 	#[test]
 	fn properties_failure_in_tip() {
-		let dir =
-			std::env::temp_dir().join(format!("test_tukzmon_xfce_{}_props", std::process::id()));
+		let dir = std::env::temp_dir().join(format!("test_tukzmon_xfce_{}_props", std::process::id()));
 		std::fs::create_dir_all(&dir).unwrap();
 		let data = plugin(&dir, &dir.join("own.shcl"), &dir.join("history"));
 		// SAFETY: from plugin, and freed below.
@@ -1589,15 +1300,8 @@ mod tests {
 		super::free_data(std::ptr::null_mut(), data);
 		let _ = std::fs::remove_file(dir.join("history"));
 		std::fs::remove_dir(&dir).unwrap();
-		assert!(
-			missing.starts_with("graphs\n\nProperties: can't start ")
-				&& missing.contains("no-such-program"),
-			"{missing}"
-		);
-		assert_eq!(
-			quit,
-			"graphs\n\nProperties: the settings window quit with exit status: 1"
-		);
+		assert!(missing.starts_with("graphs\n\nProperties: can't start ") && missing.contains("no-such-program"), "{missing}");
+		assert_eq!(quit, "graphs\n\nProperties: the settings window quit with exit status: 1");
 		assert_eq!(fine, "graphs");
 	}
 
@@ -1605,18 +1309,12 @@ mod tests {
 	#[test]
 	fn stale_window_closed_at_remove() {
 		use std::os::unix::process::CommandExt as _;
-		let dir =
-			std::env::temp_dir().join(format!("test_tukzmon_xfce_{}_stray", std::process::id()));
+		let dir = std::env::temp_dir().join(format!("test_tukzmon_xfce_{}_stray", std::process::id()));
 		std::fs::create_dir_all(&dir).unwrap();
 		let own = dir.join("own.shcl");
 		let hist = dir.join("history");
 		// what an earlier panel's Properties left running
-		let mut stray = std::process::Command::new("sh")
-			.arg0("/somewhere/tukzmon-settings")
-			.args(["-c", "sleep 30; :", "sh", "--config"])
-			.arg(&own)
-			.spawn()
-			.unwrap();
+		let mut stray = std::process::Command::new("sh").arg0("/somewhere/tukzmon-settings").args(["-c", "sleep 30; :", "sh", "--config"]).arg(&own).spawn().unwrap();
 		let data = plugin(&dir, &own, &hist);
 		// SAFETY: from plugin, and freed below.
 		let p = unsafe { &mut *data.cast::<super::Plugin>() };
@@ -1652,25 +1350,14 @@ mod tests {
 	#[test]
 	fn properties_raises_open_window() {
 		use std::os::unix::process::CommandExt as _;
-		let dir =
-			std::env::temp_dir().join(format!("test_tukzmon_xfce_{}_wake", std::process::id()));
+		let dir = std::env::temp_dir().join(format!("test_tukzmon_xfce_{}_wake", std::process::id()));
 		std::fs::create_dir_all(&dir).unwrap();
 		let own = dir.join("own.shcl");
 		let hist = dir.join("history");
 		let woke = dir.join("own.shcl.woke");
-		let window = |script: &str, config: &Path| {
-			std::process::Command::new("sh")
-				.arg0("/somewhere/tukzmon-settings")
-				.args(["-c", script, "sh", "--config"])
-				.arg(config)
-				.spawn()
-				.unwrap()
-		};
+		let window = |script: &str, config: &Path| std::process::Command::new("sh").arg0("/somewhere/tukzmon-settings").args(["-c", script, "sh", "--config"]).arg(config).spawn().unwrap();
 		// a window that listens, and one from a build that doesn't
-		let mut new = window(
-			"trap 'echo woke >> \"$2.woke\"' USR1; while :; do sleep 0.02; done",
-			&own,
-		);
+		let mut new = window("trap 'echo woke >> \"$2.woke\"' USR1; while :; do sleep 0.02; done", &own);
 		let mut old = window("sleep 30; :", &dir.join("old.shcl"));
 		let t0 = Instant::now();
 		while !super::catches_wake(new.id()) && t0.elapsed() < Duration::from_secs(5) {
@@ -1723,26 +1410,16 @@ mod tests {
 					continue;
 				}
 				let text = std::fs::read_to_string(&path).unwrap();
-				let code = text
-					.split("#[cfg(test)]\nmod tests")
-					.next()
-					.unwrap_or_default();
+				let code = text.split("#[cfg(test)]\nmod tests").next().unwrap_or_default();
 				seen += 1;
 				for (n, line) in code.lines().enumerate() {
-					if macros.iter().any(|m| {
-						line.match_indices(m.as_str()).any(|(i, _)| {
-							!line[..i].ends_with(|c: char| c.is_alphanumeric() || c == '_')
-						})
-					}) {
+					if macros.iter().any(|m| line.match_indices(m.as_str()).any(|(i, _)| !line[..i].ends_with(|c: char| c.is_alphanumeric() || c == '_'))) {
 						hits.push(format!("{}:{}", path.display(), n + 1));
 					}
 				}
 			}
 		}
 		assert!(seen > 10, "only {seen} files read");
-		assert!(
-			hits.is_empty(),
-			"print macros panic on a failed write: {hits:?}"
-		);
+		assert!(hits.is_empty(), "print macros panic on a failed write: {hits:?}");
 	}
 }

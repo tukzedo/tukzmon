@@ -176,9 +176,7 @@ DESK_MARK = "TUKZMON_DEMO_DESK"
 # The clients on the private display get only these, plus LC_*. Anything else
 # from the desktop it's started in, such as SESSION_MANAGER, the session bus, or
 # the ssh agent, would let the WM, panel, or settings window talk to the live session.
-KEPT_ENV = frozenset(
-    ("PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "TZ", "TMPDIR", "TMP", "TEMP", "HOST_TEMP")
-)
+KEPT_ENV = frozenset(("PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "TZ", "TMPDIR", "TMP", "TEMP", "HOST_TEMP"))
 
 
 class Take(enum.Enum):
@@ -361,8 +359,6 @@ def safe_rmtree(path: Path) -> None:
 ##•••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••
 ##	Processes
 
-# A pidfd never points at a reused pid, and polling one waits with no scan.
-
 
 @dataclass(frozen=True)
 class Marked:
@@ -386,6 +382,7 @@ def marked(mark: str, work: Path) -> list[Marked]:
     return found
 
 
+# A pidfd never points at a reused pid, and polling one waits with no scan.
 class Pidfds(contextlib.AbstractContextManager["Pidfds"]):
     def __init__(self, pids: Iterable[int]) -> None:
         self.fds: dict[int, int] = {}
@@ -521,8 +518,8 @@ class Screen:
             start_new_session=True,
         )
         lock = x_lock(self.num)
-        deadline = time.time() + 10
-        while time.time() < deadline:
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
             if lock.exists() and lock.read_text(encoding="utf-8").strip() == str(self.xvfb.pid):
                 break
             time.sleep(0.1)
@@ -614,9 +611,7 @@ class Screen:
         atom = self.x.intern_atom
         win.change_property(atom("_NET_WM_WINDOW_TYPE"), atom("ATOM"), 32, [atom("_NET_WM_WINDOW_TYPE_DOCK")])
         win.change_property(atom("_NET_WM_STRUT"), atom("CARDINAL"), 32, [0, 0, 0, self.band])
-        win.change_property(
-            atom("_NET_WM_STRUT_PARTIAL"), atom("CARDINAL"), 32, [0, 0, 0, self.band, 0, 0, 0, 0, 0, 0, 0, width - 1]
-        )
+        win.change_property(atom("_NET_WM_STRUT_PARTIAL"), atom("CARDINAL"), 32, [0, 0, 0, self.band, 0, 0, 0, 0, 0, 0, 0, width - 1])
         win.map()
         self.x.sync()
         time.sleep(0.6)
@@ -723,8 +718,7 @@ class Panel:
             for f in ("libtukzmon.so", "tukzmon-settings"):
                 shutil.copy2(self.lib_dir / f, plugins)
         (h / ".config/gtk-3.0/settings.ini").write_text(
-            "[Settings]\ngtk-theme-name=Adwaita\ngtk-application-prefer-dark-theme=1\n"
-            "gtk-font-name=Lato 10\ngtk-enable-animations=0\n",
+            "[Settings]\ngtk-theme-name=Adwaita\ngtk-application-prefer-dark-theme=1\ngtk-font-name=Lato 10\ngtk-enable-animations=0\n",
             encoding="utf-8",
         )
         (h / ".config/gtk-3.0/gtk.css").write_text(PANEL_CSS, encoding="utf-8")
@@ -800,8 +794,8 @@ class Panel:
         return [p.pid for p in marked(MARK, self.work) if "wrapper-2.0" in p.args and "libtukzmon" in p.args]
 
     def wait(self, timeout: float = 20) -> None:
-        deadline = time.time() + timeout
-        while time.time() < deadline:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
             if self.screen.win_ids("--onlyvisible", "--class", "xfce4-panel"):
                 pids = self.plugin_pids()
                 if pids:
@@ -813,8 +807,8 @@ class Panel:
     def find_item(self, pids: list[int], timeout: float = 10) -> int:
         # its place depends on the items beside it, so it's measured rather than fixed
         scale = self.screen.scale
-        deadline = time.time() + timeout
-        while time.time() < deadline:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
             for pid in pids:
                 for win in self.screen.win_ids("--all", "--onlyvisible", "--pid", str(pid)):
                     x, y, w, _ = self.screen.client_geom(win)
@@ -855,8 +849,8 @@ class SettingsWin:
         self.size = (w, h)
 
     def find(self, timeout: float) -> str:
-        deadline = time.time() + timeout
-        while time.time() < deadline:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
             for win in self.screen.win_ids("--onlyvisible", "--class", "tukzmon-settings"):
                 if self.screen.client_geom(win)[2] > 200:
                     return win
@@ -979,8 +973,8 @@ class Capture:
             stdin=subprocess.DEVNULL,
             stderr=screen.work.log_to("ffmpeg.log"),
         )
-        deadline = time.time() + 30
-        while time.time() < deadline:
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
             if prog.exists() and re.search(r"(?m)^frame=([1-9]\d*)", prog.read_text(encoding="utf-8")):
                 break
             time.sleep(0.3)
@@ -1319,10 +1313,7 @@ def vf_chain(rec: Rec, trim: float, dur: float) -> str:
         tf = rec.work.path / f"banner{i}.txt"
         tf.write_text(span.text, encoding="utf-8")
         fade = f"clip((t-{s:.3f})/0.15,0,1)*clip(({e:.3f}-t)/0.15,0,1)"
-        filters.append(
-            f"drawtext=fontfile={BANNER_TTF}:textfile={tf}:fontsize={p.banner_fs}:"
-            f"fontcolor={BANNER_FG}:x=(w-text_w)/2:y={y}:alpha='{fade}':enable='between(t,{s:.3f},{e:.3f})'"
-        )
+        filters.append(f"drawtext=fontfile={BANNER_TTF}:textfile={tf}:fontsize={p.banner_fs}:fontcolor={BANNER_FG}:x=(w-text_w)/2:y={y}:alpha='{fade}':enable='between(t,{s:.3f},{e:.3f})'")
     filters.append("format=rgb24")
     if p.take is Take.VIDEO:
         filters.append(f"fade=t=in:st=0:d={VIDEO_FADE_IN_S}")

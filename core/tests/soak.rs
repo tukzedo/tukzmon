@@ -38,20 +38,11 @@ fn out_dir() -> PathBuf {
 fn heap_stops_growing_when_full() {
 	let dir = out_dir();
 	std::fs::create_dir_all(&dir).unwrap();
-	let _prof = dhat::Profiler::builder()
-		.testing()
-		.file_name(dir.join("soak-heap.json"))
-		.build();
+	let _prof = dhat::Profiler::builder().testing().file_name(dir.join("soak-heap.json")).build();
 	let hist = dir.join(format!("soak_{}.hist", std::process::id()));
-	let look = Look {
-		max_age: 86400,
-		..Look::default()
-	};
+	let look = Look { max_age: 86400, ..Look::default() };
 	let mut g = Graphs::new(look);
-	assert!(
-		g.has(Which::Mem),
-		"no memory graph here, so half the work is left out"
-	);
+	assert!(g.has(Which::Mem), "no memory graph here, so half the work is left out");
 	let (w, h, scale) = (96, 48, 2);
 	// sized up front, or its own growth reads as the leak
 	let mut report = String::with_capacity((2 * N / KEEP_EVERY + 2) * 96);
@@ -70,15 +61,7 @@ fn heap_stops_growing_when_full() {
 			g.save(&hist).unwrap();
 			g.load(&hist).unwrap();
 			let s = dhat::HeapStats::get();
-			let _ = writeln!(
-				report,
-				"{round:>5}  {:>9.1}  {:>10}  {:>11}  {:>9}  {:>12}",
-				round as f64 * STEP / 3600.0,
-				s.curr_bytes,
-				s.curr_blocks,
-				s.max_bytes,
-				s.total_blocks
-			);
+			let _ = writeln!(report, "{round:>5}  {:>9.1}  {:>10}  {:>11}  {:>9}  {:>12}", round as f64 * STEP / 3600.0, s.curr_bytes, s.curr_blocks, s.max_bytes, s.total_blocks);
 			if round == N {
 				at_n = Some(s);
 			}
@@ -86,26 +69,8 @@ fn heap_stops_growing_when_full() {
 	}
 	let _ = std::fs::remove_file(&hist);
 	let (n, end) = (at_n.unwrap(), dhat::HeapStats::get());
-	let _ = writeln!(
-		report,
-		"round {N}: {} bytes in {} blocks; round {}: {} bytes in {} blocks; margin {MARGIN_BYTES} bytes, {MARGIN_BLOCKS} blocks",
-		n.curr_bytes,
-		n.curr_blocks,
-		2 * N,
-		end.curr_bytes,
-		end.curr_blocks
-	);
+	let _ = writeln!(report, "round {N}: {} bytes in {} blocks; round {}: {} bytes in {} blocks; margin {MARGIN_BYTES} bytes, {MARGIN_BLOCKS} blocks", n.curr_bytes, n.curr_blocks, 2 * N, end.curr_bytes, end.curr_blocks);
 	std::fs::write(dir.join("soak-heap.txt"), &report).unwrap();
-	dhat::assert!(
-		end.curr_bytes <= n.curr_bytes + MARGIN_BYTES,
-		"the heap grew from {} to {} bytes",
-		n.curr_bytes,
-		end.curr_bytes
-	);
-	dhat::assert!(
-		end.curr_blocks <= n.curr_blocks + MARGIN_BLOCKS,
-		"the heap grew from {} to {} blocks",
-		n.curr_blocks,
-		end.curr_blocks
-	);
+	dhat::assert!(end.curr_bytes <= n.curr_bytes + MARGIN_BYTES, "the heap grew from {} to {} bytes", n.curr_bytes, end.curr_bytes);
+	dhat::assert!(end.curr_blocks <= n.curr_blocks + MARGIN_BLOCKS, "the heap grew from {} to {} blocks", n.curr_blocks, end.curr_blocks);
 }

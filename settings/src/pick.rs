@@ -22,11 +22,7 @@ pub struct Hsv {
 /// The fully lit color at this hue, 0 to 1 per channel.
 fn hue_rgb(h: f64) -> [f64; 3] {
 	let k = h.rem_euclid(1.0) * 6.0;
-	[
-		((k - 3.0).abs() - 1.0).clamp(0.0, 1.0),
-		(2.0 - (k - 2.0).abs()).clamp(0.0, 1.0),
-		(2.0 - (k - 4.0).abs()).clamp(0.0, 1.0),
-	]
+	[((k - 3.0).abs() - 1.0).clamp(0.0, 1.0), (2.0 - (k - 2.0).abs()).clamp(0.0, 1.0), (2.0 - (k - 4.0).abs()).clamp(0.0, 1.0)]
 }
 
 /// The color `c` names, rounded to 8 bits a channel.
@@ -52,11 +48,7 @@ pub fn from_rgb(c: Rgb, keep: Hsv) -> Hsv {
 	} else {
 		((r - g) / span + 4.0) / 6.0
 	};
-	Hsv {
-		h,
-		s: if max <= 0.0 { keep.s } else { span / max },
-		v: max,
-	}
+	Hsv { h, s: if max <= 0.0 { keep.s } else { span / max }, v: max }
 }
 
 /// As `#rrggbb`, lower case.
@@ -83,14 +75,7 @@ pub enum Field {
 
 impl Field {
 	/// In order.
-	pub const ALL: [Field; 6] = [
-		Field::Red,
-		Field::Green,
-		Field::Blue,
-		Field::Brightness,
-		Field::Saturation,
-		Field::Hex,
-	];
+	pub const ALL: [Field; 6] = [Field::Red, Field::Green, Field::Blue, Field::Brightness, Field::Saturation, Field::Hex];
 
 	/// The text beside its box.
 	pub fn label(self) -> &'static str {
@@ -133,9 +118,7 @@ impl Field {
 			Field::Hex => return None,
 			Field::Brightness => c.v,
 			Field::Saturation => c.s,
-			Field::Red | Field::Green | Field::Blue => self
-				.channel(&mut rgb)
-				.map_or(0.0, |x| f64::from(*x) / 255.0),
+			Field::Red | Field::Green | Field::Blue => self.channel(&mut rgb).map_or(0.0, |x| f64::from(*x) / 255.0),
 		};
 		Some((x * 100.0).round().clamp(0.0, 100.0) as i32)
 	}
@@ -204,15 +187,7 @@ mod tests {
 	// Test ID: decd7
 	#[test]
 	fn hue_ramp_primaries() {
-		for (h, want) in [
-			(0.0, Rgb(255, 0, 0)),
-			(1.0 / 6.0, Rgb(255, 255, 0)),
-			(2.0 / 6.0, Rgb(0, 255, 0)),
-			(3.0 / 6.0, Rgb(0, 255, 255)),
-			(4.0 / 6.0, Rgb(0, 0, 255)),
-			(5.0 / 6.0, Rgb(255, 0, 255)),
-			(1.0, Rgb(255, 0, 0)),
-		] {
+		for (h, want) in [(0.0, Rgb(255, 0, 0)), (1.0 / 6.0, Rgb(255, 255, 0)), (2.0 / 6.0, Rgb(0, 255, 0)), (3.0 / 6.0, Rgb(0, 255, 255)), (4.0 / 6.0, Rgb(0, 0, 255)), (5.0 / 6.0, Rgb(255, 0, 255)), (1.0, Rgb(255, 0, 0))] {
 			assert_eq!(to_rgb(hsv(h, 1.0, 1.0)), want, "hue {h}");
 		}
 		// the square's corners
@@ -226,28 +201,15 @@ mod tests {
 		let start = from_rgb(Rgb(10, 20, 30), hsv(0.0, 0.0, 0.0));
 		let red = Field::Red.apply(start, "100").unwrap();
 		assert_eq!(to_rgb(red), Rgb(255, 20, 30));
-		assert_eq!(
-			to_rgb(Field::Green.apply(start, "0").unwrap()),
-			Rgb(10, 0, 30)
-		);
-		assert_eq!(
-			to_rgb(Field::Hex.apply(start, "#a0b1c2").unwrap()),
-			Rgb(0xa0, 0xb1, 0xc2)
-		);
-		assert_eq!(
-			to_rgb(Field::Hex.apply(start, "A0B1C2").unwrap()),
-			Rgb(0xa0, 0xb1, 0xc2),
-			"the # is optional, as in the row's own box"
-		);
+		assert_eq!(to_rgb(Field::Green.apply(start, "0").unwrap()), Rgb(10, 0, 30));
+		assert_eq!(to_rgb(Field::Hex.apply(start, "#a0b1c2").unwrap()), Rgb(0xa0, 0xb1, 0xc2));
+		assert_eq!(to_rgb(Field::Hex.apply(start, "A0B1C2").unwrap()), Rgb(0xa0, 0xb1, 0xc2), "the # is optional, as in the row's own box");
 		assert_eq!(Field::Brightness.apply(start, "250").unwrap().v, 1.0);
 		// half-typed changes nothing yet, rather than jumping to black
 		assert!(Field::Hex.apply(start, "#a0b").is_none());
 		assert!(Field::Red.apply(start, "").is_none());
 		assert!(Field::Red.apply(start, "inf").is_none());
-		assert_eq!(
-			Field::Blue.percent(from_rgb(Rgb(0, 0, 255), start)),
-			Some(100)
-		);
+		assert_eq!(Field::Blue.percent(from_rgb(Rgb(0, 0, 255), start)), Some(100));
 		assert_eq!(Field::Hex.percent(from_rgb(Rgb(0, 0, 255), start)), None);
 		assert_eq!(hex(to_rgb(from_rgb(Rgb(0, 0, 255), start))), "#0000ff");
 		assert_eq!(Field::Saturation.percent(hsv(0.5, 0.42, 1.0)), Some(42));

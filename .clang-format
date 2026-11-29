@@ -1,11 +1,10 @@
-# qt.cpp's own layout: tabs, attached braces, 120 columns, and one tab for
-# a wrapped line.
+# qt.cpp's own layout: tabs, attached braces, no line limit, and one tab for a wrapped line.
 BasedOnStyle: LLVM
 UseTab: ForContinuationAndIndentation
 IndentWidth: 4
 TabWidth: 4
 ContinuationIndentWidth: 4
-ColumnLimit: 120
+ColumnLimit: 0
 AccessModifierOffset: -4
 AlignAfterOpenBracket: DontAlign
 AlignOperands: DontAlign

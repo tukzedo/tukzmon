@@ -14,13 +14,9 @@ pub enum Said {
 }
 
 impl Said {
-	/// From the settings file's value.
+	/// From the settings file's value, in any case.
 	pub fn parse(key: &str) -> Option<Said> {
-		match key {
-			"ago" => Some(Said::Ago),
-			"clock" => Some(Said::Clock),
-			_ => None,
-		}
+		[("ago", Said::Ago), ("clock", Said::Clock)].into_iter().find_map(|(k, v)| key.eq_ignore_ascii_case(k).then_some(v))
 	}
 }
 
@@ -78,9 +74,7 @@ pub fn clock(t: f64, now: f64) -> Option<String> {
 	let item = |i| {
 		// SAFETY: nl_langinfo gives a NUL-terminated string owned by the
 		// locale, copied before anything could change it.
-		unsafe { std::ffi::CStr::from_ptr(libc::nl_langinfo(i)) }
-			.to_bytes()
-			.to_vec()
+		unsafe { std::ffi::CStr::from_ptr(libc::nl_langinfo(i)) }.to_bytes().to_vec()
 	};
 	let mut fmt = Vec::with_capacity(32);
 	if !today {
@@ -91,14 +85,7 @@ pub fn clock(t: f64, now: f64) -> Option<String> {
 	fmt.push(0);
 	let mut out = [0u8; 128];
 	// SAFETY: fmt ends in NUL, and strftime writes at most out.len() bytes.
-	let n = unsafe {
-		libc::strftime(
-			out.as_mut_ptr().cast(),
-			out.len(),
-			fmt.as_ptr().cast(),
-			&raw const tm,
-		)
-	};
+	let n = unsafe { libc::strftime(out.as_mut_ptr().cast(), out.len(), fmt.as_ptr().cast(), &raw const tm) };
 	if n == 0 {
 		return None;
 	}
@@ -117,27 +104,7 @@ mod tests {
 	// Test ID: decca
 	#[test]
 	fn ago_wording() {
-		for (secs, want) in [
-			(0.2, "just now"),
-			(-5.0, "just now"),
-			(f64::NAN, "just now"),
-			(1.0, "1 sec ago"),
-			(42.9, "42 sec ago"),
-			(60.0, "1 min ago"),
-			(5.0 * MINUTE + 50.0, "5 min ago"),
-			(HOUR, "1 hr ago"),
-			(7.0 * HOUR + 59.0 * MINUTE, "7 hrs ago"),
-			(DAY, "1 day ago"),
-			(3.5 * DAY, "3 days ago"),
-			(7.0 * DAY, "1 wk ago"),
-			(20.0 * DAY, "2 wks ago"),
-			(29.9 * DAY, "4 wks ago"),
-			(31.0 * DAY, "1 mo ago"),
-			(9.0 * MONTH + DAY, "9 mos ago"),
-			(364.0 * DAY, "11 mos ago"),
-			(366.0 * DAY, "1 yr ago"),
-			(2.5 * YEAR, "2 yrs ago"),
-		] {
+		for (secs, want) in [(0.2, "just now"), (-5.0, "just now"), (f64::NAN, "just now"), (1.0, "1 sec ago"), (42.9, "42 sec ago"), (60.0, "1 min ago"), (5.0 * MINUTE + 50.0, "5 min ago"), (HOUR, "1 hr ago"), (7.0 * HOUR + 59.0 * MINUTE, "7 hrs ago"), (DAY, "1 day ago"), (3.5 * DAY, "3 days ago"), (7.0 * DAY, "1 wk ago"), (20.0 * DAY, "2 wks ago"), (29.9 * DAY, "4 wks ago"), (31.0 * DAY, "1 mo ago"), (9.0 * MONTH + DAY, "9 mos ago"), (364.0 * DAY, "11 mos ago"), (366.0 * DAY, "1 yr ago"), (2.5 * YEAR, "2 yrs ago")] {
 			assert_eq!(ago(secs), want, "{secs}");
 		}
 	}
@@ -149,11 +116,7 @@ mod tests {
 		let Some(s) = spec.get("hover_time") else {
 			panic!("no hover_time in settings.shcl");
 		};
-		let all: Vec<Said> = s
-			.options
-			.iter()
-			.filter_map(|(key, _)| Said::parse(key))
-			.collect();
+		let all: Vec<Said> = s.options.iter().filter_map(|(key, _)| Said::parse(key)).collect();
 		assert_eq!(all, [Said::Ago, Said::Clock]);
 		assert_eq!(Said::parse(s.default.as_text()), Some(Said::default()));
 	}
@@ -164,10 +127,7 @@ mod tests {
 	#[test]
 	#[cfg_attr(miri, ignore = "nl_langinfo and strftime are C, which Miri can't call")]
 	fn clock_date_before_today() {
-		let now = std::time::SystemTime::now()
-			.duration_since(std::time::UNIX_EPOCH)
-			.unwrap()
-			.as_secs_f64();
+		let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64();
 		let today = clock(now, now).unwrap();
 		assert_eq!(today.len(), 8, "{today}");
 		assert_eq!(today.matches(':').count(), 2, "{today}");

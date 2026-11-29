@@ -39,11 +39,7 @@ struct Battery {
 impl Battery {
 	fn new(path: String) -> Self {
 		let base = path.len();
-		Battery {
-			path,
-			base,
-			files: Vec::new(),
-		}
+		Battery { path, base, files: Vec::new() }
 	}
 
 	fn file(&mut self, name: &str) -> &str {
@@ -69,12 +65,7 @@ fn number(text: &str) -> Option<f64> {
 	text.trim().parse().ok().filter(|x: &f64| x.is_finite())
 }
 
-fn pair(
-	bat: &mut Battery,
-	buf: &mut String,
-	now: &'static str,
-	full: &'static str,
-) -> Option<(f64, f64)> {
+fn pair(bat: &mut Battery, buf: &mut String, now: &'static str, full: &'static str) -> Option<(f64, f64)> {
 	let now = bat.read(now, buf).and_then(number)?;
 	let full = bat.read(full, buf).and_then(number).filter(|f| *f > 0.0)?;
 	Some((now, full))
@@ -85,29 +76,16 @@ fn fill(bat: &mut Battery, buf: &mut String) -> Option<Fill> {
 	if bat.read("present", buf).is_some_and(|s| s.trim() != "1") {
 		return None;
 	}
-	let (unit, (now, full)) = pair(bat, buf, "energy_now", "energy_full")
-		.map(|p| (Unit::Energy, p))
-		.or_else(|| pair(bat, buf, "charge_now", "charge_full").map(|p| (Unit::Charge, p)))
-		.or_else(|| {
-			let percent = bat.read("capacity", buf).and_then(number)?;
-			Some((Unit::Percent, (percent, 100.0)))
-		})?;
-	let discharging = bat
-		.read("status", buf)
-		.is_some_and(|s| s.trim() == "Discharging");
-	let critical = bat
-		.read("capacity_level", buf)
-		.and_then(|s| match s.trim() {
-			"Unknown" => None,
-			level => Some(level == "Critical"),
-		});
-	Some(Fill {
-		unit,
-		now,
-		full,
-		discharging,
-		critical,
-	})
+	let (unit, (now, full)) = pair(bat, buf, "energy_now", "energy_full").map(|p| (Unit::Energy, p)).or_else(|| pair(bat, buf, "charge_now", "charge_full").map(|p| (Unit::Charge, p))).or_else(|| {
+		let percent = bat.read("capacity", buf).and_then(number)?;
+		Some((Unit::Percent, (percent, 100.0)))
+	})?;
+	let discharging = bat.read("status", buf).is_some_and(|s| s.trim() == "Discharging");
+	let critical = bat.read("capacity_level", buf).and_then(|s| match s.trim() {
+		"Unknown" => None,
+		level => Some(level == "Critical"),
+	});
+	Some(Fill { unit, now, full, discharging, critical })
 }
 
 /// The batteries as one, in [`BatteryReader::SERIES`] order.
@@ -115,8 +93,7 @@ fn combine(fills: &[Fill]) -> Option<[f32; 3]> {
 	let first = fills.first()?;
 	let mean = || fills.iter().map(|f| f.now / f.full).sum::<f64>() / fills.len() as f64;
 	let level = if fills.iter().all(|f| f.unit == first.unit) {
-		let pooled =
-			fills.iter().map(|f| f.now).sum::<f64>() / fills.iter().map(|f| f.full).sum::<f64>();
+		let pooled = fills.iter().map(|f| f.now).sum::<f64>() / fills.iter().map(|f| f.full).sum::<f64>();
 		// sums past f64 are inf over inf
 		if pooled.is_nan() { mean() } else { pooled }
 	} else {
@@ -125,11 +102,7 @@ fn combine(fills: &[Fill]) -> Option<[f32; 3]> {
 	let level = level.clamp(0.0, 1.0);
 	let discharging = fills.iter().any(|f| f.discharging);
 	// multiload-ng's 4% when a battery doesn't say
-	let critical = if fills.iter().all(|f| f.critical.is_some()) {
-		fills.iter().all(|f| f.critical == Some(true))
-	} else {
-		level <= 0.04
-	};
+	let critical = if fills.iter().all(|f| f.critical.is_some()) { fills.iter().all(|f| f.critical == Some(true)) } else { level <= 0.04 };
 	let mut out = [0.0; 3];
 	out[match (discharging, critical) {
 		(false, _) => 0,
@@ -156,17 +129,11 @@ impl BatteryReader {
 			.ok()?
 			.filter_map(|e| {
 				let name = e.ok()?.file_name().into_string().ok()?;
-				name.starts_with("BAT")
-					.then(|| Battery::new(format!("{class}/{name}/")))
+				name.starts_with("BAT").then(|| Battery::new(format!("{class}/{name}/")))
 			})
 			.collect();
-		batteries
-			.retain_mut(|b| slurp(b.file("type"), &mut buf).is_none_or(|t| t.trim() == "Battery"));
-		let mut r = BatteryReader {
-			fills: Vec::with_capacity(batteries.len()),
-			batteries,
-			buf,
-		};
+		batteries.retain_mut(|b| slurp(b.file("type"), &mut buf).is_none_or(|t| t.trim() == "Battery"));
+		let mut r = BatteryReader { fills: Vec::with_capacity(batteries.len()), batteries, buf };
 		r.read()?;
 		Some(r)
 	}
@@ -207,19 +174,7 @@ mod tests {
 	// Test ID: defnt
 	#[test]
 	fn charge_fills_state_series() {
-		let t = Tree::new(
-			"bat_state",
-			&[
-				("ps/BAT0/type", "Battery\n"),
-				("ps/BAT0/present", "1\n"),
-				("ps/BAT0/energy_now", "30000000\n"),
-				("ps/BAT0/energy_full", "60000000\n"),
-				("ps/BAT0/energy_full_design", "70000000\n"),
-				("ps/BAT0/capacity", "51\n"),
-				("ps/BAT0/status", "Discharging\n"),
-				("ps/BAT0/capacity_level", "Normal\n"),
-			],
-		);
+		let t = Tree::new("bat_state", &[("ps/BAT0/type", "Battery\n"), ("ps/BAT0/present", "1\n"), ("ps/BAT0/energy_now", "30000000\n"), ("ps/BAT0/energy_full", "60000000\n"), ("ps/BAT0/energy_full_design", "70000000\n"), ("ps/BAT0/capacity", "51\n"), ("ps/BAT0/status", "Discharging\n"), ("ps/BAT0/capacity_level", "Normal\n")]);
 		let mut r = BatteryReader::probe_at(&t.at("ps")).unwrap();
 		assert_eq!(r.read(), Some([0.0, 0.5, 0.0]));
 		for status in ["Charging", "Full", "Not charging", "Unknown", ""] {
@@ -238,16 +193,7 @@ mod tests {
 	// Test ID: defnv
 	#[test]
 	fn critical_defaults_to_4_percent() {
-		let t = Tree::new(
-			"bat_crit",
-			&[
-				("ps/BAT1/charge_now", "4000\n"),
-				("ps/BAT1/charge_full", "100000\n"),
-				("ps/BAT1/capacity", "40\n"),
-				("ps/BAT1/status", "Discharging\n"),
-				("ps/BAT1/capacity_level", "Unknown\n"),
-			],
-		);
+		let t = Tree::new("bat_crit", &[("ps/BAT1/charge_now", "4000\n"), ("ps/BAT1/charge_full", "100000\n"), ("ps/BAT1/capacity", "40\n"), ("ps/BAT1/status", "Discharging\n"), ("ps/BAT1/capacity_level", "Unknown\n")]);
 		let mut r = BatteryReader::probe_at(&t.at("ps")).unwrap();
 		assert_eq!(lit(r.read()), Some([false, false, true]));
 		std::fs::write(t.at("ps/BAT1/charge_now"), "4001\n").unwrap();
@@ -262,23 +208,7 @@ mod tests {
 	// Test ID: defnw
 	#[test]
 	fn batteries_merge() {
-		let t = Tree::new(
-			"bat_two",
-			&[
-				("ps/BAT0/present", "1\n"),
-				("ps/BAT0/energy_now", "10000000\n"),
-				("ps/BAT0/energy_full", "40000000\n"),
-				("ps/BAT0/capacity", "25\n"),
-				("ps/BAT0/status", "Discharging\n"),
-				("ps/BAT0/capacity_level", "Normal\n"),
-				("ps/BAT1/present", "1\n"),
-				("ps/BAT1/energy_now", "30000000\n"),
-				("ps/BAT1/energy_full", "40000000\n"),
-				("ps/BAT1/capacity", "50\n"),
-				("ps/BAT1/status", "Unknown\n"),
-				("ps/BAT1/capacity_level", "Critical\n"),
-			],
-		);
+		let t = Tree::new("bat_two", &[("ps/BAT0/present", "1\n"), ("ps/BAT0/energy_now", "10000000\n"), ("ps/BAT0/energy_full", "40000000\n"), ("ps/BAT0/capacity", "25\n"), ("ps/BAT0/status", "Discharging\n"), ("ps/BAT0/capacity_level", "Normal\n"), ("ps/BAT1/present", "1\n"), ("ps/BAT1/energy_now", "30000000\n"), ("ps/BAT1/energy_full", "40000000\n"), ("ps/BAT1/capacity", "50\n"), ("ps/BAT1/status", "Unknown\n"), ("ps/BAT1/capacity_level", "Critical\n")]);
 		let mut r = BatteryReader::probe_at(&t.at("ps")).unwrap();
 		// one critical and one not isn't critical
 		assert_eq!(r.read(), Some([0.0, 0.5, 0.0]));
@@ -333,13 +263,7 @@ mod tests {
 	#[test]
 	fn fuzz_power_supply_share() {
 		// from seed 372, past the fixed seeds
-		let huge = Fill {
-			unit: Unit::Energy,
-			now: 1e308,
-			full: 1e308,
-			discharging: false,
-			critical: None,
-		};
+		let huge = Fill { unit: Unit::Energy, now: 1e308, full: 1e308, discharging: false, critical: None };
 		assert_eq!(combine(&[huge, huge]), Some([1.0, 0.0, 0.0]));
 		let tally = crate::fuzz::run("battery", |dice| {
 			let mut f = crate::fuzz::Files::new(dice);
@@ -355,8 +279,7 @@ mod tests {
 				f.put(dice, at("type"), "Battery\n");
 				let present = !dice.one_in(6);
 				f.put(dice, at("present"), if present { "1\n" } else { "0\n" });
-				let status =
-					*dice.pick(&["Charging", "Discharging", "Full", "Not charging", "Unknown"]);
+				let status = *dice.pick(&["Charging", "Discharging", "Full", "Not charging", "Unknown"]);
 				f.put(dice, at("status"), format!("{status}\n"));
 				let level = *dice.pick(&["Normal", "Low", "Critical", "Full", "Unknown"]);
 				f.put(dice, at("capacity_level"), format!("{level}\n"));

@@ -447,7 +447,8 @@ fStepSync() {
 		fEcho_Clean "WARNING: the fetch failed, maybe offline, so the run goes on with the local tree"
 		return 0
 	fi
-	read -r ahead behind < <(git rev-list --left-right --count "HEAD...${upstream}")
+	out="$(git rev-list --left-right --count "HEAD...${upstream}")" || { fEcho_Clean "git couldn't count the commits apart from ${upstream}"; return 1; }
+	read -r ahead behind <<< "${out}"
 	if ((! behind)); then
 		if ((ahead)); then fEcho_Clean "${ahead} commit(s) ahead of ${upstream}, nothing to take"; else fEcho_Clean "level with ${upstream}"; fi
 		return 0
@@ -1184,10 +1185,13 @@ fRunChanged() {   ## fRunChanged PATHSPEC... -- COMMAND...
 	while (($#)) && [[ "$1" != -- ]]; do specs+=("$1"); shift; done
 	shift
 	((${#specs[@]})) || { "$@"; return; }
-	mapfile -d '' list < <(git -C "${root}" diff -z --name-only HEAD -- "${specs[@]}" 2> /dev/null)
+	## A failed list would count someone else's edits as the run's, so it stops the step.
+	mapfile -d '' list < <(git -C "${root}" diff -z --name-only HEAD -- "${specs[@]}")
+	wait "$!" || { fEcho_Clean "git couldn't list the edits before the step"; return 1; }
 	for f in "${list[@]}"; do before["${f}"]=1; done
 	"$@" || rc=$?
-	mapfile -d '' list < <(git -C "${root}" diff -z --name-only HEAD -- "${specs[@]}" 2> /dev/null)
+	mapfile -d '' list < <(git -C "${root}" diff -z --name-only HEAD -- "${specs[@]}")
+	wait "$!" || { fEcho_Clean "git couldn't list the edits after the step"; return 1; }
 	for f in "${list[@]}"; do [[ -n "${before["${f}"]:-}" ]] || runChanged["${f}"]=1; done
 	return "${rc}"
 }
@@ -1195,9 +1199,12 @@ fRunChanged() {   ## fRunChanged PATHSPEC... -- COMMAND...
 ## Commits only runChanged, then syncs, so the push doesn't race upstream, and
 ## pushes. --only leaves anything else that's staged as it was.
 fStepPublish() {
-	local f='' upstream='' ahead=0 behind=0
+	local upstream='' out='' ahead=0 behind=0
 	local -a files=()
-	for f in "${!runChanged[@]}"; do git -C "${root}" diff --quiet HEAD -- "${f}" || files+=("${f}"); done
+	if ((${#runChanged[@]})); then
+		mapfile -d '' files < <(git -C "${root}" diff -z --name-only HEAD -- "${!runChanged[@]}")
+		wait "$!" || { fEcho_Clean "git couldn't list what the run changed"; return 1; }
+	fi
 	if ((${#files[@]})); then
 		mapfile -t files < <(printf '%s\n' "${files[@]}" | LC_ALL=C sort)
 		fEcho_Clean "commit \"${publishMsg}\": ${files[*]}"
@@ -1208,7 +1215,8 @@ fStepPublish() {
 	fStepSync || return 1
 	upstream="$(git -C "${root}" rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' 2> /dev/null || true)"
 	[[ -n "${upstream}" ]] || return 0
-	read -r ahead behind < <(git -C "${root}" rev-list --left-right --count "HEAD...${upstream}")
+	out="$(git -C "${root}" rev-list --left-right --count "HEAD...${upstream}")" || { fEcho_Clean "git couldn't count the commits ahead of ${upstream}"; return 1; }
+	read -r ahead behind <<< "${out}"
 	((ahead)) || { fEcho_Clean "nothing to push"; return 0; }
 	fGitRemote -C "${root}" push --quiet "${upstream%%/*}" "HEAD:${upstream#*/}" || return 1
 	fEcho_Clean "pushed ${ahead} commit(s) to ${upstream}"

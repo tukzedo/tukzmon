@@ -43,10 +43,7 @@ fn slider_ranges() -> &'static [(String, f64, f64)] {
 			.into_iter()
 			.filter_map(|id| {
 				let at = format!("settings.{id}.slider_range");
-				let v = doc.get_float_array(&at).or_else(|_| {
-					doc.get_int_array(&at)
-						.map(|v| v.into_iter().map(|i| i as f64).collect())
-				});
+				let v = doc.get_float_array(&at).or_else(|_| doc.get_int_array(&at).map(|v| v.into_iter().map(|i| i as f64).collect()));
 				match v.ok()?.as_slice() {
 					[lo, hi] => Some((id, *lo, *hi)),
 					_ => None,
@@ -59,10 +56,7 @@ fn slider_ranges() -> &'static [(String, f64, f64)] {
 /// A slider's range, where `slider_range` in settings.shcl sets it shorter
 /// than the number box's. knobs has no such key, so it's read here.
 pub fn slider_range(id: &str) -> Option<(f64, f64)> {
-	slider_ranges()
-		.iter()
-		.find(|(k, ..)| k == id)
-		.map(|&(_, lo, hi)| (lo, hi))
+	slider_ranges().iter().find(|(k, ..)| k == id).map(|&(_, lo, hi)| (lo, hi))
 }
 
 fn row_texts(key: &str) -> Vec<(String, String)> {
@@ -79,58 +73,39 @@ fn row_texts(key: &str) -> Vec<(String, String)> {
 /// Rows with `shown_as: radio`, whose dropdown is drawn as radio buttons.
 pub fn shown_as_radio(id: &str) -> bool {
 	static RADIOS: OnceLock<Vec<(String, String)>> = OnceLock::new();
-	RADIOS
-		.get_or_init(|| row_texts("shown_as"))
-		.iter()
-		.any(|(k, v)| k == id && v == "radio")
+	RADIOS.get_or_init(|| row_texts("shown_as")).iter().any(|(k, v)| k == id && v == "radio")
 }
 
 /// The graph whose section a heading starts, from `graph: name`.
 pub fn section_graph(id: &str) -> Option<&'static str> {
 	static GRAPHS: OnceLock<Vec<(String, String)>> = OnceLock::new();
-	GRAPHS
-		.get_or_init(|| row_texts("graph"))
-		.iter()
-		.find(|(k, _)| k == id)
-		.map(|(_, g)| g.as_str())
+	GRAPHS.get_or_init(|| row_texts("graph")).iter().find(|(k, _)| k == id).map(|(_, g)| g.as_str())
 }
 
 fn rows_with(key: &str) -> Vec<String> {
 	let doc = spec_doc();
-	doc.children("settings")
-		.into_iter()
-		.filter(|row| doc.get_bool_or(&format!("settings.{row}.{key}"), false))
-		.collect()
+	doc.children("settings").into_iter().filter(|row| doc.get_bool_or(&format!("settings.{row}.{key}"), false)).collect()
 }
 
 /// Headings with `beside: true`, which sit with the rest of their section to
 /// the right of what's above them.
 pub fn beside(id: &str) -> bool {
 	static BESIDE: OnceLock<Vec<String>> = OnceLock::new();
-	BESIDE
-		.get_or_init(|| rows_with("beside"))
-		.iter()
-		.any(|row| row == id)
+	BESIDE.get_or_init(|| rows_with("beside")).iter().any(|row| row == id)
 }
 
 /// Rows with `same_line: true`, which sit to the right of the row above them,
 /// on its line.
 pub fn same_line(id: &str) -> bool {
 	static SAME: OnceLock<Vec<String>> = OnceLock::new();
-	SAME.get_or_init(|| rows_with("same_line"))
-		.iter()
-		.any(|row| row == id)
+	SAME.get_or_init(|| rows_with("same_line")).iter().any(|row| row == id)
 }
 
 /// The text a row's `line_label` puts in the label column, when its own label
 /// goes by its box, as the first of a line of boxes.
 pub fn line_label(id: &str) -> Option<&'static str> {
 	static LINES: OnceLock<Vec<(String, String)>> = OnceLock::new();
-	LINES
-		.get_or_init(|| row_texts("line_label"))
-		.iter()
-		.find(|(k, _)| k == id)
-		.map(|(_, t)| t.as_str())
+	LINES.get_or_init(|| row_texts("line_label")).iter().find(|(k, _)| k == id).map(|(_, t)| t.as_str())
 }
 
 /// The dropdown and key a row is shown for, from `shown_when: "id = key"`.
@@ -160,12 +135,7 @@ pub fn aliases(id: &str) -> &'static [String] {
 			row_texts("aliases")
 				.into_iter()
 				.map(|(row, v)| {
-					let words = v
-						.split(',')
-						.map(str::trim)
-						.filter(|w| !w.is_empty())
-						.map(str::to_string)
-						.collect();
+					let words = v.split(',').map(str::trim).filter(|w| !w.is_empty()).map(str::to_string).collect();
 					(row, words)
 				})
 				.collect()
@@ -189,39 +159,8 @@ pub fn built_in(id: &str) -> bool {
 
 // knobs silently drops a key it doesn't know, so a typo such as `gaet:`
 // is caught here instead.
-const KNOBS_ROW_KEYS: &[&str] = &[
-	"auto",
-	"control",
-	"default",
-	"detent_labels",
-	"detents",
-	"gate",
-	"group",
-	"indent",
-	"label",
-	"list",
-	"option_labels",
-	"options",
-	"path",
-	"range",
-	"rule",
-	"scale",
-	"store",
-	"tab",
-	"tip",
-	"type",
-	"whole",
-];
-const OUR_ROW_KEYS: &[&str] = &[
-	"aliases",
-	"beside",
-	"graph",
-	"line_label",
-	"same_line",
-	"shown_as",
-	"shown_when",
-	"slider_range",
-];
+const KNOBS_ROW_KEYS: &[&str] = &["auto", "control", "default", "detent_labels", "detents", "gate", "group", "indent", "label", "list", "option_labels", "options", "path", "range", "rule", "scale", "store", "tab", "tip", "type", "whole"];
+const OUR_ROW_KEYS: &[&str] = &["aliases", "beside", "graph", "line_label", "same_line", "shown_as", "shown_when", "slider_range"];
 const KNOBS_GROUP_KEYS: &[&str] = &["chooser", "custom", "from_program", "noun", "presets"];
 const KNOBS_PRESET_WORDS: &[&str] = &["label", "temporary"];
 const TOP_KEYS: &[&str] = &["groups", "settings", "tabs"];
@@ -233,11 +172,7 @@ pub fn unknown_spec_keys(text: &str) -> Vec<String> {
 	let mut check = |at: String, known: &[&[&str]]| {
 		for key in doc.children(&at) {
 			if !known.iter().any(|k| k.contains(&key.as_str())) {
-				odd.push(if at.is_empty() {
-					key
-				} else {
-					format!("{at}.{key}")
-				});
+				odd.push(if at.is_empty() { key } else { format!("{at}.{key}") });
 			}
 		}
 	};
@@ -250,10 +185,7 @@ pub fn unknown_spec_keys(text: &str) -> Vec<String> {
 	for group in doc.children("groups") {
 		check(format!("groups.{group}"), &[KNOBS_GROUP_KEYS]);
 		for preset in doc.children(&format!("groups.{group}.presets")) {
-			check(
-				format!("groups.{group}.presets.{preset}"),
-				&[KNOBS_PRESET_WORDS, &rows],
-			);
+			check(format!("groups.{group}.presets.{preset}"), &[KNOBS_PRESET_WORDS, &rows]);
 		}
 	}
 	odd
@@ -272,9 +204,7 @@ pub enum Mode {
 impl Mode {
 	/// From the settings file's value, in any case.
 	pub fn parse(s: &str) -> Option<Mode> {
-		[("detailed", Mode::Detailed), ("gradient", Mode::Gradient)]
-			.into_iter()
-			.find_map(|(key, m)| s.eq_ignore_ascii_case(key).then_some(m))
+		[("detailed", Mode::Detailed), ("gradient", Mode::Gradient)].into_iter().find_map(|(key, m)| s.eq_ignore_ascii_case(key).then_some(m))
 	}
 }
 
@@ -293,9 +223,7 @@ pub enum Split {
 impl Split {
 	/// From the settings file's value, in any case.
 	pub fn parse(s: &str) -> Option<Split> {
-		[("off", Split::Off), ("sockets", Split::Sockets)]
-			.into_iter()
-			.find_map(|(key, v)| s.eq_ignore_ascii_case(key).then_some(v))
+		[("off", Split::Off), ("sockets", Split::Sockets)].into_iter().find_map(|(key, v)| s.eq_ignore_ascii_case(key).then_some(v))
 	}
 }
 
@@ -315,13 +243,7 @@ pub enum Motion {
 impl Motion {
 	/// From the settings file's value, in any case.
 	pub fn parse(s: &str) -> Option<Motion> {
-		[
-			("auto", Motion::Auto),
-			("on", Motion::On),
-			("off", Motion::Off),
-		]
-		.into_iter()
-		.find_map(|(key, v)| s.eq_ignore_ascii_case(key).then_some(v))
+		[("auto", Motion::Auto), ("on", Motion::On), ("off", Motion::Off)].into_iter().find_map(|(key, v)| s.eq_ignore_ascii_case(key).then_some(v))
 	}
 
 	/// True when graphs slide on a box with `cpus` CPUs.
@@ -351,10 +273,7 @@ pub const CALM_REMOTE: &str = "calm_remote";
 pub const THEME: &str = "theme";
 
 fn unthemed(m: &Model) -> bool {
-	m.spec.group(THEME).is_some_and(|g| {
-		!m.values.own.contains_key(&g.chooser)
-			&& g.members.iter().any(|id| m.values.own.contains_key(id))
-	})
+	m.spec.group(THEME).is_some_and(|g| !m.values.own.contains_key(&g.chooser) && g.members.iter().any(|id| m.values.own.contains_key(id)))
 }
 
 /// Colors in a file with no theme line are from before themes, or a hand
@@ -403,17 +322,13 @@ fn theme_typed(spec: &Spec, id: &str, raw: &str) -> Option<knobs::Value> {
 	let s = spec.get(id)?;
 	let v = match s.kind {
 		// knobs' range check passes NaN (2026103115231954)
-		knobs::Kind::Int | knobs::Kind::Float => {
-			knobs::Value::Float(raw.trim().parse().ok().filter(|x: &f64| x.is_finite())?)
-		}
+		knobs::Kind::Int | knobs::Kind::Float => knobs::Value::Float(raw.trim().parse().ok().filter(|x: &f64| x.is_finite())?),
 		knobs::Kind::Bool => match raw.trim() {
 			"true" | "on" => knobs::Value::Bool(true),
 			"false" | "off" => knobs::Value::Bool(false),
 			_ => return None,
 		},
-		knobs::Kind::Text | knobs::Kind::Color | knobs::Kind::Choice => {
-			knobs::Value::Text(raw.to_string())
-		}
+		knobs::Kind::Text | knobs::Kind::Color | knobs::Kind::Choice => knobs::Value::Text(raw.to_string()),
 	};
 	spec.valid(s, &v).ok()
 }
@@ -426,13 +341,7 @@ fn theme_value(spec: &Spec, id: &str, raw: &str) -> Option<String> {
 pub const THEMES: &str = "themes";
 
 fn builtin_key(key: &str) -> bool {
-	key.eq_ignore_ascii_case(knobs::CUSTOM)
-		|| spec().group(THEME).is_some_and(|g| {
-			g.presets
-				.listed()
-				.iter()
-				.any(|p| p.key.eq_ignore_ascii_case(key))
-		})
+	key.eq_ignore_ascii_case(knobs::CUSTOM) || spec().group(THEME).is_some_and(|g| g.presets.listed().iter().any(|p| p.key.eq_ignore_ascii_case(key)))
 }
 
 /// The saved themes in a config file, in file order. A value that's missing
@@ -452,15 +361,8 @@ pub fn saved_themes(doc: &shcl::Document) -> Vec<SavedTheme> {
 				.iter()
 				// its own value, then the old shared outline color, then the default
 				.map(|id| {
-					let read = |id: &str| {
-						doc.get_string(&at(id))
-							.ok()
-							.and_then(|raw| theme_value(&spec, id, &raw))
-					};
-					let v = read(id)
-						.or_else(|| shared_of(id).and_then(read))
-						.or_else(|| spec.get(id).map(|s| theme_text(&s.default)))
-						.unwrap_or_default();
+					let read = |id: &str| doc.get_string(&at(id)).ok().and_then(|raw| theme_value(&spec, id, &raw));
+					let v = read(id).or_else(|| shared_of(id).and_then(read)).or_else(|| spec.get(id).map(|s| theme_text(&s.default))).unwrap_or_default();
 					(id.clone(), v)
 				})
 				.collect();
@@ -486,27 +388,14 @@ pub fn theme_problems(doc: &shcl::Document) -> Vec<String> {
 	for key in doc.children(THEMES) {
 		let at = format!("{THEMES}.{key}");
 		if builtin_key(&key) {
-			out.push(format!(
-				"line {}: {at} has the name of a built-in theme",
-				doc.line(&at)
-			));
+			out.push(format!("line {}: {at} has the name of a built-in theme", doc.line(&at)));
 			continue;
 		}
 		for field in doc.children(&at) {
 			let path = format!("{at}.{field}");
-			let fine = if field == "name" {
-				doc.get_string(&path).is_ok()
-			} else {
-				members.contains(&field)
-					&& doc
-						.get_string(&path)
-						.is_ok_and(|raw| theme_value(&spec, &field, &raw).is_some())
-			};
+			let fine = if field == "name" { doc.get_string(&path).is_ok() } else { members.contains(&field) && doc.get_string(&path).is_ok_and(|raw| theme_value(&spec, &field, &raw).is_some()) };
 			if !fine {
-				out.push(format!(
-					"line {}: {path} isn't a theme value that can be read",
-					doc.line(&path)
-				));
+				out.push(format!("line {}: {path} isn't a theme value that can be read", doc.line(&path)));
 			}
 		}
 	}
@@ -522,23 +411,9 @@ pub fn spec_with(themes: &[SavedTheme]) -> Arc<Spec> {
 	}
 	// a copy, since the one spec() hands out is shared
 	let mut s = (*base).clone();
-	if let Some(knobs::Presets::Listed(list)) = s
-		.groups
-		.iter_mut()
-		.find(|g| g.id == THEME)
-		.map(|g| &mut g.presets)
-	{
+	if let Some(knobs::Presets::Listed(list)) = s.groups.iter_mut().find(|g| g.id == THEME).map(|g| &mut g.presets) {
 		for t in themes {
-			list.push(knobs::Preset {
-				key: t.key.clone(),
-				label: t.name.clone(),
-				temporary: false,
-				values: t
-					.colors
-					.iter()
-					.filter_map(|(id, raw)| Some((id.clone(), theme_typed(&base, id, raw)?)))
-					.collect(),
-			});
+			list.push(knobs::Preset { key: t.key.clone(), label: t.name.clone(), temporary: false, values: t.colors.iter().filter_map(|(id, raw)| Some((id.clone(), theme_typed(&base, id, raw)?))).collect() });
 		}
 	}
 	// the presets are whole and their colors checked, so this can't fail
@@ -551,12 +426,13 @@ pub fn themes_text(themes: &[SavedTheme]) -> String {
 		return String::new();
 	}
 	let mut doc = shcl::Document::new();
+	let spec = spec();
 	for t in themes {
 		let at = |k: &str| format!("{THEMES}.{}.{k}", t.key);
 		// keys are from theme_key or a file that parsed, so the paths are good
 		let _ = doc.set_string(&at("name"), &t.name);
 		for (id, raw) in &t.colors {
-			match theme_typed(&spec(), id, raw) {
+			match theme_typed(&spec, id, raw) {
 				Some(knobs::Value::Int(n)) => {
 					let _ = doc.set_int(&at(id), n);
 				}
@@ -590,20 +466,13 @@ where
 		}
 	}
 	let slug = slug.trim_end_matches('_');
-	let slug = if slug.is_empty() || slug.starts_with(|c: char| c.is_ascii_digit()) {
-		format!("theme_{slug}").trim_end_matches('_').to_string()
-	} else {
-		slug.to_string()
-	};
+	let slug = if slug.is_empty() || slug.starts_with(|c: char| c.is_ascii_digit()) { format!("theme_{slug}").trim_end_matches('_').to_string() } else { slug.to_string() };
 	let taken = |k: &str| builtin_key(k) || keys.clone().any(|t| t.eq_ignore_ascii_case(k));
 	if !taken(&slug) {
 		return slug;
 	}
 	// n themes can take at most n of these
-	(2..=keys.clone().count() + 2)
-		.map(|n| format!("{slug}_{n}"))
-		.find(|k| !taken(k))
-		.unwrap_or(slug)
+	(2..=keys.clone().count() + 2).map(|n| format!("{slug}_{n}")).find(|k| !taken(k)).unwrap_or(slug)
 }
 
 // The Outline sub-tab's border and background ids. Each graph's own is
@@ -612,27 +481,15 @@ const SHARED_OUTLINE: [&str; 3] = ["border_color", "back_top", "back_bottom"];
 
 // Each shared outline id, paired with every graph's own copy of it.
 fn outline_pairs() -> impl Iterator<Item = (&'static str, String)> {
-	SHARED_OUTLINE.into_iter().flat_map(|shared| {
-		LEADS
-			.iter()
-			.map(move |(g, _)| (shared, format!("{g}_{shared}")))
-	})
+	SHARED_OUTLINE.into_iter().flat_map(|shared| LEADS.iter().map(move |(g, _)| (shared, format!("{g}_{shared}"))))
 }
 
 fn shared_of(id: &str) -> Option<&'static str> {
-	SHARED_OUTLINE.into_iter().find(|shared| {
-		id.strip_suffix(shared)
-			.and_then(|g| g.strip_suffix('_'))
-			.is_some_and(|g| LEADS.iter().any(|(k, _)| *k == g))
-	})
+	SHARED_OUTLINE.into_iter().find(|shared| id.strip_suffix(shared).and_then(|g| g.strip_suffix('_')).is_some_and(|g| LEADS.iter().any(|(k, _)| *k == g)))
 }
 
 // Where the Outline sub-tab's colors were kept before each graph had its own.
-const OLD_SHARED: [(&str, &str); 3] = [
-	("graph.colors.border", "border_color"),
-	("graph.colors.top", "back_top"),
-	("graph.colors.bottom", "back_bottom"),
-];
+const OLD_SHARED: [(&str, &str); 3] = [("graph.colors.border", "border_color"), ("graph.colors.top", "back_top"), ("graph.colors.bottom", "back_bottom")];
 
 // Moves old paths on load. That's the shared outline colors, and the disk
 // graph's log scale, which became its Vertical scale.
@@ -663,18 +520,12 @@ fn shared_colors_upgraded(doc: &shcl::Document) -> Option<shcl::Document> {
 	}
 	let spec = spec();
 	let mut out = doc.clone();
-	let olds = bases
-		.iter()
-		.flat_map(|base| old_at(base).map(move |(at, shared)| (base, at, shared)));
+	let olds = bases.iter().flat_map(|base| old_at(base).map(move |(at, shared)| (base, at, shared)));
 	for (base, at, shared) in olds {
 		let Ok(v) = doc.get_string(&at) else {
 			continue;
 		};
-		let ids = std::iter::once(shared.to_string()).chain(
-			outline_pairs()
-				.filter(|(s, _)| *s == shared)
-				.map(|(_, own)| own),
-		);
+		let ids = std::iter::once(shared.to_string()).chain(outline_pairs().filter(|(s, _)| *s == shared).map(|(_, own)| own));
 		let paths = ids.filter_map(|id| Some(format!("{base}{}", spec.get(&id)?.path)));
 		for path in paths {
 			// a spec path, and text that was in the file already, so it takes
@@ -736,21 +587,7 @@ pub struct Outline {
 
 /// Each graph's section and its main series, whose color the graph reads as
 /// in Detailed. In Gradient that's its Medium. See design.md Theme.
-pub const LEADS: [(&str, &str); 13] = [
-	("cpu", "user"),
-	("mem", "mem_user"),
-	("gpu", "gpu_busy"),
-	("vram", "vram_used"),
-	("net", "net_received"),
-	("swap", "swap_used"),
-	("zswap", "zswap_used"),
-	("load", "load_used"),
-	("disk", "disk_read"),
-	("temp", "temp_normal"),
-	("battery", "battery_charging"),
-	("self", "self_used"),
-	("procs", "procs_me"),
-];
+pub const LEADS: [(&str, &str); 13] = [("cpu", "user"), ("mem", "mem_user"), ("gpu", "gpu_busy"), ("vram", "vram_used"), ("net", "net_received"), ("swap", "swap_used"), ("zswap", "zswap_used"), ("load", "load_used"), ("disk", "disk_read"), ("temp", "temp_normal"), ("battery", "battery_charging"), ("self", "self_used"), ("procs", "procs_me")];
 
 /// I/O wait and system, which every lead keeps clear of.
 pub const ALARMS: [&str; 2] = ["iowait", "system"];
@@ -762,11 +599,7 @@ pub fn leads<'a>(get: impl Fn(&str) -> Option<&'a str>) -> Vec<Rgb> {
 		.iter()
 		.filter_map(|(g, main)| {
 			let gradient = get(&format!("{g}_mode")).and_then(Mode::parse) == Some(Mode::Gradient);
-			let id = if gradient {
-				format!("{g}_medium")
-			} else {
-				(*main).to_string()
-			};
+			let id = if gradient { format!("{g}_medium") } else { (*main).to_string() };
 			get(&id).and_then(Rgb::parse)
 		})
 		.collect()
@@ -807,21 +640,7 @@ impl Which {
 	/// The draw order when none is saved. Graphs a saved order leaves out go
 	/// last, in this order. It's also declaration order, so a `Which` is its
 	/// own index in [`Look::graphs`].
-	pub const ALL: [Which; 13] = [
-		Which::Cpu,
-		Which::Mem,
-		Which::Gpu,
-		Which::Vram,
-		Which::Net,
-		Which::Swap,
-		Which::Zswap,
-		Which::Load,
-		Which::Disk,
-		Which::Temp,
-		Which::Battery,
-		Which::Own,
-		Which::Procs,
-	];
+	pub const ALL: [Which; 13] = [Which::Cpu, Which::Mem, Which::Gpu, Which::Vram, Which::Net, Which::Swap, Which::Zswap, Which::Load, Which::Disk, Which::Temp, Which::Battery, Which::Own, Which::Procs];
 
 	/// Its history section and its name in `graph.order`, which its setting
 	/// ids start with too, such as `mem_width`.
@@ -856,23 +675,13 @@ impl Which {
 			Which::Mem => &["mem_user", "mem_buffers", "mem_cache"],
 			Which::Gpu => &["gpu_busy"],
 			Which::Vram => &["vram_used"],
-			Which::Net => &[
-				"net_local",
-				"net_lan_sent",
-				"net_lan_received",
-				"net_sent",
-				"net_received",
-			],
+			Which::Net => &["net_local", "net_lan_sent", "net_lan_received", "net_sent", "net_received"],
 			Which::Swap => &["swap_used"],
 			Which::Zswap => &["zswap_used"],
 			Which::Load => &["load_used"],
 			Which::Disk => &["disk_write", "disk_read"],
 			Which::Temp => &["temp_normal", "temp_critical"],
-			Which::Battery => &[
-				"battery_charging",
-				"battery_discharging",
-				"battery_critical",
-			],
+			Which::Battery => &["battery_charging", "battery_discharging", "battery_critical"],
 			Which::Own => &["self_used"],
 			Which::Procs => &["procs_system", "procs_users", "procs_me"],
 		}
@@ -880,11 +689,7 @@ impl Which {
 
 	fn show_id(self) -> String {
 		// saved as that before the others got short keys
-		if self == Which::Mem {
-			"show_memory".to_string()
-		} else {
-			format!("show_{}", self.key())
-		}
+		if self == Which::Mem { "show_memory".to_string() } else { format!("show_{}", self.key()) }
 	}
 
 	// Made once, since a Look reads them on every refresh.
@@ -911,16 +716,7 @@ struct GraphIds {
 impl GraphIds {
 	fn of(w: Which) -> GraphIds {
 		let at = |s: &str| format!("{}_{s}", w.key());
-		GraphIds {
-			show: w.show_id(),
-			width: at("width"),
-			sample: at("sample"),
-			time: at("time"),
-			vertical: at("vertical"),
-			mode: at("mode"),
-			gradient: ["low", "medium", "high"].map(at),
-			outline: SHARED_OUTLINE.map(at),
-		}
+		GraphIds { show: w.show_id(), width: at("width"), sample: at("sample"), time: at("time"), vertical: at("vertical"), mode: at("mode"), gradient: ["low", "medium", "high"].map(at), outline: SHARED_OUTLINE.map(at) }
 	}
 }
 
@@ -979,8 +775,7 @@ pub struct Look {
 	pub blur_y: f32,
 	/// The frame's width in logical pixels.
 	pub border: u32,
-	/// Logical pixels clear above and below each graph, and either side of it.
-	/// See `graphs::Graphs::tiles` for the item's ends.
+	/// Logical pixels clear above and below each graph. See `graphs::Graphs::tiles` for the item's ends.
 	pub margin_tb: u32,
 	/// Logical pixels clear either side of each graph.
 	pub margin_lr: u32,
@@ -998,8 +793,7 @@ pub struct Look {
 	pub disk_drives: Vec<String>,
 	/// Graph names as saved, in draw order. See [`graph_order`].
 	pub order: Vec<String>,
-	/// The Outline sub-tab's border color. A graph draws with its own unless
-	/// `border_all` or `back_all` is on, and then each one's `outline` uses these.
+	/// The Outline sub-tab's border color. A graph draws with its own unless `border_all` is on, and then each one's `outline` uses it.
 	pub border_color: Rgb,
 	/// Leaves out the background so the panel shows through, whatever the theme.
 	pub transparent: bool,
@@ -1056,35 +850,13 @@ impl Look {
 				*c = color(id);
 			}
 			// the Outline sub-tab's colors replace every graph's own when checked
-			let pick = |all: bool, i: usize| {
-				color(if all {
-					SHARED_OUTLINE[i]
-				} else {
-					&ids.outline[i]
-				})
-			};
-			Each {
-				show: on(&ids.show),
-				width: num(&ids.width) as u32,
-				sample: num(&ids.sample) as u32,
-				time: Timing::parse(m.value(&ids.time, &NoEnv).as_text()),
-				vertical: Vertical::parse(m.value(&ids.vertical, &NoEnv).as_text()),
-				colors,
-				mode: Mode::parse(m.value(&ids.mode, &NoEnv).as_text()).unwrap_or_default(),
-				gradient: ids.gradient.each_ref().map(|id| color(id)),
-				outline: Outline {
-					border: pick(border_all, 0),
-					top: pick(back_all, 1),
-					bottom: pick(back_all, 2),
-				},
-			}
+			let pick = |all: bool, i: usize| color(if all { SHARED_OUTLINE[i] } else { &ids.outline[i] });
+			Each { show: on(&ids.show), width: num(&ids.width) as u32, sample: num(&ids.sample) as u32, time: Timing::parse(m.value(&ids.time, &NoEnv).as_text()), vertical: Vertical::parse(m.value(&ids.vertical, &NoEnv).as_text()), colors, mode: Mode::parse(m.value(&ids.mode, &NoEnv).as_text()).unwrap_or_default(), gradient: ids.gradient.each_ref().map(|id| color(id)), outline: Outline { border: pick(border_all, 0), top: pick(back_all, 1), bottom: pick(back_all, 2) } }
 		};
 		Look {
 			width: num("width") as u32,
-			time: Timing::parse(m.value("time_axis", &NoEnv).as_text())
-				.unwrap_or(Timing::Log(Curve::Smooth)),
-			vertical: Vertical::parse(m.value("vertical_axis", &NoEnv).as_text())
-				.unwrap_or_default(),
+			time: Timing::parse(m.value("time_axis", &NoEnv).as_text()).unwrap_or(Timing::Log(Curve::Smooth)),
+			vertical: Vertical::parse(m.value("vertical_axis", &NoEnv).as_text()).unwrap_or_default(),
 			sample_ms: num("sample_ms") as u32,
 			said: Said::parse(m.value("hover_time", &NoEnv).as_text()).unwrap_or_default(),
 			motion: Motion::parse(m.value("animate", &NoEnv).as_text()).unwrap_or_default(),
@@ -1098,10 +870,7 @@ impl Look {
 			margin_lr: num("margin_lr") as u32,
 			keep: m.value("keep_history", &NoEnv).as_bool(),
 			// 36500 days and change is still well inside a u32 of seconds
-			max_age: (num("max_days") * 86400.0
-				+ num("max_hours") * 3600.0
-				+ num("max_minutes") * 60.0)
-				.max(60.0) as u32,
+			max_age: (num("max_days") * 86400.0 + num("max_hours") * 3600.0 + num("max_minutes") * 60.0).max(60.0) as u32,
 			graphs: Which::ALL.map(each),
 			net_split: Split::parse(m.value("net_split", &NoEnv).as_text()).unwrap_or_default(),
 			disk_drives: graph_order(m.value("disk_drives", &NoEnv).as_text()),
@@ -1158,11 +927,7 @@ impl Look {
 	pub fn rate(&self, percent: u32) -> u32 {
 		let ms = (u64::from(self.sample_ms) * u64::from(percent) + 50) / 100;
 		let ms = u32::try_from(ms).unwrap_or(u32::MAX).max(crate::FASTEST_MS);
-		if self.calmed() {
-			ms.saturating_mul(2).max(CALM_MS)
-		} else {
-			ms
-		}
+		if self.calmed() { ms.saturating_mul(2).max(CALM_MS) } else { ms }
 	}
 
 	/// True in a remote desktop session with Reduce motion on, so every graph
@@ -1201,8 +966,7 @@ impl Look {
 /// As [`std::fs::read`], or `InvalidData` when it isn't UTF-8.
 pub fn read_text(path: &Path) -> std::io::Result<String> {
 	match std::fs::read(path) {
-		Ok(bytes) => String::from_utf8(bytes)
-			.map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidData, "it isn't text")),
+		Ok(bytes) => String::from_utf8(bytes).map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidData, "it isn't text")),
 		Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
 		Err(e) => Err(e),
 	}
@@ -1213,9 +977,7 @@ pub fn read_text(path: &Path) -> std::io::Result<String> {
 pub fn graph_order(text: &str) -> Vec<String> {
 	let mut names: Vec<String> = Vec::new();
 	for word in text.split(|c: char| c == ',' || c.is_whitespace()) {
-		let name = word
-			.trim_matches(|c| matches!(c, '"' | '\'' | '[' | ']'))
-			.to_ascii_lowercase();
+		let name = word.trim_matches(|c| matches!(c, '"' | '\'' | '[' | ']')).to_ascii_lowercase();
 		if !name.is_empty() && !names.contains(&name) {
 			names.push(name);
 		}
@@ -1225,11 +987,7 @@ pub fn graph_order(text: &str) -> Vec<String> {
 
 /// `$XDG_CONFIG_HOME/tukzmon`, else `~/.config/tukzmon`.
 pub fn config_dir() -> PathBuf {
-	let base = std::env::var_os("XDG_CONFIG_HOME")
-		.filter(|v| !v.is_empty())
-		.map(PathBuf::from)
-		.or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
-		.unwrap_or_else(|| PathBuf::from("."));
+	let base = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()).map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config"))).unwrap_or_else(|| PathBuf::from("."));
 	base.join("tukzmon")
 }
 
@@ -1285,13 +1043,7 @@ pub fn start_from(own: &Path, shared: &Path) -> std::io::Result<()> {
 		r => r?,
 	};
 	// renamed in whole, so a crash can't leave half a file that then wins
-	let tmp = own.with_extension("shcl.tmp");
-	std::fs::write(&tmp, text)
-		.and_then(|()| std::fs::rename(&tmp, own))
-		.inspect_err(|_| {
-			// return the write's error rather than the cleanup's
-			let _ = std::fs::remove_file(&tmp);
-		})
+	crate::keep::replace(own, &text)
 }
 
 /// The mark beside an [`instance_file`] that says its item made its panel
@@ -1321,13 +1073,7 @@ pub fn claim(rc: &Path, own: &Path, history: &Path) -> std::io::Result<()> {
 			}
 		}
 		// the panel reads nothing from it
-		std::fs::write(
-			rc,
-			format!(
-				"# tukzmon keeps this item's settings in {}\n",
-				own.display()
-			),
-		)?;
+		std::fs::write(rc, format!("# tukzmon keeps this item's settings in {}\n", own.display()))?;
 	}
 	// only once the rc is there, or the next start would take this id for new
 	if !mark.try_exists()? {
@@ -1381,11 +1127,7 @@ mod tests {
 	#[test]
 	fn slider_inside_range() {
 		let doc = spec_doc();
-		let named: Vec<String> = doc
-			.paths()
-			.into_iter()
-			.filter(|p| p.ends_with(".slider_range"))
-			.collect();
+		let named: Vec<String> = doc.paths().into_iter().filter(|p| p.ends_with(".slider_range")).collect();
 		assert!(!named.is_empty());
 		assert_eq!(named.len(), slider_ranges().len(), "one didn't parse");
 		let spec = spec();
@@ -1402,17 +1144,7 @@ mod tests {
 	#[test]
 	fn aliases_read_as_one_text() {
 		let doc = spec_doc();
-		let named: Vec<String> = doc
-			.paths()
-			.into_iter()
-			.filter_map(|p| {
-				Some(
-					p.strip_suffix(".aliases")?
-						.strip_prefix("settings.")?
-						.to_string(),
-				)
-			})
-			.collect();
+		let named: Vec<String> = doc.paths().into_iter().filter_map(|p| Some(p.strip_suffix(".aliases")?.strip_prefix("settings.")?.to_string())).collect();
 		assert!(named.len() >= 20, "{named:?}");
 		// unquoted, shcl reads a list, which get_string turns down
 		for id in &named {
@@ -1429,11 +1161,7 @@ mod tests {
 	fn no_comma_splits() {
 		// a bare value with a comma in it reads as a list, which shows up quoted
 		for s in &spec().settings {
-			assert!(
-				!s.label.contains('"') && !s.tip.contains('"'),
-				"{}: quote its label or tip",
-				s.id
-			);
+			assert!(!s.label.contains('"') && !s.tip.contains('"'), "{}: quote its label or tip", s.id);
 		}
 	}
 
@@ -1470,23 +1198,13 @@ mod tests {
 	// Test ID: df3ng
 	#[test]
 	fn remote_halves_reads_no_slide() {
-		let read = |text: &str, remote: bool| Look {
-			session: if remote {
-				Session::Remote
-			} else {
-				Session::Local
-			},
-			..Look::from_model(&Model::load(spec(), text, ""))
-		};
+		let read = |text: &str, remote: bool| Look { session: if remote { Session::Remote } else { Session::Local }, ..Look::from_model(&Model::load(spec(), text, "")) };
 		let local = read("graph:\n\tanimate: on\n", false);
 		assert!(local.calm_remote && !local.calmed() && local.slides(1.0));
 		assert_eq!((local.rate(50), local.rate(300)), (500, 3000));
 		let remote = read("graph:\n\tanimate: on\n", true);
 		assert!(remote.calmed() && !remote.slides(64.0));
-		assert_eq!(
-			(remote.rate(50), remote.rate(100), remote.rate(300)),
-			(1000, 2000, 6000)
-		);
+		assert_eq!((remote.rate(50), remote.rate(100), remote.rate(300)), (1000, 2000, 6000));
 		assert_eq!(remote.rate(1), CALM_MS);
 		let off = read("graph:\n\tanimate: on\n\tcalm_remote: false\n", true);
 		assert!(!off.calmed() && off.slides(1.0));
@@ -1506,11 +1224,7 @@ mod tests {
 			assert_eq!(w as usize, i, "{w:?}");
 			assert_eq!(Which::named(w.key()), Some(w));
 			let k = w.key();
-			let shared = ["width", "sample", "time", "mode", "low", "medium", "high"]
-				.map(|s| format!("{k}_{s}"))
-				.into_iter()
-				.chain(["border_color", "back_top", "back_bottom"].map(|s| format!("{k}_{s}")))
-				.chain([w.show_id()]);
+			let shared = ["width", "sample", "time", "mode", "low", "medium", "high"].map(|s| format!("{k}_{s}")).into_iter().chain(["border_color", "back_top", "back_bottom"].map(|s| format!("{k}_{s}"))).chain([w.show_id()]);
 			for id in shared.chain(w.color_ids().iter().map(ToString::to_string)) {
 				assert!(spec.get(&id).is_some(), "{w:?}: no {id}");
 			}
@@ -1529,11 +1243,7 @@ mod tests {
 			assert_eq!((g.width, g.sample), (10 + i as u32, 30 + i as u32), "{w:?}");
 			assert_eq!(g.show, i % 2 == 0, "{w:?}");
 			for (j, c) in g.colors.iter().enumerate() {
-				let want = if j < w.color_ids().len() {
-					Rgb(i as u8, j as u8, 1)
-				} else {
-					Rgb(0, 0, 0)
-				};
+				let want = if j < w.color_ids().len() { Rgb(i as u8, j as u8, 1) } else { Rgb(0, 0, 0) };
 				assert_eq!(*c, want, "{w:?} color {j}");
 			}
 		}
@@ -1576,36 +1286,7 @@ mod tests {
 		// b23's changes on Default as of 2026-10-28, 2026-10-31 for
 		// temperature and processes, and 2026-11-09 for the rest, kept as
 		// they were
-		let picked = [
-			("system", "#693d91"),
-			("net_local", "#ffed00"),
-			("net_sent", "#ff7777"),
-			("net_received", "#6ad4ff"),
-			("net_lan_sent", "#ff6bf1"),
-			("net_lan_received", "#84ff7b"),
-			("swap_mode", "gradient"),
-			("swap_used", "#a45f00"),
-			("zswap_mode", "gradient"),
-			("zswap_used", "#4a8e54"),
-			("load_mode", "gradient"),
-			("load_used", "#924444"),
-			("load_low", "#553030"),
-			("load_medium", "#924444"),
-			("load_high", "#eb4a4a"),
-			("disk_write", "#c60000"),
-			("disk_read", "#6bb3ff"),
-			("temp_mode", "gradient"),
-			("temp_low", "#60dae2"),
-			("temp_medium", "#d9da62"),
-			("temp_high", "#ff0000"),
-			("procs_system", "#707070"),
-			("procs_users", "#6bc9ff"),
-			("procs_me", "#fff02a"),
-			("battery_discharging", "#c46e43"),
-			("border_color", "#595959"),
-			("back_top", "#313131"),
-			("hover_color", "#000fff"),
-		];
+		let picked = [("system", "#693d91"), ("net_local", "#ffed00"), ("net_sent", "#ff7777"), ("net_received", "#6ad4ff"), ("net_lan_sent", "#ff6bf1"), ("net_lan_received", "#84ff7b"), ("swap_mode", "gradient"), ("swap_used", "#a45f00"), ("zswap_mode", "gradient"), ("zswap_used", "#4a8e54"), ("load_mode", "gradient"), ("load_used", "#924444"), ("load_low", "#553030"), ("load_medium", "#924444"), ("load_high", "#eb4a4a"), ("disk_write", "#c60000"), ("disk_read", "#6bb3ff"), ("temp_mode", "gradient"), ("temp_low", "#60dae2"), ("temp_medium", "#d9da62"), ("temp_high", "#ff0000"), ("procs_system", "#707070"), ("procs_users", "#6bc9ff"), ("procs_me", "#fff02a"), ("battery_discharging", "#c46e43"), ("border_color", "#595959"), ("back_top", "#313131"), ("hover_color", "#000fff")];
 		let spec = spec();
 		let default = spec.group(THEME).unwrap().preset("default").unwrap();
 		let v = |id: &str| default.values[id].as_text().to_string();
@@ -1613,13 +1294,7 @@ mod tests {
 			assert_eq!(v(id), want, "{id}");
 		}
 		// a graph drawn as a gradient runs through the color picked for it
-		for (lead, medium) in [
-			("swap_used", "swap_medium"),
-			("zswap_used", "zswap_medium"),
-			("temp_normal", "temp_medium"),
-			("procs_me", "procs_medium"),
-			("procs_system", "procs_low"),
-		] {
+		for (lead, medium) in [("swap_used", "swap_medium"), ("zswap_used", "zswap_medium"), ("temp_normal", "temp_medium"), ("procs_me", "procs_medium"), ("procs_system", "procs_low")] {
 			assert_eq!(v(lead), v(medium), "{lead}");
 		}
 	}
@@ -1631,29 +1306,21 @@ mod tests {
 		assert_eq!(l[Which::Cpu].colors[2], Rgb(0xa1, 0xc8, 0xf0));
 		assert_eq!(l.bottom, Rgb(0x0f, 0x12, 0x14));
 		assert_eq!(l.width, 100);
-		assert_eq!(
-			Look::from_model(&model("theme:\n\tname: plaid\n")),
-			Look::default()
-		);
+		assert_eq!(Look::from_model(&model("theme:\n\tname: plaid\n")), Look::default());
 	}
 
 	// Test ID: decdy
 	#[test]
 	fn transparent_outlives_themes() {
 		assert!(!Look::default().transparent);
-		assert_eq!(
-			spec().get("transparent").and_then(|s| s.group.as_deref()),
-			None
-		);
+		assert_eq!(spec().get("transparent").and_then(|s| s.group.as_deref()), None);
 		let on = "graph:\n\ttransparent: true\n";
 		for theme in ["theme:\n\tname: fire\n", "theme:\n\tname: plaid\n", ""] {
 			let l = Look::from_model(&model(&format!("{theme}{on}")));
 			assert!(l.transparent, "{theme:?}");
 		}
 		// Custom too
-		let l = Look::from_model(&model(&format!(
-			"{on}graph:\n\tcolors:\n\t\ttop: \"#123456\"\n"
-		)));
+		let l = Look::from_model(&model(&format!("{on}graph:\n\tcolors:\n\t\ttop: \"#123456\"\n")));
 		assert!(l.transparent);
 		assert_eq!(l.top, Rgb(0x12, 0x34, 0x56));
 	}
@@ -1683,10 +1350,7 @@ mod tests {
 		assert_eq!(t[0].colors["margin_lr"], "2");
 		assert!(spec_with(&t).group(THEME).unwrap().preset("old").is_some());
 		let l = Look::from_model(&model(old));
-		assert_eq!(
-			(l.margin_lr, l[Which::Cpu].colors[2]),
-			(2, Rgb(0x12, 0x34, 0x56))
-		);
+		assert_eq!((l.margin_lr, l[Which::Cpu].colors[2]), (2, Rgb(0x12, 0x34, 0x56)));
 	}
 
 	// Test ID: dejky
@@ -1698,27 +1362,13 @@ mod tests {
 			assert!(g.members.iter().any(|m| m == id), "{id}");
 			assert_eq!(s.get(id).unwrap().default, knobs::Value::Bool(true));
 		}
-		assert_eq!(
-			s.get("border_color").unwrap().gate.as_deref(),
-			Some("border_all")
-		);
+		assert_eq!(s.get("border_color").unwrap().gate.as_deref(), Some("border_all"));
 		assert_eq!(s.get("back_top").unwrap().gate.as_deref(), Some("back_all"));
-		assert_eq!(
-			s.get("back_bottom").unwrap().gate.as_deref(),
-			Some("back_all")
-		);
+		assert_eq!(s.get("back_bottom").unwrap().gate.as_deref(), Some("back_all"));
 		let mine = "cpu:\n\tcolors:\n\t\tborder: \"#aa0000\"\n\t\ttop: \"#00aa00\"\n\t\tbottom: \"#0000aa\"\n\
 			graph:\n\toverrides:\n\t\tcolors:\n\t\t\tborder: \"#111111\"\n\t\t\ttop: \"#222222\"\n\t\t\tbottom: \"#333333\"\n";
-		let own = Outline {
-			border: Rgb(0xaa, 0, 0),
-			top: Rgb(0, 0xaa, 0),
-			bottom: Rgb(0, 0, 0xaa),
-		};
-		let shared = Outline {
-			border: Rgb(0x11, 0x11, 0x11),
-			top: Rgb(0x22, 0x22, 0x22),
-			bottom: Rgb(0x33, 0x33, 0x33),
-		};
+		let own = Outline { border: Rgb(0xaa, 0, 0), top: Rgb(0, 0xaa, 0), bottom: Rgb(0, 0, 0xaa) };
+		let shared = Outline { border: Rgb(0x11, 0x11, 0x11), top: Rgb(0x22, 0x22, 0x22), bottom: Rgb(0x33, 0x33, 0x33) };
 		let grey = Look::default()[Which::Mem].outline;
 		let ticked = |border: bool, back: bool| {
 			let text = format!("{mine}\t\tborder: {border}\n\t\tbackground: {back}\n");
@@ -1727,28 +1377,11 @@ mod tests {
 		let l = ticked(false, false);
 		assert_eq!((l[Which::Cpu].outline, l[Which::Mem].outline), (own, grey));
 		let l = ticked(true, false);
-		assert_eq!(
-			l[Which::Cpu].outline,
-			Outline {
-				border: shared.border,
-				..own
-			}
-		);
+		assert_eq!(l[Which::Cpu].outline, Outline { border: shared.border, ..own });
 		let l = ticked(false, true);
-		assert_eq!(
-			l[Which::Cpu].outline,
-			Outline {
-				border: own.border,
-				..shared
-			}
-		);
+		assert_eq!(l[Which::Cpu].outline, Outline { border: own.border, ..shared });
 		let l = ticked(true, true);
-		for o in [
-			l[Which::Cpu].outline,
-			l[Which::Mem].outline,
-			l[Which::Own].outline,
-			l[Which::Battery].outline,
-		] {
+		for o in [l[Which::Cpu].outline, l[Which::Mem].outline, l[Which::Own].outline, l[Which::Battery].outline] {
 			assert_eq!(o, shared);
 		}
 		// a saved theme keeps them, and one saved before them has Default's
@@ -1760,11 +1393,7 @@ mod tests {
 		let doc = shcl::Document::parse(&text);
 		assert!(theme_problems(&doc).is_empty());
 		assert_eq!(saved_themes(&doc), t);
-		let m = Model::load_docs(
-			spec_with(&t),
-			&shcl::Document::parse("theme:\n\tname: x\n"),
-			&shcl::Document::new(),
-		);
+		let m = Model::load_docs(spec_with(&t), &shcl::Document::parse("theme:\n\tname: x\n"), &shcl::Document::new());
 		assert!(!m.value("back_all", &NoEnv).as_bool());
 		assert!(m.value("border_all", &NoEnv).as_bool());
 	}
@@ -1786,36 +1415,14 @@ mod tests {
 				}
 			}
 		}
-		let outlines = |l: &Look| {
-			[
-				l[Which::Cpu].outline,
-				l[Which::Mem].outline,
-				l[Which::Gpu].outline,
-				l[Which::Vram].outline,
-				l[Which::Net].outline,
-				l[Which::Swap].outline,
-				l[Which::Zswap].outline,
-				l[Which::Load].outline,
-				l[Which::Disk].outline,
-				l[Which::Temp].outline,
-				l[Which::Battery].outline,
-				l[Which::Own].outline,
-				l[Which::Procs].outline,
-			]
-		};
+		let outlines = |l: &Look| [l[Which::Cpu].outline, l[Which::Mem].outline, l[Which::Gpu].outline, l[Which::Vram].outline, l[Which::Net].outline, l[Which::Swap].outline, l[Which::Zswap].outline, l[Which::Load].outline, l[Which::Disk].outline, l[Which::Temp].outline, l[Which::Battery].outline, l[Which::Own].outline, l[Which::Procs].outline];
 		let d = Look::default();
-		let grey = Outline {
-			border: Rgb(0x59, 0x59, 0x59),
-			top: Rgb(0x31, 0x31, 0x31),
-			bottom: Rgb(0, 0, 0),
-		};
+		let grey = Outline { border: Rgb(0x59, 0x59, 0x59), top: Rgb(0x31, 0x31, 0x31), bottom: Rgb(0, 0, 0) };
 		assert_eq!(outlines(&d), [grey; 13]);
 		// with the Outline sub-tab's overrides off, as Default has them on
 		let own = "graph:\n\toverrides:\n\t\tborder: false\n\t\tbackground: false\n";
 		// each graph reads its own, and no other graph's, here as Custom
-		let l = Look::from_model(&model(&format!(
-			"{own}mem:\n\tcolors:\n\t\ttop: \"#123456\"\nself:\n\tcolors:\n\t\tborder: \"#abcdef\"\n\t\tbottom: \"#010203\"\n"
-		)));
+		let l = Look::from_model(&model(&format!("{own}mem:\n\tcolors:\n\t\ttop: \"#123456\"\nself:\n\tcolors:\n\t\tborder: \"#abcdef\"\n\t\tbottom: \"#010203\"\n")));
 		let mut want = [grey; 13];
 		want[1].top = Rgb(0x12, 0x34, 0x56);
 		want[11].border = Rgb(0xab, 0xcd, 0xef);
@@ -1823,28 +1430,19 @@ mod tests {
 		assert_eq!(outlines(&l), want);
 		let fire = g.preset("fire").unwrap();
 		let l = Look::from_model(&model("theme:\n\tname: fire\n"));
-		assert_eq!(
-			l[Which::Load].outline.top,
-			Rgb::parse(fire.values["load_back_top"].as_text()).unwrap()
-		);
+		assert_eq!(l[Which::Load].outline.top, Rgb::parse(fire.values["load_back_top"].as_text()).unwrap());
 		// the Outline sub-tab's draw no graph, but a file from before each
 		// graph had its own keeps its look
 		let shared = "graph:\n\tcolors:\n\t\ttop: \"#123456\"\n";
-		let l = Look::from_model(&model(&format!(
-			"{shared}\toverrides:\n\t\tborder: false\n\t\tbackground: false\nmem:\n\tcolors:\n\t\ttop: \"#654321\"\n"
-		)));
+		let l = Look::from_model(&model(&format!("{shared}\toverrides:\n\t\tborder: false\n\t\tbackground: false\nmem:\n\tcolors:\n\t\ttop: \"#654321\"\n")));
 		assert_eq!(l.top, Rgb(0x12, 0x34, 0x56));
-		let mut want = [grey; 13].map(|o| Outline {
-			top: Rgb(0x12, 0x34, 0x56),
-			..o
-		});
+		let mut want = [grey; 13].map(|o| Outline { top: Rgb(0x12, 0x34, 0x56), ..o });
 		want[1].top = Rgb(0x65, 0x43, 0x21);
 		assert_eq!(outlines(&l), want);
 		let kept = "theme:\n\tname: fire\nkept:\n\tchanges:\n\t\ttheme:\n\t\t\tpreset: fire\n\t\t\tvalues:\n\t\t\t\tgraph:\n\t\t\t\t\tcolors:\n\t\t\t\t\t\tborder: \"#123456\"\n";
 		let l = Look::from_model(&model(kept));
 		assert_eq!(l[Which::Disk].outline.border, Rgb(0x12, 0x34, 0x56));
-		let old =
-			"theme:\n\tname: old\nthemes:\n\told:\n\t\tname: Old\n\t\tback_bottom: \"#123456\"\n";
+		let old = "theme:\n\tname: old\nthemes:\n\told:\n\t\tname: Old\n\t\tback_bottom: \"#123456\"\n";
 		let t = saved_themes(&shcl::Document::parse(old));
 		assert_eq!(t[0].colors["temp_back_bottom"], "#123456");
 		assert_eq!(t[0].colors["temp_back_top"], "#313131");
@@ -1858,15 +1456,9 @@ mod tests {
 		let text = "cpu:\n\tcolors:\n\t\tuser: \"#123456\"\n";
 		let m = model(text);
 		assert_eq!(m.chosen(THEME, &NoEnv), knobs::CUSTOM);
-		assert_eq!(
-			Look::from_model(&m)[Which::Cpu].colors[2],
-			Rgb(0x12, 0x34, 0x56)
-		);
+		assert_eq!(Look::from_model(&m)[Which::Cpu].colors[2], Rgb(0x12, 0x34, 0x56));
 		// the rest of Custom starts as Default
-		assert_eq!(
-			Look::from_model(&m)[Which::Cpu].colors[3],
-			Rgb(0x20, 0x5f, 0x40)
-		);
+		assert_eq!(Look::from_model(&m)[Which::Cpu].colors[3], Rgb(0x20, 0x5f, 0x40));
 		// with a theme named, they're its Custom set and wait
 		let text = format!("theme:\n\tname: default\n{text}");
 		let l = Look::from_model(&model(&text));
@@ -1903,10 +1495,7 @@ mod tests {
 		assert!(saved.contains("#123456"), "{saved}");
 		let back = model(&saved);
 		assert_eq!(back.chosen(THEME, &NoEnv), "default");
-		assert_eq!(
-			Look::from_model(&back)[Which::Cpu].colors[2],
-			Rgb(0, 0xff, 0x80)
-		);
+		assert_eq!(Look::from_model(&back)[Which::Cpu].colors[2], Rgb(0, 0xff, 0x80));
 		// and nothing to name when there's no Custom set
 		let mut plain = model("");
 		name_the_theme(&mut plain);
@@ -1920,22 +1509,7 @@ mod tests {
 		let m = model(text);
 		let options = &m.spec.get(THEME).unwrap().options;
 		let keys: Vec<&str> = options.iter().map(|(k, _)| k.as_str()).collect();
-		assert_eq!(
-			keys,
-			[
-				"default",
-				"primary",
-				"pastel",
-				"neon",
-				"earth",
-				"fire",
-				"terminal",
-				"vintage",
-				"frost",
-				"mine",
-				knobs::CUSTOM
-			]
-		);
+		assert_eq!(keys, ["default", "primary", "pastel", "neon", "earth", "fire", "terminal", "vintage", "frost", "mine", knobs::CUSTOM]);
 		assert_eq!(m.shown_choice(THEME, &NoEnv), "My green");
 		let l = Look::from_model(&m);
 		assert_eq!(l[Which::Cpu].colors[2], Rgb(0x11, 0xaa, 0x22));
@@ -1959,8 +1533,7 @@ mod tests {
 	// Test ID: dfemn
 	#[test]
 	fn settings_not_text_plain() {
-		let dir =
-			std::env::temp_dir().join(format!("test_tukzmon_{}_not_text", std::process::id()));
+		let dir = std::env::temp_dir().join(format!("test_tukzmon_{}_not_text", std::process::id()));
 		std::fs::create_dir_all(&dir).unwrap();
 		let path = dir.join("t.shcl");
 		assert_eq!(read_text(&path).unwrap(), "");
@@ -1976,33 +1549,16 @@ mod tests {
 	fn fire_gradient_rest_detailed() {
 		let l = Look::from_model(&model("theme:\n\tname: fire\n"));
 		assert_eq!(l[Which::Cpu].mode, Mode::Gradient);
-		assert_eq!(
-			l[Which::Cpu].gradient,
-			[
-				Rgb(0x8b, 0x1a, 0),
-				Rgb(0xff, 0xf4, 0xc8),
-				Rgb(0x7f, 0xd4, 0xff)
-			]
-		);
-		assert_eq!(
-			l.paint::<4>(Which::Cpu),
-			crate::render::Paint::Gradient(l[Which::Cpu].gradient)
-		);
+		assert_eq!(l[Which::Cpu].gradient, [Rgb(0x8b, 0x1a, 0), Rgb(0xff, 0xf4, 0xc8), Rgb(0x7f, 0xd4, 0xff)]);
+		assert_eq!(l.paint::<4>(Which::Cpu), crate::render::Paint::Gradient(l[Which::Cpu].gradient));
 		let spec = spec();
 		for p in spec.group(THEME).unwrap().presets.listed() {
-			let want = if p.key == "fire" {
-				"gradient"
-			} else {
-				"detailed"
-			};
+			let want = if p.key == "fire" { "gradient" } else { "detailed" };
 			assert_eq!(p.values["cpu_mode"].as_text(), want, "{}", p.key);
 		}
 		let d = Look::default();
 		assert_eq!(d[Which::Cpu].mode, Mode::Detailed);
-		assert_eq!(
-			d.paint::<4>(Which::Cpu),
-			crate::render::Paint::Stack(d[Which::Cpu].colors.first_chunk().unwrap())
-		);
+		assert_eq!(d.paint::<4>(Which::Cpu), crate::render::Paint::Stack(d[Which::Cpu].colors.first_chunk().unwrap()));
 		// a mode set by hand is a change on the theme, like a color
 		let mut m = model("theme:\n\tname: neon\n");
 		m.set("cpu_mode", &knobs::Value::Text("Gradient".into()), &NoEnv);
@@ -2018,20 +1574,10 @@ mod tests {
 	#[test]
 	fn memory_colors_in_themes() {
 		let d = Look::default();
-		assert_eq!(
-			d[Which::Mem].colors[..3],
-			[
-				Rgb(0xff, 0xff, 0xb8),
-				Rgb(0x80, 0x40, 0x80),
-				Rgb(0x40, 0x80, 0x60)
-			]
-		);
+		assert_eq!(d[Which::Mem].colors[..3], [Rgb(0xff, 0xff, 0xb8), Rgb(0x80, 0x40, 0x80), Rgb(0x40, 0x80, 0x60)]);
 		assert!(d[Which::Mem].show);
 		assert_eq!(d[Which::Mem].mode, Mode::Detailed);
-		assert_eq!(
-			d.paint::<3>(Which::Mem),
-			crate::render::Paint::Stack(d[Which::Mem].colors.first_chunk().unwrap())
-		);
+		assert_eq!(d.paint::<3>(Which::Mem), crate::render::Paint::Stack(d[Which::Mem].colors.first_chunk().unwrap()));
 		let spec = spec();
 		for p in spec.group(THEME).unwrap().presets.listed() {
 			let v = |id: &str| p.values[id].as_text().to_string();
@@ -2040,18 +1586,13 @@ mod tests {
 			assert_ne!(v("mem_user"), v("mem_buffers"), "{}", p.key);
 		}
 		let fire = Look::from_model(&model("theme:\n\tname: fire\n"));
-		assert_eq!(
-			fire.paint::<3>(Which::Mem),
-			crate::render::Paint::Gradient(fire[Which::Mem].gradient)
-		);
+		assert_eq!(fire.paint::<3>(Which::Mem), crate::render::Paint::Gradient(fire[Which::Mem].gradient));
 		assert_ne!(fire[Which::Mem].gradient, fire[Which::Cpu].gradient);
 		assert_eq!(shown_when("mem_buffers"), Some(("mem_mode", "detailed")));
 		assert_eq!(shown_when("mem_high"), Some(("mem_mode", "gradient")));
 		assert!(shown_as_radio("mem_mode"));
 		// a file can hide it, and the colors are its own
-		let l = Look::from_model(&model(
-			"mem:\n\tshow: false\n\tcolors:\n\t\tcache: \"#010203\"\n",
-		));
+		let l = Look::from_model(&model("mem:\n\tshow: false\n\tcolors:\n\t\tcache: \"#010203\"\n"));
 		assert!(!l[Which::Mem].show);
 		assert_eq!(l[Which::Mem].colors[2], Rgb(1, 2, 3));
 		assert_eq!(l[Which::Cpu].colors, d[Which::Cpu].colors);
@@ -2060,10 +1601,7 @@ mod tests {
 	// Test ID: defx7
 	#[test]
 	fn theme_names_not_colors() {
-		let colors = [
-			"red", "orange", "yellow", "green", "blue", "purple", "violet", "pink", "cyan",
-			"magenta", "teal", "brown", "gray", "grey",
-		];
+		let colors = ["red", "orange", "yellow", "green", "blue", "purple", "violet", "pink", "cyan", "magenta", "teal", "brown", "gray", "grey"];
 		let spec = spec();
 		let presets = spec.group(THEME).unwrap().presets.listed();
 		assert!(presets.len() > 2);
@@ -2072,11 +1610,7 @@ mod tests {
 			assert!(!colors.iter().any(|c| label.contains(c)), "{label}");
 			let rgb = |id: &str| Rgb::parse(p.values[id].as_text()).unwrap();
 			let ramp = |g: &str| ["low", "medium", "high"].map(|s| rgb(&format!("{g}_{s}")));
-			let ramps = [
-				"cpu", "mem", "gpu", "vram", "swap", "zswap", "net", "load", "disk", "temp",
-				"battery", "self", "procs",
-			]
-			.map(ramp);
+			let ramps = ["cpu", "mem", "gpu", "vram", "swap", "zswap", "net", "load", "disk", "temp", "battery", "self", "procs"].map(ramp);
 			// dejbr checks how far apart the leads look, by CIEDE2000 rather than hue
 			if ramps.iter().all(|r| *r == ramps[0]) {
 				// one color, like dejbw's
@@ -2101,11 +1635,7 @@ mod tests {
 			let leads = leads(get);
 			assert_eq!(leads.len(), LEADS.len(), "{}", p.key);
 			// both picked by hand on b23, and in Default what was picked wins
-			let let_off: &[(&str, &str)] = if p.key == "default" {
-				&[("temp", "procs")]
-			} else {
-				&[]
-			};
+			let let_off: &[(&str, &str)] = if p.key == "default" { &[("temp", "procs")] } else { &[] };
 			// a one-color theme leads every graph alike, on purpose (dejbw)
 			let one_color = leads.iter().all(|c| *c == leads[0]);
 			for a in 0..leads.len() {
@@ -2114,13 +1644,7 @@ mod tests {
 						continue;
 					}
 					let d = apart(leads[a], leads[b]);
-					assert!(
-						d >= APART,
-						"{}: {} and {} are {d:.1} apart",
-						p.key,
-						LEADS[a].0,
-						LEADS[b].0
-					);
+					assert!(d >= APART, "{}: {} and {} are {d:.1} apart", p.key, LEADS[a].0, LEADS[b].0);
 				}
 			}
 			for alarm in ALARMS {
@@ -2165,30 +1689,7 @@ mod tests {
 				assert!(apart(leads[0], alarm) >= APART, "{}", p.key);
 			}
 			// each graph's own colors read apart, and every color shows on the top
-			for (graph, ids) in [
-				("cpu", &["iowait", "system", "user", "nice"][..]),
-				("mem", &["mem_user", "mem_buffers", "mem_cache"]),
-				(
-					"net",
-					&[
-						"net_local",
-						"net_lan_sent",
-						"net_lan_received",
-						"net_sent",
-						"net_received",
-					],
-				),
-				("disk", &["disk_write", "disk_read"]),
-				("temp", &["temp_normal", "temp_critical"]),
-				(
-					"battery",
-					&[
-						"battery_charging",
-						"battery_discharging",
-						"battery_critical",
-					],
-				),
-			] {
+			for (graph, ids) in [("cpu", &["iowait", "system", "user", "nice"][..]), ("mem", &["mem_user", "mem_buffers", "mem_cache"]), ("net", &["net_local", "net_lan_sent", "net_lan_received", "net_sent", "net_received"]), ("disk", &["disk_write", "disk_read"]), ("temp", &["temp_normal", "temp_critical"]), ("battery", &["battery_charging", "battery_discharging", "battery_critical"])] {
 				let colors: Vec<Rgb> = ids.iter().map(|id| rgb(id)).collect();
 				let (d, a, b) = closest(&colors).unwrap();
 				assert!(d >= APART, "{}: {} {} {d:.1}", p.key, ids[a], ids[b]);
@@ -2206,46 +1707,15 @@ mod tests {
 	fn switch_and_width_rows() {
 		let d = Look::default();
 		assert!(d[Which::Cpu].show && d[Which::Mem].show && d[Which::Swap].show);
-		assert_eq!(
-			(
-				d[Which::Cpu].width,
-				d[Which::Mem].width,
-				d[Which::Net].width
-			),
-			(100, 100, 50)
-		);
-		let l = Look::from_model(&model(
-			"graph:\n\twidth: 90\ncpu:\n\tshow: false\n\twidth: 64\nmem:\n\twidth: 1000\n",
-		));
-		assert_eq!(
-			(
-				l[Which::Cpu].show,
-				l[Which::Cpu].width,
-				l[Which::Mem].width,
-				l.width
-			),
-			(false, 64, 1000, 90)
-		);
+		assert_eq!((d[Which::Cpu].width, d[Which::Mem].width, d[Which::Net].width), (100, 100, 50));
+		let l = Look::from_model(&model("graph:\n\twidth: 90\ncpu:\n\tshow: false\n\twidth: 64\nmem:\n\twidth: 1000\n"));
+		assert_eq!((l[Which::Cpu].show, l[Which::Cpu].width, l[Which::Mem].width, l.width), (false, 64, 1000, 90));
 		// a percentage of Width px default, rounded, and never 0
 		assert_eq!((l.share(64), l.share(1000), l.share(50)), (58, 900, 45));
-		assert_eq!(
-			Look {
-				width: 16,
-				..l.clone()
-			}
-			.share(1),
-			1
-		);
+		assert_eq!(Look { width: 16, ..l.clone() }.share(1), 1);
 		assert!(l[Which::Mem].show);
 		let spec = spec();
-		let gate = |id: &str| {
-			spec.settings
-				.iter()
-				.find(|s| s.id == id)
-				.unwrap()
-				.gate
-				.clone()
-		};
+		let gate = |id: &str| spec.settings.iter().find(|s| s.id == id).unwrap().gate.clone();
 		// a hidden graph's width can be set before it's turned on
 		assert_eq!(gate("cpu_width"), None);
 		assert_eq!(gate("mem_width"), None);
@@ -2257,9 +1727,7 @@ mod tests {
 		let d = Look::default();
 		assert_eq!((d[Which::Cpu].sample, d[Which::Battery].sample), (50, 100));
 		assert_eq!(d.rate(d[Which::Cpu].sample), 500);
-		let l = Look::from_model(&model(
-			"graph:\n\tsample_ms: 400\ncpu:\n\tsample: 250\nmem:\n\tsample: 5\nswap:\n\tsample: 33\n",
-		));
+		let l = Look::from_model(&model("graph:\n\tsample_ms: 400\ncpu:\n\tsample: 250\nmem:\n\tsample: 5\nswap:\n\tsample: 33\n"));
 		assert_eq!((l[Which::Cpu].sample, l[Which::Mem].sample), (250, 5));
 		// a percentage of Sample ms default, rounded, and never under 50 ms
 		assert_eq!(l.rate(l[Which::Cpu].sample), 1000);
@@ -2271,10 +1739,7 @@ mod tests {
 		let old = Look::from_model(&model("cpu:\n\tsample_ms: 250\n"));
 		assert_eq!(old.rate(old[Which::Cpu].sample), 500);
 		let spec = spec();
-		for g in [
-			"cpu", "mem", "gpu", "vram", "net", "swap", "zswap", "load", "disk", "temp", "battery",
-			"self", "procs",
-		] {
+		for g in ["cpu", "mem", "gpu", "vram", "net", "swap", "zswap", "load", "disk", "temp", "battery", "self", "procs"] {
 			let id = format!("{g}_sample");
 			let Some(s) = spec.get(&id) else {
 				panic!("no {id} in settings.shcl");
@@ -2307,10 +1772,7 @@ mod tests {
 		assert_eq!(old.timing(old[Which::Cpu].time), Timing::Linear);
 		let old = Look::from_model(&model("graph:\n\ttime: fixed_a\n"));
 		assert_eq!(old.timing(old[Which::Mem].time), Timing::Log(Curve::FixedA));
-		assert_eq!(
-			Look::from_model(&model("cpu:\n\ttime: squiggly\n"))[Which::Cpu].time,
-			None
-		);
+		assert_eq!(Look::from_model(&model("cpu:\n\ttime: squiggly\n"))[Which::Cpu].time, None);
 		let spec = spec();
 		for id in ["cpu_time", "mem_time"] {
 			let Some(s) = spec.get(id) else {
@@ -2323,11 +1785,7 @@ mod tests {
 			assert_eq!(picks[0], None, "{id}: same comes first");
 			assert_eq!(picks.len(), 5, "{id}: linear and every curve");
 			for (i, p) in picks.iter().enumerate().skip(1) {
-				assert!(
-					p.is_some() && !picks[i + 1..].contains(p),
-					"{id}: {:?}",
-					s.options[i]
-				);
+				assert!(p.is_some() && !picks[i + 1..].contains(p), "{id}: {:?}", s.options[i]);
 			}
 		}
 	}
@@ -2338,16 +1796,9 @@ mod tests {
 		assert_eq!(Look::default().drives(), Drives::All);
 		assert_eq!(Look::default()[Which::Disk].vertical, None);
 		for text in ["disk:\n\tdrives: all\n", "disk:\n\tdrives: \"\"\n"] {
-			assert_eq!(
-				Look::from_model(&model(text)).drives(),
-				Drives::All,
-				"{text}"
-			);
+			assert_eq!(Look::from_model(&model(text)).drives(), Drives::All, "{text}");
 		}
-		assert_eq!(
-			Look::from_model(&model("disk:\n\tdrives: [sda, nvme0n1]\n\tlog: true\n")).drives(),
-			Drives::Only(vec!["sda".into(), "nvme0n1".into()])
-		);
+		assert_eq!(Look::from_model(&model("disk:\n\tdrives: [sda, nvme0n1]\n\tlog: true\n")).drives(), Drives::Only(vec!["sda".into(), "nvme0n1".into()]));
 	}
 
 	// Test ID: der3n
@@ -2356,10 +1807,7 @@ mod tests {
 		let disk = |text: &str| Look::from_model(&model(text))[Which::Disk].vertical;
 		assert_eq!(disk("disk:\n\tlog: true\n"), Some(Vertical::Log10));
 		assert_eq!(disk("disk:\n\tlog: false\n"), None);
-		assert_eq!(
-			disk("disk:\n\tlog: true\n\tvertical: squared\n"),
-			Some(Vertical::Squared)
-		);
+		assert_eq!(disk("disk:\n\tlog: true\n\tvertical: squared\n"), Some(Vertical::Squared));
 		let up = upgraded(&shcl::Document::parse("disk:\n\tlog: true\n")).unwrap();
 		assert!(!up.exists("disk.log"));
 		assert_eq!(up.get_string("disk.vertical").unwrap(), "log10");
@@ -2376,28 +1824,10 @@ mod tests {
 		// b23's widths and vertical scales as of 2026-11-09, but with tukzmon's own graph
 		// linear rather than log10, and the user's picks of 500% and 400% for processes and tukzmon
 		let l = Look::default();
-		let want = [
-			(Which::Cpu, 100, 50, None),
-			(Which::Mem, 100, 50, None),
-			(Which::Procs, 50, 500, Some(Vertical::Squared)),
-			(Which::Gpu, 50, 100, None),
-			(Which::Vram, 50, 100, None),
-			(Which::Net, 50, 100, None),
-			(Which::Disk, 50, 100, None),
-			(Which::Temp, 50, 100, None),
-			(Which::Swap, 25, 200, None),
-			(Which::Zswap, 25, 200, None),
-			(Which::Load, 25, 200, None),
-			(Which::Own, 12, 400, None),
-			(Which::Battery, 100, 100, None),
-		];
+		let want = [(Which::Cpu, 100, 50, None), (Which::Mem, 100, 50, None), (Which::Procs, 50, 500, Some(Vertical::Squared)), (Which::Gpu, 50, 100, None), (Which::Vram, 50, 100, None), (Which::Net, 50, 100, None), (Which::Disk, 50, 100, None), (Which::Temp, 50, 100, None), (Which::Swap, 25, 200, None), (Which::Zswap, 25, 200, None), (Which::Load, 25, 200, None), (Which::Own, 12, 400, None), (Which::Battery, 100, 100, None)];
 		for (w, width, sample, vertical) in want {
 			let g = &l[w];
-			assert_eq!(
-				(g.width, g.sample, g.vertical),
-				(width, sample, vertical),
-				"{w:?}"
-			);
+			assert_eq!((g.width, g.sample, g.vertical), (width, sample, vertical), "{w:?}");
 		}
 		assert_eq!(l.scaling(l[Which::Own].vertical), Vertical::Linear);
 	}
@@ -2409,15 +1839,8 @@ mod tests {
 		assert_eq!(l.vertical, Vertical::Linear);
 		// the process count sits near its top, where squared spreads it out
 		assert_eq!(l[Which::Procs].vertical, Some(Vertical::Squared));
-		assert!(
-			Which::ALL
-				.into_iter()
-				.filter(|&w| w != Which::Procs)
-				.all(|w| l[w].vertical.is_none())
-		);
-		let l = Look::from_model(&model(
-			"graph:\n\tvertical: squared\ncpu:\n\tvertical: log10\nmem:\n\tvertical: linear\n",
-		));
+		assert!(Which::ALL.into_iter().filter(|&w| w != Which::Procs).all(|w| l[w].vertical.is_none()));
+		let l = Look::from_model(&model("graph:\n\tvertical: squared\ncpu:\n\tvertical: log10\nmem:\n\tvertical: linear\n"));
 		assert_eq!(l.scaling(l[Which::Cpu].vertical), Vertical::Log10);
 		assert_eq!(l.scaling(l[Which::Mem].vertical), Vertical::Linear);
 		assert_eq!(l.scaling(l[Which::Disk].vertical), Vertical::Squared);
@@ -2438,25 +1861,9 @@ mod tests {
 	// Test ID: dedqq
 	#[test]
 	fn order_spaces_or_commas() {
-		assert_eq!(
-			Look::default().order,
-			[
-				"cpu", "mem", "procs", "gpu", "vram", "net", "disk", "temp", "swap", "zswap",
-				"load", "self", "battery"
-			]
-		);
-		for text in [
-			"graph:\n\torder: mem cpu\n",
-			"graph:\n\torder: mem,cpu\n",
-			"graph:\n\torder: \"MEM  cpu\"\n",
-			"graph:\n\torder: [mem, mem, cpu]\n",
-			"graph:\n\torder: [mem, cpu]\n",
-		] {
-			assert_eq!(
-				Look::from_model(&model(text)).order,
-				["mem", "cpu"],
-				"{text}"
-			);
+		assert_eq!(Look::default().order, ["cpu", "mem", "procs", "gpu", "vram", "net", "disk", "temp", "swap", "zswap", "load", "self", "battery"]);
+		for text in ["graph:\n\torder: mem cpu\n", "graph:\n\torder: mem,cpu\n", "graph:\n\torder: \"MEM  cpu\"\n", "graph:\n\torder: [mem, mem, cpu]\n", "graph:\n\torder: [mem, cpu]\n"] {
+			assert_eq!(Look::from_model(&model(text)).order, ["mem", "cpu"], "{text}");
 		}
 		assert_eq!(graph_order("net, \"mem\" 'cpu'"), ["net", "mem", "cpu"]);
 		assert!(graph_order(" , ").is_empty());
@@ -2472,11 +1879,7 @@ mod tests {
 		assert_eq!(shown_when("back_top"), None);
 		// every shown_when names a dropdown and one of its keys
 		let spec = spec();
-		let named = spec_doc()
-			.paths()
-			.into_iter()
-			.filter(|p| p.ends_with(".shown_when"))
-			.count();
+		let named = spec_doc().paths().into_iter().filter(|p| p.ends_with(".shown_when")).count();
 		let mut found = 0;
 		for s in &spec.settings {
 			let Some((on, key)) = shown_when(&s.id) else {
@@ -2533,8 +1936,7 @@ mod tests {
 	#[test]
 	fn theme_nonfinite_number_junk() {
 		for raw in ["nan", "NaN", "-nan", "inf", "-infinity", "1e999", "junk"] {
-			let text =
-				format!("theme:\n\tname: x\nthemes:\n\tx:\n\t\tname: X\n\t\tmargin_tb: {raw}\n");
+			let text = format!("theme:\n\tname: x\nthemes:\n\tx:\n\t\tname: X\n\t\tmargin_tb: {raw}\n");
 			let t = saved_themes(&shcl::Document::parse(&text));
 			assert_eq!(t[0].colors["margin_tb"], "2", "{raw}");
 			let l = Look::from_model(&model(&text));
@@ -2545,16 +1947,10 @@ mod tests {
 	// Test ID: deccw
 	#[test]
 	fn themes_round_trip() {
-		let mut t = saved_themes(&shcl::Document::parse(
-			"themes:\n\tx:\n\t\tname: 'Say \"hi\"'\n",
-		));
+		let mut t = saved_themes(&shcl::Document::parse("themes:\n\tx:\n\t\tname: 'Say \"hi\"'\n"));
 		assert_eq!(t[0].name, "Say \"hi\"");
 		assert_eq!(t[0].colors.len(), 127);
-		t.push(SavedTheme {
-			key: theme_key("Default", t.iter().map(|t| t.key.as_str())),
-			name: "Default".into(),
-			colors: t[0].colors.clone(),
-		});
+		t.push(SavedTheme { key: theme_key("Default", t.iter().map(|t| t.key.as_str())), name: "Default".into(), colors: t[0].colors.clone() });
 		assert_eq!(t[1].key, "default_2");
 		let back = saved_themes(&shcl::Document::parse(&themes_text(&t)));
 		assert_eq!(back, t);
@@ -2595,14 +1991,8 @@ mod tests {
 		assert_eq!(pick("linear"), Timing::Linear);
 		assert_eq!(pick("wobbly"), Timing::Log(Curve::Smooth));
 		// a tip's paragraph break is a real one
-		let tip = spec()
-			.get("width")
-			.map(|s| s.tip.clone())
-			.unwrap_or_default();
-		assert!(
-			tip.contains("\n\nOn a vertical panel") && !tip.contains("\\n"),
-			"{tip}"
-		);
+		let tip = spec().get("width").map(|s| s.tip.clone()).unwrap_or_default();
+		assert!(tip.contains("\n\nOn a vertical panel") && !tip.contains("\\n"), "{tip}");
 	}
 
 	// Test ID: decbf
@@ -2623,21 +2013,12 @@ mod tests {
 		let age = |text: &str| Look::from_model(&Model::load(spec(), text, "")).max_age;
 		// a file from before hours and minutes reads as it did
 		assert_eq!(age("history:\n\tmax_days: 3\n"), 3 * 86400);
-		assert_eq!(
-			age("history:\n\tmax_days: 1\n\tmax_hours: 2\n\tmax_minutes: 30\n"),
-			86400 + 2 * 3600 + 30 * 60
-		);
+		assert_eq!(age("history:\n\tmax_days: 1\n\tmax_hours: 2\n\tmax_minutes: 30\n"), 86400 + 2 * 3600 + 30 * 60);
 		assert_eq!(age("history:\n\tmax_days: 0\n\tmax_hours: 6\n"), 6 * 3600);
 		assert_eq!(age("history:\n\tmax_days: 0\n"), 60);
-		assert_eq!(
-			age("history:\n\tmax_days: 36500\n\tmax_hours: 23\n\tmax_minutes: 59\n"),
-			36500 * 86400 + 86340
-		);
+		assert_eq!(age("history:\n\tmax_days: 36500\n\tmax_hours: 23\n\tmax_minutes: 59\n"), 36500 * 86400 + 86340);
 		// past a day's hours or an hour's minutes is a bad line
-		assert_eq!(
-			age("history:\n\tmax_hours: 24\n\tmax_minutes: 60\n"),
-			28 * 86400
-		);
+		assert_eq!(age("history:\n\tmax_hours: 24\n\tmax_minutes: 60\n"), 28 * 86400);
 	}
 
 	// Test ID: debhk
@@ -2652,10 +2033,9 @@ mod tests {
 	}
 
 	fn scratch(name: &str) -> PathBuf {
-		let dir =
-			std::env::temp_dir().join(format!("test_tukzmon_config_{}_{name}", std::process::id()));
-		let _ = std::fs::remove_dir_all(&dir);
-		std::fs::create_dir_all(&dir).unwrap();
+		let dir = std::env::temp_dir().join(format!("test_tukzmon_config_{}_{name}", std::process::id()));
+		// fails on a folder left by another run, rather than removing what isn't this one's
+		std::fs::create_dir(&dir).unwrap();
 		dir
 	}
 
@@ -2739,7 +2119,7 @@ mod tests {
 		assert_eq!(std::fs::read_to_string(&shared).unwrap(), text);
 		assert_eq!(Look::load(&own).unwrap(), Look::load(&shared).unwrap());
 		assert_ne!(Look::load(&own).unwrap(), Look::default());
-		assert!(!dir.join("plugin-7.shcl.tmp").exists());
+		assert!(!crate::keep::temp_of(&own, std::process::id()).exists());
 
 		// its own file wins from then on
 		std::fs::write(&own, "cpu:\n\tcolors:\n\t\tuser: \"#654321\"\n").unwrap();
@@ -2839,10 +2219,7 @@ mod tests {
 	// Test ID: debhm
 	#[test]
 	fn missing_file_defaults() {
-		assert_eq!(
-			Look::load(Path::new("/nonexistent/tukzmon.shcl")).unwrap(),
-			Look::default()
-		);
+		assert_eq!(Look::load(Path::new("/nonexistent/tukzmon.shcl")).unwrap(), Look::default());
 	}
 
 	// Test ID: dena8
@@ -2865,16 +2242,7 @@ mod tests {
 	fn rgb_parsing() {
 		assert_eq!(Rgb::parse("#0a0B0c"), Some(Rgb(10, 11, 12)));
 		assert_eq!(Rgb(1, 2, 3).argb(), 0xff01_0203);
-		for bad in [
-			"",
-			"#",
-			"#12345",
-			"123456",
-			"#12345g",
-			"#1234567",
-			"#1234\u{e9}",
-			"#+12345",
-		] {
+		for bad in ["", "#", "#12345", "123456", "#12345g", "#1234567", "#1234\u{e9}", "#+12345"] {
 			assert_eq!(Rgb::parse(bad), None, "{bad}");
 		}
 	}
@@ -2882,21 +2250,9 @@ mod tests {
 	// Test ID: dezbw
 	#[test]
 	fn shared_of_outline_ids() {
-		let listed = |id: &str| {
-			outline_pairs()
-				.find(|(_, own)| own == id)
-				.map(|(shared, _)| shared)
-		};
+		let listed = |id: &str| outline_pairs().find(|(_, own)| own == id).map(|(shared, _)| shared);
 		let spec = spec();
-		let odd = [
-			"border_color",
-			"_border_color",
-			"x_border_color",
-			"cpuback_top",
-			"cpu__back_top",
-			"cpu_back_top_",
-			"Cpu_back_top",
-		];
+		let odd = ["border_color", "_border_color", "x_border_color", "cpuback_top", "cpu__back_top", "cpu_back_top_", "Cpu_back_top"];
 		let ids = spec.settings.iter().map(|s| s.id.as_str()).chain(odd);
 		let mut found = 0;
 		for id in ids {
@@ -2918,14 +2274,7 @@ mod tests {
 		let plain = saved_themes(&shcl::Document::parse("themes:\n\tx:\n\t\tname: X\n"));
 		let mut themes: Vec<SavedTheme> = Vec::new();
 		for _ in 0..dice.below(3) {
-			let name = *dice.pick(&[
-				"Mine",
-				"Default",
-				"night owl",
-				"2nd",
-				"Say \"hi\"",
-				"\u{e9}t\u{e9}",
-			]);
+			let name = *dice.pick(&["Mine", "Default", "night owl", "2nd", "Say \"hi\"", "\u{e9}t\u{e9}"]);
 			let mut colors = plain[0].colors.clone();
 			for v in colors.values_mut().filter(|v| v.starts_with('#')) {
 				if dice.one_in(4) {
@@ -2933,19 +2282,11 @@ mod tests {
 				}
 			}
 			let key = theme_key(name, themes.iter().map(|t| t.key.as_str()));
-			themes.push(SavedTheme {
-				key,
-				name: name.into(),
-				colors,
-			});
+			themes.push(SavedTheme { key, name: name.into(), colors });
 		}
 		let spec = spec_with(&themes);
 		let mut m = Model::new(Arc::clone(&spec));
-		for s in spec
-			.settings
-			.iter()
-			.filter(|s| s.control != Control::Heading)
-		{
+		for s in spec.settings.iter().filter(|s| s.control != Control::Heading) {
 			if !dice.one_in(8) {
 				continue;
 			}
@@ -2957,23 +2298,10 @@ mod tests {
 				Value::Bool(b) => Value::Bool(!b),
 				Value::Int(_) => Value::Int(span(dice).round() as i64),
 				Value::Float(_) => Value::Float(span(dice)),
-				Value::Text(_) if !s.options.is_empty() => {
-					Value::Text(dice.pick(&s.options).0.clone())
-				}
-				Value::Text(_) if s.control == Control::Color => {
-					Value::Text(format!("#{:06x}", dice.next() & 0xff_ffff))
-				}
+				Value::Text(_) if !s.options.is_empty() => Value::Text(dice.pick(&s.options).0.clone()),
+				Value::Text(_) if s.control == Control::Color => Value::Text(format!("#{:06x}", dice.next() & 0xff_ffff)),
 				Value::Text(_) => {
-					let words = [
-						"",
-						"sda",
-						"mem,cpu",
-						"[cpu, mem]",
-						"a b",
-						"x: y",
-						"'q'",
-						"# not",
-					];
+					let words = ["", "sda", "mem,cpu", "[cpu, mem]", "a b", "x: y", "'q'", "# not"];
 					Value::Text((*dice.pick(&words)).to_string())
 				}
 			};
@@ -2991,18 +2319,9 @@ mod tests {
 		let themes = saved_themes(&doc);
 		let spec = spec_with(&themes);
 		let mut m = model_on(Arc::clone(&spec), &doc);
-		for s in spec
-			.settings
-			.iter()
-			.filter(|s| s.control != knobs::Control::Heading)
-		{
+		for s in spec.settings.iter().filter(|s| s.control != knobs::Control::Heading) {
 			let v = m.value(&s.id, &NoEnv);
-			assert_eq!(
-				spec.valid(s, &v),
-				Ok(v.clone()),
-				"{} took a value it refuses",
-				s.id
-			);
+			assert_eq!(spec.valid(s, &v), Ok(v.clone()), "{} took a value it refuses", s.id);
 		}
 		let _ = Look::from_model(&m);
 		let _ = theme_problems(&doc);
@@ -3017,8 +2336,7 @@ mod tests {
 		let text = String::from_utf8_lossy(bytes);
 		let once = written(&text);
 		assert_eq!(written(&once), once, "what was read writes back the same");
-		matches!(text, std::borrow::Cow::Borrowed(_))
-			&& shcl::Document::parse(&text).error_count() == 0
+		matches!(text, std::borrow::Cow::Borrowed(_)) && shcl::Document::parse(&text).error_count() == 0
 	}
 
 	// Test ID: df4g5
@@ -3030,11 +2348,7 @@ mod tests {
 			let body = rolled_settings(dice);
 			let mut bytes = format!("{header}{}\n{body}", shcl::FORMAT_LINE).into_bytes();
 			if dice.one_in(4) {
-				assert_eq!(
-					written(&String::from_utf8_lossy(&bytes)),
-					body,
-					"a whole file reads as written"
-				);
+				assert_eq!(written(&String::from_utf8_lossy(&bytes)), body, "a whole file reads as written");
 			} else {
 				crate::fuzz::mangle(dice, &mut bytes);
 			}

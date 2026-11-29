@@ -79,9 +79,7 @@ fn look_no_setting_names() {
 #[test]
 #[cfg_attr(miri, ignore = "a spec parse takes about an hour under Miri")]
 fn saved_theme_loads_lean() {
-	let doc = shcl::Document::parse(
-		"themes:\n\tnight:\n\t\tname: Night\n\t\tuser: \"#102030\"\n\t\tborder_color: \"#405060\"\n",
-	);
+	let doc = shcl::Document::parse("themes:\n\tnight:\n\t\tname: Night\n\t\tuser: \"#102030\"\n\t\tborder_color: \"#405060\"\n");
 	let first = config::saved_themes(&doc);
 	assert_eq!(first[0].colors["cpu_border_color"], "#405060");
 	let members = first[0].colors.len();
@@ -97,18 +95,19 @@ fn saved_theme_loads_lean() {
 fn procs_read_no_allocs() {
 	use tukzmon_core::collect::Collector;
 	use tukzmon_core::procs::ProcsReader;
-	let dir = std::env::temp_dir().join(format!(
-		"test_tukzmon-core_{}_allocs_procs",
-		std::process::id()
-	));
-	let _ = std::fs::remove_dir_all(&dir);
+	let dir = std::env::temp_dir().join(format!("test_tukzmon-core_{}_allocs_procs", std::process::id()));
+	std::fs::create_dir(&dir).unwrap();
 	for pid in 1..=50 {
-		std::fs::create_dir_all(dir.join(pid.to_string())).unwrap();
+		std::fs::create_dir(dir.join(pid.to_string())).unwrap();
 	}
 	let mut r = ProcsReader::at(&dir, 0);
 	let first = r.read();
 	let n = allocs_in(|| assert_eq!(r.read(), first));
-	let _ = std::fs::remove_dir_all(&dir);
+	// only the folders made here, one at a time
+	for pid in 1..=50 {
+		let _ = std::fs::remove_dir(dir.join(pid.to_string()));
+	}
+	let _ = std::fs::remove_dir(&dir);
 	assert_eq!(first.map(|c| c.iter().sum::<f32>()), Some(50.0));
 	// it was 2 per entry
 	assert_eq!(n, 0);

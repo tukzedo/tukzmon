@@ -101,10 +101,7 @@ mod nvml {
 					return None;
 				}
 				// shut down by its drop from here on
-				let mut n = Nvml {
-					lib,
-					device: std::ptr::null_mut(),
-				};
+				let mut n = Nvml { lib, device: std::ptr::null_mut() };
 				let r = (lib.by_index)(0, &raw mut n.device);
 				(r == 0 && !n.device.is_null()).then_some(n)
 			}
@@ -126,10 +123,7 @@ mod nvml {
 		/// Used and total, in bytes. Drivers older than 510 have no v2.
 		pub(super) fn memory(&self) -> Option<(u64, u64)> {
 			if let Some(v2) = self.lib.memory_v2 {
-				let mut m = MemoryV2 {
-					version: MEMORY_V2,
-					..MemoryV2::default()
-				};
+				let mut m = MemoryV2 { version: MEMORY_V2, ..MemoryV2::default() };
 				// SAFETY: as in busy, with the version NVML checks first.
 				if unsafe { v2(self.device, &raw mut m) } == 0 {
 					return used_of(&m);
@@ -168,32 +162,7 @@ mod nvml {
 		let memory = sym(lib, c"nvmlDeviceGetMemoryInfo")?;
 		let memory_v2 = sym(lib, c"nvmlDeviceGetMemoryInfo_v2");
 		// SAFETY: each symbol has this signature in nvml.h.
-		unsafe {
-			Some(Lib {
-				init: std::mem::transmute::<*mut c_void, unsafe extern "C" fn() -> c_int>(init),
-				shutdown: std::mem::transmute::<*mut c_void, unsafe extern "C" fn() -> c_int>(
-					shutdown,
-				),
-				by_index: std::mem::transmute::<
-					*mut c_void,
-					unsafe extern "C" fn(c_uint, *mut Device) -> c_int,
-				>(by_index),
-				utilization: std::mem::transmute::<
-					*mut c_void,
-					unsafe extern "C" fn(Device, *mut Utilization) -> c_int,
-				>(utilization),
-				memory: std::mem::transmute::<
-					*mut c_void,
-					unsafe extern "C" fn(Device, *mut Memory) -> c_int,
-				>(memory),
-				memory_v2: memory_v2.map(|p| {
-					std::mem::transmute::<
-						*mut c_void,
-						unsafe extern "C" fn(Device, *mut MemoryV2) -> c_int,
-					>(p)
-				}),
-			})
-		}
+		unsafe { Some(Lib { init: std::mem::transmute::<*mut c_void, unsafe extern "C" fn() -> c_int>(init), shutdown: std::mem::transmute::<*mut c_void, unsafe extern "C" fn() -> c_int>(shutdown), by_index: std::mem::transmute::<*mut c_void, unsafe extern "C" fn(c_uint, *mut Device) -> c_int>(by_index), utilization: std::mem::transmute::<*mut c_void, unsafe extern "C" fn(Device, *mut Utilization) -> c_int>(utilization), memory: std::mem::transmute::<*mut c_void, unsafe extern "C" fn(Device, *mut Memory) -> c_int>(memory), memory_v2: memory_v2.map(|p| std::mem::transmute::<*mut c_void, unsafe extern "C" fn(Device, *mut MemoryV2) -> c_int>(p)) }) }
 	}
 }
 
@@ -306,29 +275,15 @@ impl Power {
 	/// The first PCI function bound to the nvidia driver that's a display
 	/// card, in bus order, which is how NVML numbers them.
 	fn find(pci: &str) -> Option<Power> {
-		let mut names: Vec<String> = std::fs::read_dir(pci)
-			.ok()?
-			.filter_map(|e| e.ok()?.file_name().into_string().ok())
-			.collect();
+		let mut names: Vec<String> = std::fs::read_dir(pci).ok()?.filter_map(|e| e.ok()?.file_name().into_string().ok()).collect();
 		names.sort();
-		names
-			.into_iter()
-			.map(|n| format!("{pci}/{n}"))
-			.find(|dir| is_nvidia_display(dir))
-			.map(|dir| Power::new(&dir))
+		names.into_iter().map(|n| format!("{pci}/{n}")).find(|dir| is_nvidia_display(dir)).map(|dir| Power::new(&dir))
 	}
 
 	fn new(dir: &str) -> Power {
 		// unreadable where the kernel doesn't autosuspend it
-		let delay = std::fs::read_to_string(format!("{dir}/power/autosuspend_delay_ms"))
-			.ok()
-			.and_then(|s| s.trim().parse::<u64>().ok())
-			.unwrap_or(0);
-		Power {
-			control: Kept::new(format!("{dir}/power/control")),
-			status: Kept::new(format!("{dir}/power/runtime_status")),
-			rest: Duration::from_millis(delay) + REST_PAST_DELAY,
-		}
+		let delay = std::fs::read_to_string(format!("{dir}/power/autosuspend_delay_ms")).ok().and_then(|s| s.trim().parse::<u64>().ok()).unwrap_or(0);
+		Power { control: Kept::new(format!("{dir}/power/control")), status: Kept::new(format!("{dir}/power/runtime_status")), rest: Duration::from_millis(delay) + REST_PAST_DELAY }
 	}
 
 	fn may_sleep(&mut self, buf: &mut String) -> bool {
@@ -336,18 +291,13 @@ impl Power {
 	}
 
 	fn asleep(&mut self, buf: &mut String) -> bool {
-		self.status
-			.read(buf)
-			.is_some_and(|s| s.trim() == "suspended")
+		self.status.read(buf).is_some_and(|s| s.trim() == "suspended")
 	}
 }
 
 fn is_nvidia_display(dir: &str) -> bool {
 	let text = |f: &str| std::fs::read_to_string(format!("{dir}/{f}")).unwrap_or_default();
-	text("vendor").trim() == "0x10de"
-		&& text("class").starts_with("0x03")
-		&& std::fs::read_link(format!("{dir}/driver"))
-			.is_ok_and(|l| l.file_name().is_some_and(|n| n == "nvidia"))
+	text("vendor").trim() == "0x10de" && text("class").starts_with("0x03") && std::fs::read_link(format!("{dir}/driver")).is_ok_and(|l| l.file_name().is_some_and(|n| n == "nvidia"))
 }
 
 /// NVML on the first NVIDIA card. Where the kernel may put the card to
@@ -365,19 +315,9 @@ struct Nvidia {
 
 impl Nvidia {
 	fn find(pci: &str) -> Option<Nvidia> {
-		let mut n = Nvidia {
-			nvml: None,
-			power: Power::find(pci),
-			sleepy: false,
-			idle_since: None,
-			used: 0,
-			total: 0,
-		};
+		let mut n = Nvidia { nvml: None, power: Power::find(pci), sleepy: false, idle_since: None, used: 0, total: 0 };
 		let mut buf = String::new();
-		let asleep = n
-			.power
-			.as_mut()
-			.is_some_and(|p| p.may_sleep(&mut buf) && p.asleep(&mut buf));
+		let asleep = n.power.as_mut().is_some_and(|p| p.may_sleep(&mut buf) && p.asleep(&mut buf));
 		if asleep {
 			return Nvml::loads().then_some(n);
 		}
@@ -431,7 +371,8 @@ impl Nvidia {
 			Awake::Failed => return None,
 		};
 		let (used, total) = n.memory()?;
-		let busy = n.busy();
+		// only a card that can sleep needs to know it's idle
+		let busy = if self.sleepy { self.nvml.as_ref().and_then(Nvml::busy) } else { None };
 		(self.used, self.total) = (used, total);
 		self.rest_if_idle(busy);
 		Some((used, total))
@@ -491,13 +432,7 @@ struct Amd {
 
 impl Amd {
 	fn new(dir: &str) -> Self {
-		Amd {
-			busy: Kept::new(format!("{dir}/gpu_busy_percent")),
-			vram_used: Kept::new(format!("{dir}/mem_info_vram_used")),
-			vram_total: Kept::new(format!("{dir}/mem_info_vram_total")),
-			power: Power::new(dir),
-			idle_since: None,
-		}
+		Amd { busy: Kept::new(format!("{dir}/gpu_busy_percent")), vram_used: Kept::new(format!("{dir}/mem_info_vram_used")), vram_total: Kept::new(format!("{dir}/mem_info_vram_total")), power: Power::new(dir), idle_since: None }
 	}
 
 	fn busy(&mut self, buf: &mut String) -> Option<f32> {
@@ -513,13 +448,7 @@ impl Amd {
 			}
 		}
 		// f32 takes "NaN", which clamp passes through
-		let percent: f32 = self
-			.busy
-			.read(buf)?
-			.trim()
-			.parse()
-			.ok()
-			.filter(|p: &f32| !p.is_nan())?;
+		let percent: f32 = self.busy.read(buf)?.trim().parse().ok().filter(|p: &f32| !p.is_nan())?;
 		let busy = (percent / 100.0).clamp(0.0, 1.0);
 		if sleepy {
 			rest_after_idle(&mut self.idle_since, Some(busy), self.power.rest);
@@ -531,11 +460,7 @@ impl Amd {
 // Files with an Intel card's time asleep in ms, and the first one found is
 // used. i915 has the second wherever it has RC6, and since 5.18 puts each
 // GT's own count at the first. xe has the third.
-const INTEL_ASLEEP: [&str; 3] = [
-	"gt/gt0/rc6_residency_ms",
-	"power/rc6_residency_ms",
-	"device/tile0/gt0/gtidle/idle_residency_ms",
-];
+const INTEL_ASLEEP: [&str; 3] = ["gt/gt0/rc6_residency_ms", "power/rc6_residency_ms", "device/tile0/gt0/gtidle/idle_residency_ms"];
 
 /// An Intel card's time in RC6, which is the sleep state its graphics core
 /// enters as soon as it has nothing to run. The real busy share needs perf
@@ -550,10 +475,7 @@ struct Intel {
 
 impl Intel {
 	fn new(file: String) -> Self {
-		Intel {
-			asleep_ms: Kept::new(file),
-			was: None,
-		}
+		Intel { asleep_ms: Kept::new(file), was: None }
 	}
 
 	/// The first call only primes the reader.
@@ -570,10 +492,7 @@ impl Intel {
 impl Card {
 	fn find() -> Option<Card> {
 		let drm = drm();
-		Nvidia::find(&pci())
-			.map(Card::Nvidia)
-			.or_else(|| amd_in(&drm).map(|dir| Card::Amd(Amd::new(&dir))))
-			.or_else(|| intel_in(&drm).map(|file| Card::Intel(Intel::new(file))))
+		Nvidia::find(&pci()).map(Card::Nvidia).or_else(|| amd_in(&drm).map(|dir| Card::Amd(Amd::new(&dir)))).or_else(|| intel_in(&drm).map(|file| Card::Intel(Intel::new(file))))
 	}
 
 	/// Whether a source that only primes on its first read has done so.
@@ -593,8 +512,7 @@ impl Card {
 		match self {
 			Card::Nvidia(n) => n.memory(buf),
 			Card::Amd(amd) => {
-				let mut num =
-					|file: &mut Kept| -> Option<u64> { file.read(buf)?.trim().parse().ok() };
+				let mut num = |file: &mut Kept| -> Option<u64> { file.read(buf)?.trim().parse().ok() };
 				let used = num(&mut amd.vram_used)?;
 				let total = num(&mut amd.vram_total)?;
 				(total > 0).then_some((used, total))
@@ -609,10 +527,7 @@ impl Card {
 /// The first amdgpu card under `drm`, by its `device` folder. Connectors
 /// such as `card0-DP-1` aren't cards.
 fn amd_in(drm: &str) -> Option<String> {
-	cards_in(drm)
-		.into_iter()
-		.map(|card| format!("{card}/device"))
-		.find(|dir| std::path::Path::new(&format!("{dir}/gpu_busy_percent")).exists())
+	cards_in(drm).into_iter().map(|card| format!("{card}/device")).find(|dir| std::path::Path::new(&format!("{dir}/gpu_busy_percent")).exists())
 }
 
 /// The first Intel card under `drm` with RC6 on, by the file that counts
@@ -624,10 +539,7 @@ fn intel_in(drm: &str) -> Option<String> {
 		if rc6.is_ok_and(|s| s.trim() == "0") {
 			return None;
 		}
-		INTEL_ASLEEP
-			.iter()
-			.map(|file| format!("{card}/{file}"))
-			.find(|file| std::path::Path::new(file).exists())
+		INTEL_ASLEEP.iter().map(|file| format!("{card}/{file}")).find(|file| std::path::Path::new(file).exists())
 	})
 }
 
@@ -637,13 +549,7 @@ fn cards_in(drm: &str) -> Vec<String> {
 	let Ok(dir) = std::fs::read_dir(drm) else {
 		return Vec::new();
 	};
-	let mut cards: Vec<String> = dir
-		.filter_map(|e| e.ok()?.file_name().into_string().ok())
-		.filter(|n| {
-			n.strip_prefix("card")
-				.is_some_and(|k| !k.is_empty() && k.bytes().all(|b| b.is_ascii_digit()))
-		})
-		.collect();
+	let mut cards: Vec<String> = dir.filter_map(|e| e.ok()?.file_name().into_string().ok()).filter(|n| n.strip_prefix("card").is_some_and(|k| !k.is_empty() && k.bytes().all(|b| b.is_ascii_digit()))).collect();
 	cards.sort_by_key(|n| n[4..].parse::<u32>().unwrap_or(u32::MAX));
 	cards.into_iter().map(|n| format!("{drm}/{n}")).collect()
 }
@@ -659,10 +565,7 @@ impl Collector<1> for GpuReader {
 	const SERIES: [&'static str; 1] = ["busy"];
 
 	fn probe() -> Option<Self> {
-		let mut r = GpuReader {
-			card: Card::find()?,
-			buf: String::new(),
-		};
+		let mut r = GpuReader { card: Card::find()?, buf: String::new() };
 		let busy = r.read();
 		(busy.is_some() || r.card.primed()).then_some(r)
 	}
@@ -691,11 +594,7 @@ impl Collector<1> for VramReader {
 	const SERIES: [&'static str; 1] = ["used"];
 
 	fn probe() -> Option<Self> {
-		let mut r = VramReader {
-			card: Card::find()?,
-			buf: String::new(),
-			total: 0,
-		};
+		let mut r = VramReader { card: Card::find()?, buf: String::new(), total: 0 };
 		r.read().map(|_| r)
 	}
 
@@ -712,17 +611,7 @@ impl Collector<1> for VramReader {
 
 #[cfg(test)]
 pub(crate) fn amd_readers(dir: &str) -> (GpuReader, VramReader) {
-	(
-		GpuReader {
-			card: Card::Amd(Amd::new(dir)),
-			buf: String::new(),
-		},
-		VramReader {
-			card: Card::Amd(Amd::new(dir)),
-			buf: String::new(),
-			total: 0,
-		},
-	)
+	(GpuReader { card: Card::Amd(Amd::new(dir)), buf: String::new() }, VramReader { card: Card::Amd(Amd::new(dir)), buf: String::new(), total: 0 })
 }
 
 #[cfg(test)]
@@ -733,16 +622,7 @@ mod tests {
 	// Test ID: df53k
 	#[test]
 	fn sleeping_amd_card_left_alone() {
-		let t = Tree::new(
-			"gpu_amd_power",
-			&[
-				("card0/device/gpu_busy_percent", "50\n"),
-				("card0/device/mem_info_vram_used", "2147483648\n"),
-				("card0/device/mem_info_vram_total", "8589934592\n"),
-				("card0/device/power/control", "auto\n"),
-				("card0/device/power/runtime_status", "suspended\n"),
-			],
-		);
+		let t = Tree::new("gpu_amd_power", &[("card0/device/gpu_busy_percent", "50\n"), ("card0/device/mem_info_vram_used", "2147483648\n"), ("card0/device/mem_info_vram_total", "8589934592\n"), ("card0/device/power/control", "auto\n"), ("card0/device/power/runtime_status", "suspended\n")]);
 		let set = |file: &str, text: &str| {
 			std::fs::write(t.at(&format!("card0/device/{file}")), text).unwrap();
 		};
@@ -787,18 +667,7 @@ mod tests {
 	// Test ID: dekm9
 	#[test]
 	fn amdgpu_first_card() {
-		let t = Tree::new(
-			"gpu_amd",
-			&[
-				("card0-DP-1/device/gpu_busy_percent", "1\n"),
-				("card10/device/gpu_busy_percent", "2\n"),
-				("card1/device/", ""),
-				("card2/device/gpu_busy_percent", "37\n"),
-				("card2/device/mem_info_vram_used", "2147483648\n"),
-				("card2/device/mem_info_vram_total", "8589934592\n"),
-				("renderD128/", ""),
-			],
-		);
+		let t = Tree::new("gpu_amd", &[("card0-DP-1/device/gpu_busy_percent", "1\n"), ("card10/device/gpu_busy_percent", "2\n"), ("card1/device/", ""), ("card2/device/gpu_busy_percent", "37\n"), ("card2/device/mem_info_vram_used", "2147483648\n"), ("card2/device/mem_info_vram_total", "8589934592\n"), ("renderD128/", "")]);
 		let dir = amd_in(&t.at("")).unwrap();
 		assert!(dir.ends_with("/card2/device"), "{dir}");
 		let (mut gpu, mut vram) = amd_readers(&dir);
@@ -808,10 +677,7 @@ mod tests {
 		let (mut gone, mut none) = amd_readers(&t.at("card1/device"));
 		assert_eq!((gone.read(), none.read()), (None, None));
 		assert_eq!(amd_in(&t.at("card1")), None);
-		let only = Tree::new(
-			"gpu_amd_connector",
-			&[("card0-DP-1/device/gpu_busy_percent", "1\n")],
-		);
+		let only = Tree::new("gpu_amd_connector", &[("card0-DP-1/device/gpu_busy_percent", "1\n")]);
 		assert_eq!(amd_in(&only.at("")), None);
 	}
 
@@ -824,11 +690,7 @@ mod tests {
 		let mut buf = String::new();
 		let t0 = Instant::now();
 		let at = |ms: u64| t0 + Duration::from_millis(ms);
-		assert_eq!(
-			intel.busy_at(&mut buf, at(0)),
-			None,
-			"the first read primes"
-		);
+		assert_eq!(intel.busy_at(&mut buf, at(0)), None, "the first read primes");
 		set("1750\n");
 		assert_eq!(intel.busy_at(&mut buf, at(1000)), Some(0.25));
 		set("1750\n");
@@ -850,41 +712,16 @@ mod tests {
 	#[test]
 	#[cfg(not(miri))]
 	fn intel_gpu_graph_only() {
-		let t = Tree::new(
-			"gpu_intel",
-			&[
-				("card0-eDP-1/power/rc6_residency_ms", "5\n"),
-				("card0/power/rc6_enable", "0\n"),
-				("card0/power/rc6_residency_ms", "0\n"),
-				("card1/device/", ""),
-				("card2/power/rc6_enable", "1\n"),
-				("card2/power/rc6_residency_ms", "100\n"),
-				("card2/gt/gt0/rc6_residency_ms", "200\n"),
-				("card3/device/tile0/gt0/gtidle/idle_residency_ms", "300\n"),
-				("renderD128/", ""),
-			],
-		);
+		let t = Tree::new("gpu_intel", &[("card0-eDP-1/power/rc6_residency_ms", "5\n"), ("card0/power/rc6_enable", "0\n"), ("card0/power/rc6_residency_ms", "0\n"), ("card1/device/", ""), ("card2/power/rc6_enable", "1\n"), ("card2/power/rc6_residency_ms", "100\n"), ("card2/gt/gt0/rc6_residency_ms", "200\n"), ("card3/device/tile0/gt0/gtidle/idle_residency_ms", "300\n"), ("renderD128/", "")]);
 		let found = intel_in(&t.at("")).unwrap();
 		assert!(found.ends_with("/card2/gt/gt0/rc6_residency_ms"), "{found}");
-		let legacy = Tree::new(
-			"gpu_intel_legacy",
-			&[("card0/power/rc6_residency_ms", "1\n")],
-		);
+		let legacy = Tree::new("gpu_intel_legacy", &[("card0/power/rc6_residency_ms", "1\n")]);
 		let found = intel_in(&legacy.at("")).unwrap();
 		assert!(found.ends_with("/card0/power/rc6_residency_ms"), "{found}");
-		let xe = Tree::new(
-			"gpu_intel_xe",
-			&[("card0/device/tile0/gt0/gtidle/idle_residency_ms", "3\n")],
-		);
+		let xe = Tree::new("gpu_intel_xe", &[("card0/device/tile0/gt0/gtidle/idle_residency_ms", "3\n")]);
 		let found = intel_in(&xe.at("")).unwrap();
 		assert!(found.ends_with("/gtidle/idle_residency_ms"), "{found}");
-		let off = Tree::new(
-			"gpu_intel_off",
-			&[
-				("card0/power/rc6_enable", "0\n"),
-				("card0/power/rc6_residency_ms", "0\n"),
-			],
-		);
+		let off = Tree::new("gpu_intel_off", &[("card0/power/rc6_enable", "0\n"), ("card0/power/rc6_residency_ms", "0\n")]);
 		assert_eq!(intel_in(&off.at("")), None);
 
 		// no NVIDIA card and no amdgpu one, as on a box with only Intel's
@@ -927,13 +764,7 @@ mod tests {
 	#[cfg(not(miri))]
 	fn gpu_memory_excludes_reserved() {
 		const MIB: u64 = 1 << 20;
-		let m = nvml::MemoryV2 {
-			version: nvml::MEMORY_V2,
-			total: 8192 * MIB,
-			reserved: 351 * MIB,
-			free: 4962 * MIB,
-			used: 2879 * MIB,
-		};
+		let m = nvml::MemoryV2 { version: nvml::MEMORY_V2, total: 8192 * MIB, reserved: 351 * MIB, free: 4962 * MIB, used: 2879 * MIB };
 		assert_eq!(nvml::used_of(&m), Some((2879 * MIB, 8192 * MIB)));
 		assert_eq!(nvml::MEMORY_V2, 0x0200_0028);
 	}
@@ -987,14 +818,7 @@ mod tests {
 			0
 		}
 
-		pub(super) static LIB: Lib = Lib {
-			init,
-			shutdown,
-			by_index,
-			utilization,
-			memory,
-			memory_v2: None,
-		};
+		pub(super) static LIB: Lib = Lib { init, shutdown, by_index, utilization, memory, memory_v2: None };
 	}
 
 	// Test ID: der6j
@@ -1006,11 +830,7 @@ mod tests {
 		use stand_in::{INITS, NO_DEVICE, OPEN};
 		nvml::STAND_IN.set(Some(&stand_in::LIB));
 		PCI_AT.set(Some("/nonexistent".into()));
-		let shown = |gpu: bool, vram: bool| {
-			Look::default()
-				.with(Which::Gpu, |e| e.show = gpu)
-				.with(Which::Vram, |e| e.show = vram)
-		};
+		let shown = |gpu: bool, vram: bool| Look::default().with(Which::Gpu, |e| e.show = gpu).with(Which::Vram, |e| e.show = vram);
 		let mut g = Graphs::new(shown(false, false));
 		assert_eq!((OPEN.get(), INITS.get()), (0, 0));
 		g.set_look(shown(true, true), None).unwrap();
@@ -1041,32 +861,10 @@ mod tests {
 	#[cfg(not(miri))]
 	fn sleeping_card_left_alone() {
 		use stand_in::{BUSY, INITS, OPEN};
-		let t = Tree::new(
-			"gpu_power",
-			&[
-				("0000:00:02.0/vendor", "0x8086\n"),
-				("0000:00:02.0/class", "0x030000\n"),
-				("0000:00:10.0/vendor", "0x10de\n"),
-				("0000:00:10.0/class", "0x030000\n"),
-				("0000:01:00.0/vendor", "0x10de\n"),
-				("0000:01:00.0/class", "0x030200\n"),
-				("0000:01:00.0/power/control", "auto\n"),
-				("0000:01:00.0/power/runtime_status", "suspended\n"),
-				("0000:01:00.1/vendor", "0x10de\n"),
-				("0000:01:00.1/class", "0x040300\n"),
-			],
-		);
-		let links = [
-			("0000:00:10.0", "vfio-pci"),
-			("0000:01:00.0", "nvidia"),
-			("0000:01:00.1", "nvidia"),
-		];
+		let t = Tree::new("gpu_power", &[("0000:00:02.0/vendor", "0x8086\n"), ("0000:00:02.0/class", "0x030000\n"), ("0000:00:10.0/vendor", "0x10de\n"), ("0000:00:10.0/class", "0x030000\n"), ("0000:01:00.0/vendor", "0x10de\n"), ("0000:01:00.0/class", "0x030200\n"), ("0000:01:00.0/power/control", "auto\n"), ("0000:01:00.0/power/runtime_status", "suspended\n"), ("0000:01:00.1/vendor", "0x10de\n"), ("0000:01:00.1/class", "0x040300\n")]);
+		let links = [("0000:00:10.0", "vfio-pci"), ("0000:01:00.0", "nvidia"), ("0000:01:00.1", "nvidia")];
 		for (dev, driver) in links {
-			std::os::unix::fs::symlink(
-				format!("../../../bus/pci/drivers/{driver}"),
-				t.at(&format!("{dev}/driver")),
-			)
-			.unwrap();
+			std::os::unix::fs::symlink(format!("../../../bus/pci/drivers/{driver}"), t.at(&format!("{dev}/driver"))).unwrap();
 		}
 		let set = |file: &str, text: &str| {
 			std::fs::write(t.at(&format!("0000:01:00.0/power/{file}")), text).unwrap();
@@ -1078,11 +876,7 @@ mod tests {
 
 		let (mut gpu, mut vram) = (GpuReader::probe().unwrap(), VramReader::probe().unwrap());
 		assert_eq!((gpu.read(), vram.read()), (Some([0.0]), Some([0.0])));
-		assert_eq!(
-			(OPEN.get(), INITS.get(), vram.total()),
-			(0, 0, 0),
-			"asleep at start"
-		);
+		assert_eq!((OPEN.get(), INITS.get(), vram.total()), (0, 0, 0), "asleep at start");
 		assert!(nvidia_asleep());
 
 		set("runtime_status", "active\n");
@@ -1149,10 +943,7 @@ mod tests {
 		let Some(n) = Nvml::open() else {
 			return;
 		};
-		assert!(
-			n.has_v2(),
-			"a driver from 510 on has nvmlDeviceGetMemoryInfo_v2"
-		);
+		assert!(n.has_v2(), "a driver from 510 on has nvmlDeviceGetMemoryInfo_v2");
 	}
 
 	// Test ID: df4gx

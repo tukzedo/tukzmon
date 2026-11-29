@@ -222,13 +222,13 @@ fBacklog() {   ## fBacklog FIRST NOW KNOWN-IDS-FILE
 fCheck() {
 	local id crate name at prob; local -i bad=0 count=0 m now first
 	local -A seen=()
-	now=$(( ($(printf '%(%s)T' -1) - epoch2000) / 60 + 1440 ))
+	now=$(( (EPOCHSECONDS - epoch2000) / 60 + 1440 ))
 	first=$(( (1767225600 - epoch2000) / 60 ))   ## 2026-01-01, before any test here
 	while IFS=$'\t' read -r id crate name at; do
 		count+=1; prob=""
 		if [[ "${id}" == - ]]; then prob="${at}: ${name} has no Test ID line"
 		elif ! fDecode "${id}" m; then prob="${at}: ${id} isn't lower-case Crockford base 32"
-		elif ((m < first || m > now)); then prob="${at}: ${id} stands for $(fWhen "${id}" | cut -c 8-)"
+		elif ((m < first || m > now)); then prob="${at}: ${id} stands for $(date -u -d "@$((epoch2000 + m * 60))" '+%Y-%m-%d %H:%M UTC')"
 		elif [[ -n "${seen["${id}"]:-}" ]]; then prob="${at}: ${id} is already used at ${seen["${id}"]}"
 		else seen["${id}"]="${at}"; fi
 		[[ -z "${prob}" ]] || { printf 'test-ids: %s\n' "${prob}" >&2; bad+=1; }
@@ -273,7 +273,7 @@ cmd="${1:-}"; (($#)) && shift
 case "${cmd}" in
 	new)
 		[[ $# -le 1 && "${1:-1}" =~ ^[1-9][0-9]{0,3}$ ]] || { echo "usage: test-ids.bash new [N]" >&2; exit 2; }
-		fNew $(( ($(printf '%(%s)T' -1) - epoch2000) / 60 )) "${1:-1}" ;;
+		fNew $(( (EPOCHSECONDS - epoch2000) / 60 )) "${1:-1}" ;;
 	at)
 		[[ $# -ge 1 && $# -le 2 && "${2:-1}" =~ ^[1-9][0-9]{0,3}$ ]] || { echo "usage: test-ids.bash at WHEN [N]" >&2; exit 2; }
 		secs="$(date -d "$1" +%s)" || exit 2

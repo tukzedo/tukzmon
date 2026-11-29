@@ -99,12 +99,11 @@ pub struct Locks {
 impl Locks {
 	/// Never hidden, for an item not started yet, or a test.
 	pub fn none() -> Self {
-		Self {
-			seen: Rc::new(Seen::new(std::ptr::null_mut())),
-			buses: Vec::new(),
-		}
+		Self { seen: Rc::new(Seen::new(std::ptr::null_mut())), buses: Vec::new() }
 	}
 
+	/// Follows the screensaver and logind for `area`.
+	///
 	/// # Safety
 	///
 	/// `area` is a live widget until [`Self::stop`].
@@ -141,41 +140,14 @@ impl Locks {
 	///
 	/// `connection` is a live `GDBusConnection`, whose ref this takes.
 	unsafe fn follow_saver(&mut self, connection: *mut c_void) {
-		let mut bus = Bus {
-			connection,
-			subscriptions: Vec::new(),
-		};
+		let mut bus = Bus { connection, subscriptions: Vec::new() };
 		// SAFETY: per the caller, with literal names.
 		unsafe {
-			self.subscribe(
-				&mut bus,
-				SAVER,
-				SAVER,
-				c"ActiveChanged",
-				SAVER_PATH,
-				None,
-				saver_changed,
-			);
+			self.subscribe(&mut bus, SAVER, SAVER, c"ActiveChanged", SAVER_PATH, None, saver_changed);
 			// a screensaver that quits or crashes while up isn't blanking anything
-			self.subscribe(
-				&mut bus,
-				BUS,
-				BUS,
-				c"NameOwnerChanged",
-				BUS_PATH,
-				Some(SAVER),
-				saver_gone,
-			);
+			self.subscribe(&mut bus, BUS, BUS, c"NameOwnerChanged", BUS_PATH, Some(SAVER), saver_gone);
 			// for an item started while it's up, as by a panel restart
-			self.ask(
-				connection,
-				SAVER,
-				SAVER_PATH,
-				SAVER,
-				c"GetActive",
-				std::ptr::null_mut(),
-				saver_answer,
-			);
+			self.ask(connection, SAVER, SAVER_PATH, SAVER, c"GetActive", std::ptr::null_mut(), saver_answer);
 		}
 		self.buses.push(bus);
 	}
@@ -189,35 +161,13 @@ impl Locks {
 			unsafe { g_object_unref(connection) };
 			return;
 		};
-		let mut bus = Bus {
-			connection,
-			subscriptions: Vec::new(),
-		};
+		let mut bus = Bus { connection, subscriptions: Vec::new() };
 		// SAFETY: per the caller. The tuple takes the floating strings, and
 		// the call takes the tuple.
 		unsafe {
-			self.subscribe(
-				&mut bus,
-				LOGIND,
-				PROPERTIES,
-				c"PropertiesChanged",
-				&path,
-				Some(LOGIND_SESSION),
-				hint_changed,
-			);
-			let wanted = [
-				g_variant_new_string(LOGIND_SESSION.as_ptr()),
-				g_variant_new_string(c"LockedHint".as_ptr()),
-			];
-			self.ask(
-				connection,
-				LOGIND,
-				&path,
-				PROPERTIES,
-				c"Get",
-				g_variant_new_tuple(wanted.as_ptr(), wanted.len()),
-				hint_answer,
-			);
+			self.subscribe(&mut bus, LOGIND, PROPERTIES, c"PropertiesChanged", &path, Some(LOGIND_SESSION), hint_changed);
+			let wanted = [g_variant_new_string(LOGIND_SESSION.as_ptr()), g_variant_new_string(c"LockedHint".as_ptr())];
+			self.ask(connection, LOGIND, &path, PROPERTIES, c"Get", g_variant_new_tuple(wanted.as_ptr(), wanted.len()), hint_answer);
 		}
 		self.buses.push(bus);
 	}
@@ -226,32 +176,10 @@ impl Locks {
 	///
 	/// `bus` has a live connection.
 	#[allow(clippy::too_many_arguments, reason = "the D-Bus match rule")]
-	unsafe fn subscribe(
-		&self,
-		bus: &mut Bus,
-		sender: &CStr,
-		interface: &CStr,
-		member: &CStr,
-		path: &CStr,
-		arg0: Option<&CStr>,
-		callback: SignalFn,
-	) {
+	unsafe fn subscribe(&self, bus: &mut Bus, sender: &CStr, interface: &CStr, member: &CStr, path: &CStr, arg0: Option<&CStr>, callback: SignalFn) {
 		let data = Rc::into_raw(Rc::clone(&self.seen)).cast_mut().cast();
 		// SAFETY: per the caller. release takes back data's Rc.
-		let id = unsafe {
-			g_dbus_connection_signal_subscribe(
-				bus.connection,
-				sender.as_ptr(),
-				interface.as_ptr(),
-				member.as_ptr(),
-				path.as_ptr(),
-				arg0.map_or(std::ptr::null(), CStr::as_ptr),
-				0,
-				callback,
-				data,
-				release,
-			)
-		};
+		let id = unsafe { g_dbus_connection_signal_subscribe(bus.connection, sender.as_ptr(), interface.as_ptr(), member.as_ptr(), path.as_ptr(), arg0.map_or(std::ptr::null(), CStr::as_ptr), 0, callback, data, release) };
 		bus.subscriptions.push(id);
 	}
 
@@ -259,16 +187,7 @@ impl Locks {
 	///
 	/// `connection` is live, and `parameters` null or a tuple it can take.
 	#[allow(clippy::too_many_arguments, reason = "the D-Bus call")]
-	unsafe fn ask(
-		&self,
-		connection: *mut c_void,
-		name: &CStr,
-		path: &CStr,
-		interface: &CStr,
-		method: &CStr,
-		parameters: *mut c_void,
-		done: ReadyFn,
-	) {
+	unsafe fn ask(&self, connection: *mut c_void, name: &CStr, path: &CStr, interface: &CStr, method: &CStr, parameters: *mut c_void, done: ReadyFn) {
 		let data = Rc::into_raw(Rc::clone(&self.seen)).cast_mut().cast();
 		// SAFETY: per the caller. done takes back data's Rc.
 		unsafe {
@@ -393,15 +312,7 @@ extern "C" fn release(data: *mut c_void) {
 }
 
 // ActiveChanged (b)
-extern "C" fn saver_changed(
-	_connection: *mut c_void,
-	_sender: *const c_char,
-	_path: *const c_char,
-	_interface: *const c_char,
-	_signal: *const c_char,
-	parameters: *mut c_void,
-	data: *mut c_void,
-) {
+extern "C" fn saver_changed(_connection: *mut c_void, _sender: *const c_char, _path: *const c_char, _interface: *const c_char, _signal: *const c_char, parameters: *mut c_void, data: *mut c_void) {
 	let _ = catch_unwind(AssertUnwindSafe(|| {
 		// SAFETY: data is from subscribe, and GDBus owns parameters.
 		unsafe {
@@ -413,21 +324,15 @@ extern "C" fn saver_changed(
 }
 
 // NameOwnerChanged (name, old owner, new owner)
-extern "C" fn saver_gone(
-	_connection: *mut c_void,
-	_sender: *const c_char,
-	_path: *const c_char,
-	_interface: *const c_char,
-	_signal: *const c_char,
-	parameters: *mut c_void,
-	data: *mut c_void,
-) {
+extern "C" fn saver_gone(_connection: *mut c_void, _sender: *const c_char, _path: *const c_char, _interface: *const c_char, _signal: *const c_char, parameters: *mut c_void, data: *mut c_void) {
 	let _ = catch_unwind(AssertUnwindSafe(|| {
 		// SAFETY: as saver_changed. The string lives as long as its child.
 		unsafe {
-			let gone = with(g_variant_get_child_value(parameters, 2), |owner| {
-				Some(*g_variant_get_string(owner, std::ptr::null_mut()) == 0)
-			});
+			// another type has no 3rd string, and GLib would hand back null
+			if CStr::from_ptr(g_variant_get_type_string(parameters)).to_bytes() != b"(sss)" {
+				return;
+			}
+			let gone = with(g_variant_get_child_value(parameters, 2), |owner| Some(*g_variant_get_string(owner, std::ptr::null_mut()) == 0));
 			if gone == Some(true) {
 				seen(data).set(Source::Saver, false);
 			}
@@ -436,24 +341,11 @@ extern "C" fn saver_gone(
 }
 
 // PropertiesChanged (interface, changed, invalidated)
-extern "C" fn hint_changed(
-	_connection: *mut c_void,
-	_sender: *const c_char,
-	_path: *const c_char,
-	_interface: *const c_char,
-	_signal: *const c_char,
-	parameters: *mut c_void,
-	data: *mut c_void,
-) {
+extern "C" fn hint_changed(_connection: *mut c_void, _sender: *const c_char, _path: *const c_char, _interface: *const c_char, _signal: *const c_char, parameters: *mut c_void, data: *mut c_void) {
 	let _ = catch_unwind(AssertUnwindSafe(|| {
 		// SAFETY: as saver_changed.
 		unsafe {
-			let hint = with(g_variant_get_child_value(parameters, 1), |changed| {
-				with(
-					g_variant_lookup_value(changed, c"LockedHint".as_ptr(), c"b".as_ptr()),
-					|v| boolean_in(v),
-				)
-			});
+			let hint = with(g_variant_get_child_value(parameters, 1), |changed| with(g_variant_lookup_value(changed, c"LockedHint".as_ptr(), c"b".as_ptr()), |v| boolean_in(v)));
 			if let Some(on) = hint {
 				seen(data).set(Source::Hint, on);
 			}
@@ -509,15 +401,7 @@ mod tests {
 		unsafe {
 			let v = g_variant_ref_sink(g_variant_new_parsed(text.as_ptr()));
 			let null = std::ptr::null();
-			callback(
-				std::ptr::null_mut(),
-				null,
-				null,
-				null,
-				null,
-				v,
-				Rc::as_ptr(seen).cast_mut().cast(),
-			);
+			callback(std::ptr::null_mut(), null, null, null, null, v, Rc::as_ptr(seen).cast_mut().cast());
 			g_variant_unref(v);
 		}
 	}
@@ -534,50 +418,22 @@ mod tests {
 		signal(super::saver_changed, &seen, c"(true,)");
 		seen.draw();
 		note(&seen);
-		let hint = |on: &str| {
-			std::ffi::CString::new(format!(
-				"('org.freedesktop.login1.Session', {{'LockedHint': <{on}>}}, @as [])"
-			))
-			.unwrap()
-		};
+		let hint = |on: &str| std::ffi::CString::new(format!("('org.freedesktop.login1.Session', {{'LockedHint': <{on}>}}, @as [])")).unwrap();
 		signal(super::hint_changed, &seen, &hint("true"));
 		signal(super::saver_changed, &seen, c"(false,)");
 		note(&seen);
 		// another property leaves it
-		signal(
-			super::hint_changed,
-			&seen,
-			c"('org.freedesktop.login1.Session', {'Active': <true>}, @as [])",
-		);
+		signal(super::hint_changed, &seen, c"('org.freedesktop.login1.Session', {'Active': <true>}, @as [])");
 		note(&seen);
 		signal(super::hint_changed, &seen, &hint("false"));
 		note(&seen);
 		signal(super::saver_changed, &seen, c"(true,)");
 		// a new owner isn't gone
-		signal(
-			super::saver_gone,
-			&seen,
-			c"('org.xfce.ScreenSaver', ':1.5', ':1.6')",
-		);
+		signal(super::saver_gone, &seen, c"('org.xfce.ScreenSaver', ':1.5', ':1.6')");
 		note(&seen);
-		signal(
-			super::saver_gone,
-			&seen,
-			c"('org.xfce.ScreenSaver', ':1.6', '')",
-		);
+		signal(super::saver_gone, &seen, c"('org.xfce.ScreenSaver', ':1.6', '')");
 		note(&seen);
-		assert_eq!(
-			steps,
-			[
-				(false, 1),
-				(true, 1),
-				(true, 1),
-				(true, 1),
-				(false, 2),
-				(true, 2),
-				(false, 3)
-			]
-		);
+		assert_eq!(steps, [(false, 1), (true, 1), (true, 1), (true, 1), (false, 2), (true, 2), (false, 3)]);
 		// SAFETY: literals that parse, sunk so they're ours to let go.
 		let answers: Vec<Option<bool>> = ["(<true>,)", "(false,)", "('no',)", "(<'no'>,)"]
 			.iter()
@@ -619,8 +475,7 @@ mod tests {
 		// the caller up in passwd, and the build image runs as a uid passwd
 		// doesn't list. The policy lets everything through, as the stock one does.
 		let address = format!("unix:abstract=tukzmon-lock-test-{}", std::process::id());
-		let config =
-			std::env::temp_dir().join(format!("tukzmon-lock-test-{}.conf", std::process::id()));
+		let config = std::env::temp_dir().join(format!("tukzmon-lock-test-{}.conf", std::process::id()));
 		std::fs::write(
 			&config,
 			format!(
@@ -631,27 +486,12 @@ mod tests {
 			),
 		)
 		.unwrap();
-		let mut daemon = Daemon(
-			std::process::Command::new("dbus-daemon")
-				.args(["--nofork", "--print-address"])
-				.arg(format!("--config-file={}", config.display()))
-				.stdout(std::process::Stdio::piped())
-				.spawn()
-				.expect("dbus-daemon, from the dbus-daemon package"),
-			config,
-		);
+		let mut daemon = Daemon(std::process::Command::new("dbus-daemon").args(["--nofork", "--print-address"]).arg(format!("--config-file={}", config.display())).stdout(std::process::Stdio::piped()).spawn().expect("dbus-daemon, from the dbus-daemon package"), config);
 		// It prints the address once it listens, which beats a fixed wait
 		// on a loaded box.
 		let mut listening = String::new();
-		std::io::BufRead::read_line(
-			&mut std::io::BufReader::new(daemon.0.stdout.take().unwrap()),
-			&mut listening,
-		)
-		.unwrap();
-		assert!(
-			listening.starts_with("unix:"),
-			"dbus-daemon said {listening:?}"
-		);
+		std::io::BufRead::read_line(&mut std::io::BufReader::new(daemon.0.stdout.take().unwrap()), &mut listening).unwrap();
+		assert!(listening.starts_with("unix:"), "dbus-daemon said {listening:?}");
 		let address = std::ffi::CString::new(address).unwrap();
 		let session = std::ffi::CString::new(session_path("7")).unwrap();
 		let other = std::ffi::CString::new(session_path("8")).unwrap();
@@ -665,46 +505,17 @@ mod tests {
 			let no_error = std::ptr::null_mut();
 			// client, and a message bus connection
 			let connect = || {
-				let c = g_dbus_connection_new_for_address_sync(
-					address.as_ptr(),
-					1 | 8,
-					null,
-					null,
-					no_error,
-				);
+				let c = g_dbus_connection_new_for_address_sync(address.as_ptr(), 1 | 8, null, null, no_error);
 				assert!(!c.is_null());
 				c
 			};
 			let own = |connection, name: &CStr| {
-				let wanted = [
-					g_variant_new_string(name.as_ptr()),
-					g_variant_new_parsed(c"uint32 0".as_ptr()),
-				];
-				let reply = g_dbus_connection_call_sync(
-					connection,
-					super::BUS.as_ptr(),
-					super::BUS_PATH.as_ptr(),
-					super::BUS.as_ptr(),
-					c"RequestName".as_ptr(),
-					g_variant_new_tuple(wanted.as_ptr(), wanted.len()),
-					std::ptr::null(),
-					0,
-					-1,
-					null,
-					no_error,
-				);
+				let wanted = [g_variant_new_string(name.as_ptr()), g_variant_new_parsed(c"uint32 0".as_ptr())];
+				let reply = g_dbus_connection_call_sync(connection, super::BUS.as_ptr(), super::BUS_PATH.as_ptr(), super::BUS.as_ptr(), c"RequestName".as_ptr(), g_variant_new_tuple(wanted.as_ptr(), wanted.len()), std::ptr::null(), 0, -1, null, no_error);
 				g_variant_unref(reply);
 			};
 			let emit = |connection, path: &CStr, interface: &CStr, signal: &CStr, args: &CStr| {
-				g_dbus_connection_emit_signal(
-					connection,
-					std::ptr::null(),
-					path.as_ptr(),
-					interface.as_ptr(),
-					signal.as_ptr(),
-					g_variant_new_parsed(args.as_ptr()),
-					no_error,
-				);
+				g_dbus_connection_emit_signal(connection, std::ptr::null(), path.as_ptr(), interface.as_ptr(), signal.as_ptr(), g_variant_new_parsed(args.as_ptr()), no_error);
 			};
 			let (saver, logind, stranger) = (connect(), connect(), connect());
 			own(saver, super::SAVER);
@@ -721,21 +532,12 @@ mod tests {
 				locks.hidden()
 			};
 			let active = |connection, on: &CStr| {
-				emit(
-					connection,
-					super::SAVER_PATH,
-					super::SAVER,
-					c"ActiveChanged",
-					on,
-				);
+				emit(connection, super::SAVER_PATH, super::SAVER, c"ActiveChanged", on);
 			};
 			let hint = |path: &CStr, on: &CStr| {
 				emit(logind, path, super::PROPERTIES, c"PropertiesChanged", on);
 			};
-			let (on, off) = (
-				c"('org.freedesktop.login1.Session', {'LockedHint': <true>}, @as [])",
-				c"('org.freedesktop.login1.Session', {'LockedHint': <false>}, @as [])",
-			);
+			let (on, off) = (c"('org.freedesktop.login1.Session', {'LockedHint': <true>}, @as [])", c"('org.freedesktop.login1.Session', {'LockedHint': <false>}, @as [])");
 			// a stranger and another session are ignored
 			active(stranger, c"(true,)");
 			hint(&other, on);

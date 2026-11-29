@@ -11,30 +11,13 @@ fn main() {
 // number. SOURCE_DATE_EPOCH overrides it, and a changed tree or one outside git
 // uses the build time.
 fn built() {
-	let secs = std::env::var("SOURCE_DATE_EPOCH")
-		.ok()
-		.and_then(|s| s.parse::<u64>().ok())
-		.or_else(commit_time)
-		.unwrap_or_else(|| {
-			std::time::SystemTime::now()
-				.duration_since(std::time::UNIX_EPOCH)
-				.map_or(0, |d| d.as_secs())
-		});
+	let secs = std::env::var("SOURCE_DATE_EPOCH").ok().and_then(|s| s.parse::<u64>().ok()).or_else(commit_time).unwrap_or_else(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()));
 	let release = std::env::var("TUKZMON_RELEASE").is_ok_and(|v| v == "1");
-	println!(
-		"cargo:rustc-env=TUKZMON_BUILT_MIN={}",
-		secs.saturating_sub(946_684_800) / 60
-	);
+	println!("cargo:rustc-env=TUKZMON_BUILT_MIN={}", secs.saturating_sub(946_684_800) / 60);
 	println!("cargo:rustc-env=TUKZMON_RELEASE={}", u8::from(release));
 	println!("cargo:rerun-if-env-changed=SOURCE_DATE_EPOCH");
 	println!("cargo:rerun-if-env-changed=TUKZMON_RELEASE");
-	for watched in [
-		"src",
-		"../core",
-		"../knobs",
-		"../Cargo.toml",
-		"../Cargo.lock",
-	] {
+	for watched in ["src", "../core", "../knobs", "../Cargo.toml", "../Cargo.lock"] {
 		println!("cargo:rerun-if-changed={watched}");
 	}
 	// A commit or a checkout moves these.
@@ -43,26 +26,14 @@ fn built() {
 			println!("cargo:rerun-if-changed={p}");
 		}
 	}
-	if let Some(r) = git(&["symbolic-ref", "-q", "HEAD"])
-		.and_then(|r| git(&["rev-parse", "--path-format=absolute", "--git-path", &r]))
-	{
+	if let Some(r) = git(&["symbolic-ref", "-q", "HEAD"]).and_then(|r| git(&["rev-parse", "--path-format=absolute", "--git-path", &r])) {
 		println!("cargo:rerun-if-changed={r}");
 	}
 }
 
 // HEAD's commit time, or None when the program's sources differ from it.
 fn commit_time() -> Option<u64> {
-	let changed = git(&[
-		"--no-optional-locks",
-		"status",
-		"--porcelain",
-		"--",
-		".",
-		"../core",
-		"../knobs",
-		"../Cargo.toml",
-		"../Cargo.lock",
-	])?;
+	let changed = git(&["--no-optional-locks", "status", "--porcelain", "--", ".", "../core", "../knobs", "../Cargo.toml", "../Cargo.lock"])?;
 	if !changed.is_empty() {
 		return None;
 	}
@@ -71,22 +42,14 @@ fn commit_time() -> Option<u64> {
 
 fn git(args: &[&str]) -> Option<String> {
 	let out = std::process::Command::new("git").args(args).output().ok()?;
-	out.status
-		.success()
-		.then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+	out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
 #[cfg(feature = "qt")]
 fn qt() {
-	let lib = match pkg_config::Config::new()
-		.atleast_version("6.2")
-		.cargo_metadata(false)
-		.probe("Qt6Widgets")
-	{
+	let lib = match pkg_config::Config::new().atleast_version("6.2").cargo_metadata(false).probe("Qt6Widgets") {
 		Ok(lib) => lib,
-		Err(e) => panic!(
-			"Qt 6 Widgets wasn't found, so the settings window can't be built: {e}\nOn Debian, install qt6-base-dev, or build with --no-default-features."
-		),
+		Err(e) => panic!("Qt 6 Widgets wasn't found, so the settings window can't be built: {e}\nOn Debian, install qt6-base-dev, or build with --no-default-features."),
 	};
 	let mut b = cxx_build::bridge("src/bridge.rs");
 	b.file("src/qt.cpp")
@@ -118,7 +81,5 @@ fn qt() {
 	for name in &lib.libs {
 		println!("cargo:rustc-link-lib={name}");
 	}
-	println!("cargo:rerun-if-changed=src/qt.cpp");
-	println!("cargo:rerun-if-changed=src/qt.h");
 	println!("cargo:rerun-if-env-changed=TUKZMON_WERROR");
 }

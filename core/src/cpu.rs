@@ -32,17 +32,7 @@ pub struct Ticks {
 impl Ticks {
 	/// None past `u64::MAX`, which only a lying file can add up to.
 	fn total(&self) -> Option<u64> {
-		[
-			self.nice,
-			self.system,
-			self.idle,
-			self.iowait,
-			self.irq,
-			self.softirq,
-			self.steal,
-		]
-		.into_iter()
-		.try_fold(self.user, u64::checked_add)
+		[self.nice, self.system, self.idle, self.iowait, self.irq, self.softirq, self.steal].into_iter().try_fold(self.user, u64::checked_add)
 	}
 }
 
@@ -52,32 +42,14 @@ pub fn parse_stat(text: &str) -> Option<Ticks> {
 	let line = text.lines().find(|l| l.starts_with("cpu "))?;
 	let mut n = line.split_ascii_whitespace().skip(1).map(str::parse::<u64>);
 	let mut next = || n.next().unwrap_or(Ok(0)).ok();
-	Some(Ticks {
-		user: next()?,
-		nice: next()?,
-		system: next()?,
-		idle: next()?,
-		iowait: next()?,
-		irq: next()?,
-		softirq: next()?,
-		steal: next()?,
-	})
+	Some(Ticks { user: next()?, nice: next()?, system: next()?, idle: next()?, iowait: next()?, irq: next()?, softirq: next()?, steal: next()? })
 }
 
 /// Shares of the time between 2 reads, in [`SERIES`] order. None when no time
 /// passed or a counter went backwards, as after a CPU goes offline.
 pub fn shares(was: &Ticks, now: &Ticks) -> Option<[f32; 4]> {
 	let d = |a: u64, b: u64| b.checked_sub(a);
-	let rise = Ticks {
-		user: d(was.user, now.user)?,
-		nice: d(was.nice, now.nice)?,
-		system: d(was.system, now.system)?,
-		idle: d(was.idle, now.idle)?,
-		iowait: d(was.iowait, now.iowait)?,
-		irq: d(was.irq, now.irq)?,
-		softirq: d(was.softirq, now.softirq)?,
-		steal: d(was.steal, now.steal)?,
-	};
+	let rise = Ticks { user: d(was.user, now.user)?, nice: d(was.nice, now.nice)?, system: d(was.system, now.system)?, idle: d(was.idle, now.idle)?, iowait: d(was.iowait, now.iowait)?, irq: d(was.irq, now.irq)?, softirq: d(was.softirq, now.softirq)?, steal: d(was.steal, now.steal)? };
 	let total = rise.total()?;
 	if total == 0 {
 		return None;
@@ -99,11 +71,7 @@ pub struct CpuReader {
 
 impl Default for CpuReader {
 	fn default() -> Self {
-		CpuReader {
-			was: None,
-			stat: Kept::new("/proc/stat"),
-			buf: String::new(),
-		}
+		CpuReader { was: None, stat: Kept::new("/proc/stat"), buf: String::new() }
 	}
 }
 
@@ -129,8 +97,7 @@ impl Collector<4> for CpuReader {
 mod tests {
 	use super::*;
 
-	const STAT: &str =
-		"cpu  100 20 30 800 40 5 5 0 0 0\ncpu0 50 10 15 400 20 2 3 0 0 0\nintr 1 2 3\n";
+	const STAT: &str = "cpu  100 20 30 800 40 5 5 0 0 0\ncpu0 50 10 15 400 20 2 3 0 0 0\nintr 1 2 3\n";
 
 	// Test ID: debhp
 	#[test]
@@ -162,16 +129,7 @@ mod tests {
 	#[test]
 	fn cpu_shares_sum() {
 		let a = parse_stat(STAT).unwrap();
-		let b = Ticks {
-			user: a.user + 30,
-			nice: a.nice + 10,
-			system: a.system + 10,
-			irq: a.irq + 5,
-			softirq: a.softirq + 5,
-			iowait: a.iowait + 20,
-			idle: a.idle + 20,
-			steal: 0,
-		};
+		let b = Ticks { user: a.user + 30, nice: a.nice + 10, system: a.system + 10, irq: a.irq + 5, softirq: a.softirq + 5, iowait: a.iowait + 20, idle: a.idle + 20, steal: 0 };
 		let s = shares(&a, &b).unwrap();
 		assert_eq!(s, [0.2, 0.2, 0.3, 0.1]);
 	}
@@ -202,11 +160,7 @@ mod tests {
 
 	fn stat_text(v: &[u64]) -> String {
 		let cols = |v: &[u64]| v.iter().map(u64::to_string).collect::<Vec<_>>().join(" ");
-		format!(
-			"cpu  {}\ncpu0 {}\nintr 9 0 3\nctxt 5\nbtime 1700000000\nprocesses 7\nprocs_running 1\n",
-			cols(v),
-			cols(&v[..v.len() / 2])
-		)
+		format!("cpu  {}\ncpu0 {}\nintr 9 0 3\nctxt 5\nbtime 1700000000\nprocesses 7\nprocs_running 1\n", cols(v), cols(&v[..v.len() / 2]))
 	}
 
 	// Test ID: df4gj
@@ -216,10 +170,7 @@ mod tests {
 			// 4 columns before 2.6.11, 10 now
 			let cols = 4 + dice.below(7);
 			let was: Vec<u64> = (0..cols).map(|_| crate::fuzz::count(dice)).collect();
-			let now: Vec<u64> = was
-				.iter()
-				.map(|v| v.wrapping_add(dice.below(1000) as u64))
-				.collect();
+			let now: Vec<u64> = was.iter().map(|v| v.wrapping_add(dice.below(1000) as u64)).collect();
 			let mut ticks = [None, None];
 			let mut good = true;
 			for (slot, v) in ticks.iter_mut().zip([&was, &now]) {
@@ -227,16 +178,7 @@ mod tests {
 				*slot = parse_stat(&text);
 				if whole {
 					let at = |i: usize| v.get(i).copied().unwrap_or(0);
-					let want = Ticks {
-						user: at(0),
-						nice: at(1),
-						system: at(2),
-						idle: at(3),
-						iowait: at(4),
-						irq: at(5),
-						softirq: at(6),
-						steal: at(7),
-					};
+					let want = Ticks { user: at(0), nice: at(1), system: at(2), idle: at(3), iowait: at(4), irq: at(5), softirq: at(6), steal: at(7) };
 					assert_eq!(*slot, Some(want), "{text:?}");
 				}
 				good &= slot.is_some();
@@ -246,11 +188,7 @@ mod tests {
 			{
 				assert!(s.iter().all(|x| (0.0..=1.0).contains(x)), "{s:?}");
 				assert!(s.iter().sum::<f32>() <= 1.0001, "{s:?}");
-				let fields = |t: &Ticks| {
-					[
-						t.user, t.nice, t.system, t.idle, t.iowait, t.irq, t.softirq, t.steal,
-					]
-				};
+				let fields = |t: &Ticks| [t.user, t.nice, t.system, t.idle, t.iowait, t.irq, t.softirq, t.steal];
 				let rose = fields(&a).iter().zip(fields(&b)).all(|(x, y)| *x <= y);
 				assert!(rose, "a counter went down: {a:?} {b:?}");
 			}

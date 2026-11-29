@@ -116,9 +116,13 @@ fResolved() { # "path target" lines, or bare paths
 }
 want="$(printf '%s\n' /usr/bin/tukzmon-settings /usr/share/xfce4/panel/plugins/tukzmon.desktop)"
 debLib="/usr/lib/${multiarch}/xfce4/panel/plugins"
-got="$(dpkg-deb -c "${workDir}/${base}.deb" 2> /dev/null | awk '$1 !~ /^d/ { sub(/^\./, "", $6); print $6, $7, $8 }' | fResolved | LC_ALL=C sort)"
-[[ "${got}" == "$(printf '%s\n' "${want}" "${debLib}/libtukzmon.so" "${debLib}/tukzmon-settings -> /usr/bin/tukzmon-settings" /usr/share/doc/tukzmon/copyright | LC_ALL=C sort)" ]] \
-	|| fDie "the .deb's files don't match nfpm.yaml:"$'\n'"${got}"
+if command -v dpkg-deb > /dev/null 2>&1; then
+	got="$(dpkg-deb -c "${workDir}/${base}.deb" 2> /dev/null | awk '$1 !~ /^d/ { sub(/^\./, "", $6); print $6, $7, $8 }' | fResolved | LC_ALL=C sort)"
+	[[ "${got}" == "$(printf '%s\n' "${want}" "${debLib}/libtukzmon.so" "${debLib}/tukzmon-settings -> /usr/bin/tukzmon-settings" /usr/share/doc/tukzmon/copyright | LC_ALL=C sort)" ]] \
+		|| fDie "the .deb's files don't match nfpm.yaml:"$'\n'"${got}"
+else
+	echo "WARNING: dpkg-deb isn't installed, so the .deb's contents went unchecked"
+fi
 if command -v rpm > /dev/null 2>&1; then
 	rpmLib=/usr/lib64/xfce4/panel/plugins
 	got="$(rpm -qp --qf '[%{FILENAMES} -> %{FILELINKTOS}\n]' "${workDir}/${base}.rpm" 2> /dev/null | sed 's/ -> $//' | fResolved | LC_ALL=C sort)"

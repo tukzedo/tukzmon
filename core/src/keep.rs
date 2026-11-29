@@ -14,11 +14,7 @@ const VERSION: u32 = 2;
 
 /// `$XDG_DATA_HOME/tukzmon`, else `~/.local/share/tukzmon`.
 pub fn data_dir() -> PathBuf {
-	let base = std::env::var_os("XDG_DATA_HOME")
-		.filter(|v| !v.is_empty())
-		.map(PathBuf::from)
-		.or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
-		.unwrap_or_else(|| PathBuf::from("."));
+	let base = std::env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()).map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share"))).unwrap_or_else(|| PathBuf::from("."));
 	base.join("tukzmon")
 }
 
@@ -37,10 +33,15 @@ pub fn write(path: &Path, sections: &[(&str, &[u8])]) -> io::Result<()> {
 	if let Some(dir) = path.parent() {
 		std::fs::create_dir_all(dir)?;
 	}
+	replace(path, &out)
+}
+
+/// Writes `bytes` beside `path`, flushes, and renames over it.
+pub(crate) fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
 	let tmp = temp_of(path, std::process::id());
 	let put = || {
 		let mut f = std::fs::File::create(&tmp)?;
-		f.write_all(&out)?;
+		f.write_all(bytes)?;
 		f.sync_all()?;
 		drop(f);
 		std::fs::rename(&tmp, path)
@@ -52,18 +53,12 @@ pub fn write(path: &Path, sections: &[(&str, &[u8])]) -> io::Result<()> {
 }
 
 fn pack(sections: &[(&str, &[u8])]) -> io::Result<Vec<u8>> {
-	let mut out = Vec::with_capacity(
-		16 + sections
-			.iter()
-			.map(|(n, b)| 9 + n.len() + b.len())
-			.sum::<usize>(),
-	);
+	let mut out = Vec::with_capacity(16 + sections.iter().map(|(n, b)| 9 + n.len() + b.len()).sum::<usize>());
 	out.extend_from_slice(MAGIC);
 	out.extend_from_slice(&VERSION.to_le_bytes());
 	out.extend_from_slice(&(sections.len() as u32).to_le_bytes());
 	for (name, body) in sections {
-		let len =
-			u8::try_from(name.len()).map_err(|_| bad("a graph's name is too long to save"))?;
+		let len = u8::try_from(name.len()).map_err(|_| bad("a graph's name is too long to save"))?;
 		out.push(len);
 		out.extend_from_slice(name.as_bytes());
 		out.extend_from_slice(&(body.len() as u64).to_le_bytes());
@@ -73,7 +68,7 @@ fn pack(sections: &[(&str, &[u8])]) -> io::Result<Vec<u8>> {
 }
 
 // by pid, since 2 sessions can each run an item with the same id
-fn temp_of(path: &Path, pid: u32) -> PathBuf {
+pub(crate) fn temp_of(path: &Path, pid: u32) -> PathBuf {
 	let mut tmp = path.as_os_str().to_owned();
 	tmp.push(format!(".{pid}.tmp"));
 	PathBuf::from(tmp)
@@ -90,39 +85,23 @@ pub fn read(path: &Path) -> io::Result<Vec<(String, Vec<u8>)>> {
 }
 
 fn sections(bytes: &[u8]) -> io::Result<Vec<(String, Vec<u8>)>> {
-	let rest = bytes
-		.strip_prefix(MAGIC)
-		.ok_or_else(|| bad("it isn't a tukzmon history file"))?;
-	let (version, rest) = rest
-		.split_first_chunk::<4>()
-		.ok_or_else(|| bad("it's cut short"))?;
+	let rest = bytes.strip_prefix(MAGIC).ok_or_else(|| bad("it isn't a tukzmon history file"))?;
+	let (version, rest) = rest.split_first_chunk::<4>().ok_or_else(|| bad("it's cut short"))?;
 	let uncounted = match u32::from_le_bytes(*version) {
 		1 => true,
 		VERSION => false,
 		_ => return Err(bad("it's from a version of tukzmon this one can't read")),
 	};
-	let (count, mut rest) = rest
-		.split_first_chunk::<4>()
-		.ok_or_else(|| bad("it's cut short"))?;
+	let (count, mut rest) = rest.split_first_chunk::<4>().ok_or_else(|| bad("it's cut short"))?;
 	let mut sections = Vec::new();
 	for _ in 0..u32::from_le_bytes(*count) {
 		let (&len, r) = rest.split_first().ok_or_else(|| bad("it's cut short"))?;
-		let (name, r) = r
-			.split_at_checked(len as usize)
-			.ok_or_else(|| bad("it's cut short"))?;
-		let (size, r) = r
-			.split_first_chunk::<8>()
-			.ok_or_else(|| bad("it's cut short"))?;
+		let (name, r) = r.split_at_checked(len as usize).ok_or_else(|| bad("it's cut short"))?;
+		let (size, r) = r.split_first_chunk::<8>().ok_or_else(|| bad("it's cut short"))?;
 		let size = usize::try_from(u64::from_le_bytes(*size)).map_err(|_| bad("it's cut short"))?;
-		let (body, r) = r
-			.split_at_checked(size)
-			.ok_or_else(|| bad("it's cut short"))?;
+		let (body, r) = r.split_at_checked(size).ok_or_else(|| bad("it's cut short"))?;
 		let name = std::str::from_utf8(name).map_err(|_| bad("it's damaged"))?;
-		let body = if uncounted {
-			[&0u32.to_le_bytes()[..], body].concat()
-		} else {
-			body.to_vec()
-		};
+		let body = if uncounted { [&0u32.to_le_bytes()[..], body].concat() } else { body.to_vec() };
 		sections.push((name.to_owned(), body));
 		rest = r;
 	}
@@ -140,14 +119,8 @@ pub fn history_file(dir: &Path, id: i32) -> PathBuf {
 // the item id of a history file, or of a temp file left by a crash mid-write,
 // or by a failed write before 2026103115232061
 fn history_id(name: &str) -> Option<i32> {
-	let name = name.strip_suffix(".tmp").map_or(name, |n| {
-		n.rsplit_once('.')
-			.filter(|(_, pid)| pid.parse::<u32>().is_ok())
-			.map_or(n, |(n, _)| n)
-	});
-	name.strip_prefix("plugin-")
-		.and_then(|n| n.strip_suffix(".hist"))
-		.and_then(|id| id.parse().ok())
+	let name = name.strip_suffix(".tmp").map_or(name, |n| n.rsplit_once('.').filter(|(_, pid)| pid.parse::<u32>().is_ok()).map_or(n, |(n, _)| n));
+	name.strip_prefix("plugin-").and_then(|n| n.strip_suffix(".hist")).and_then(|id| id.parse().ok())
 }
 
 /// The panel item ids with a history file in `dir`, temp files included.
@@ -156,9 +129,7 @@ pub fn history_ids(dir: &Path) -> Vec<i32> {
 	let Ok(entries) = std::fs::read_dir(dir) else {
 		return Vec::new();
 	};
-	let mut ids: Vec<i32> = entries
-		.filter_map(|e| history_id(e.ok()?.file_name().to_str()?))
-		.collect();
+	let mut ids: Vec<i32> = entries.filter_map(|e| history_id(e.ok()?.file_name().to_str()?)).collect();
 	ids.sort_unstable();
 	ids.dedup();
 	ids
@@ -194,18 +165,11 @@ pub fn reset(dir: &Path, goes: impl Fn(i32) -> bool) -> io::Result<()> {
 	std::fs::create_dir_all(dir)?;
 	for entry in std::fs::read_dir(dir)? {
 		let entry = entry?;
-		if entry
-			.file_name()
-			.to_str()
-			.and_then(history_id)
-			.is_some_and(&goes)
-		{
+		if entry.file_name().to_str().and_then(history_id).is_some_and(&goes) {
 			remove(&entry.path())?;
 		}
 	}
-	let now = SystemTime::now()
-		.duration_since(UNIX_EPOCH)
-		.map_or(0, |d| d.as_secs());
+	let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
 	std::fs::write(reset_mark(dir), format!("{now}\n"))
 }
 
@@ -244,8 +208,7 @@ mod tests {
 	use super::*;
 
 	fn scratch(name: &str) -> PathBuf {
-		let dir =
-			std::env::temp_dir().join(format!("test_tukzmon_keep_{}_{name}", std::process::id()));
+		let dir = std::env::temp_dir().join(format!("test_tukzmon_keep_{}_{name}", std::process::id()));
 		std::fs::create_dir_all(&dir).unwrap();
 		dir
 	}
@@ -257,14 +220,8 @@ mod tests {
 		let path = dir.join("sub/plugin-1.hist");
 		write(&path, &[("cpu", b"abc"), ("mem", b"")]).unwrap();
 		let got = read(&path).unwrap();
-		assert_eq!(
-			got,
-			vec![("cpu".into(), b"abc".to_vec()), ("mem".into(), Vec::new())]
-		);
-		let names: Vec<_> = std::fs::read_dir(dir.join("sub"))
-			.unwrap()
-			.map(|e| e.unwrap().file_name())
-			.collect();
+		assert_eq!(got, vec![("cpu".into(), b"abc".to_vec()), ("mem".into(), Vec::new())]);
+		let names: Vec<_> = std::fs::read_dir(dir.join("sub")).unwrap().map(|e| e.unwrap().file_name()).collect();
 		assert_eq!(names, ["plugin-1.hist"]);
 		std::fs::remove_file(&path).unwrap();
 		std::fs::remove_dir(dir.join("sub")).unwrap();
@@ -304,10 +261,7 @@ mod tests {
 		v1.extend_from_slice(&2u64.to_le_bytes());
 		v1.extend_from_slice(b"ab");
 		std::fs::write(&path, &v1).unwrap();
-		assert_eq!(
-			read(&path).unwrap(),
-			vec![("cpu".into(), b"\0\0\0\0ab".to_vec())]
-		);
+		assert_eq!(read(&path).unwrap(), vec![("cpu".into(), b"\0\0\0\0ab".to_vec())]);
 		// one from a later build isn't read
 		v1[8..12].copy_from_slice(&3u32.to_le_bytes());
 		std::fs::write(&path, &v1).unwrap();
@@ -381,10 +335,7 @@ mod tests {
 		let path = dir.join("plugin-1.hist");
 		std::fs::create_dir_all(path.join("x")).unwrap();
 		assert!(write(&path, &[("cpu", b"abc")]).is_err());
-		let names: Vec<_> = std::fs::read_dir(&dir)
-			.unwrap()
-			.map(|e| e.unwrap().file_name())
-			.collect();
+		let names: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
 		assert_eq!(names, ["plugin-1.hist"]);
 		assert_ne!(temp_of(&path, 1), temp_of(&path, 2));
 		std::fs::remove_dir(path.join("x")).unwrap();
@@ -396,10 +347,7 @@ mod tests {
 	#[test]
 	fn reset_clears_temp_files() {
 		let dir = scratch("tmps");
-		let gone = [
-			temp_of(&history_file(&dir, 3), 4242),
-			dir.join("plugin-3.hist.tmp"),
-		];
+		let gone = [temp_of(&history_file(&dir, 3), 4242), dir.join("plugin-3.hist.tmp")];
 		let kept = [dir.join("plugin-3.hist.x.tmp"), dir.join("plugin-3.tmp")];
 		for p in gone.iter().chain(&kept) {
 			std::fs::write(p, b"x").unwrap();
@@ -438,19 +386,13 @@ mod tests {
 		};
 		let tally = run("history file", |dice| {
 			let names = ["cpu", "mem", "net", "swap", "", "\u{e9}t\u{e9}"];
-			let parts: Vec<(&str, Vec<u8>)> = (0..dice.below(5))
-				.map(|_| (*dice.pick(&names), body(dice)))
-				.collect();
+			let parts: Vec<(&str, Vec<u8>)> = (0..dice.below(5)).map(|_| (*dice.pick(&names), body(dice))).collect();
 			let refs: Vec<(&str, &[u8])> = parts.iter().map(|(n, b)| (*n, &b[..])).collect();
 			let mut bytes = pack(&refs).expect("short names pack");
 			let whole = dice.one_in(4);
 			if whole {
 				let got = sections(&bytes).expect("a whole file reads");
-				assert!(
-					got.iter()
-						.map(|(n, b)| (n.as_str(), &b[..]))
-						.eq(refs.iter().copied())
-				);
+				assert!(got.iter().map(|(n, b)| (n.as_str(), &b[..])).eq(refs.iter().copied()));
 			} else {
 				mangle(dice, &mut bytes);
 			}

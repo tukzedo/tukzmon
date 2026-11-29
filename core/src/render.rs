@@ -58,7 +58,7 @@ fn blur_weights(taps: &[f32], out: &mut Vec<u32>) {
 	let Some((&center, sides)) = out.split_first() else {
 		return;
 	};
-	let mut left = 256 - center - 2 * sides.iter().sum::<u32>();
+	let mut left = 256u32.saturating_sub(center + 2 * sides.iter().sum::<u32>());
 	while left >= 2 {
 		let lost = |k: usize| taps[k] * 256.0 - out[k] as f32;
 		let Some(k) = (1..out.len()).max_by(|&a, &b| lost(a).total_cmp(&lost(b))) else {
@@ -84,14 +84,7 @@ fn blur_pass(src: &[u32], dst: &mut [u32], w: usize, taps: &[u32], across: bool)
 			let p = row[x];
 			let (mut lo, mut hi) = ((p & LANES) * taps[0], ((p >> 8) & LANES) * taps[0]);
 			for (k, &t) in taps.iter().enumerate().skip(1) {
-				let (a, b) = if across {
-					(row[x.saturating_sub(k)], row[(x + k).min(w - 1)])
-				} else {
-					(
-						src[r.saturating_sub(k) * w + x],
-						src[(r + k).min(h - 1) * w + x],
-					)
-				};
+				let (a, b) = if across { (row[x.saturating_sub(k)], row[(x + k).min(w - 1)]) } else { (src[r.saturating_sub(k) * w + x], src[(r + k).min(h - 1) * w + x]) };
 				lo += ((a & LANES) + (b & LANES)) * t;
 				hi += (((a >> 8) & LANES) + ((b >> 8) & LANES)) * t;
 			}
@@ -195,13 +188,7 @@ pub enum Vertical {
 impl Vertical {
 	/// From its saved key, or None.
 	pub fn parse(key: &str) -> Option<Vertical> {
-		[
-			("linear", Vertical::Linear),
-			("log10", Vertical::Log10),
-			("squared", Vertical::Squared),
-		]
-		.into_iter()
-		.find_map(|(k, v)| key.eq_ignore_ascii_case(k).then_some(v))
+		[("linear", Vertical::Linear), ("log10", Vertical::Log10), ("squared", Vertical::Squared)].into_iter().find_map(|(k, v)| key.eq_ignore_ascii_case(k).then_some(v))
 	}
 
 	fn fit<const N: usize>(self, v: [f32; N], top: f32, floor: f32) -> [f32; N] {
@@ -246,28 +233,14 @@ pub struct Canvas<'a> {
 impl<'a> Canvas<'a> {
 	/// The `(x, y, w, h)` part of `px`, an image `stride` pixels wide, or
 	/// None when it doesn't fit.
-	pub fn new(
-		px: &'a mut [u32],
-		stride: usize,
-		(x, y, w, h): (usize, usize, usize, usize),
-	) -> Option<Self> {
+	pub fn new(px: &'a mut [u32], stride: usize, (x, y, w, h): (usize, usize, usize, usize)) -> Option<Self> {
 		if w == 0 || h == 0 {
-			return Some(Canvas {
-				px: &mut [],
-				stride,
-				w: 0,
-				h: 0,
-			});
+			return Some(Canvas { px: &mut [], stride, w: 0, h: 0 });
 		}
 		if x + w > stride || (y + h - 1) * stride + x + w > px.len() {
 			return None;
 		}
-		Some(Canvas {
-			px: &mut px[y * stride + x..],
-			stride,
-			w,
-			h,
-		})
+		Some(Canvas { px: &mut px[y * stride + x..], stride, w, h })
 	}
 
 	/// All of `px`, `w` by `h`, or None when it's shorter than that.
@@ -321,11 +294,7 @@ pub enum Paint<'a, const N: usize> {
 /// The gradient's color `t` of the way up, 0 to 1.
 pub fn blend(stops: [Rgb; 3], t: f32) -> [f32; 3] {
 	let t = t.clamp(0.0, 1.0) * 2.0;
-	if t <= 1.0 {
-		mix(stops[0], stops[1], t)
-	} else {
-		mix(stops[1], stops[2], t - 1.0)
-	}
+	if t <= 1.0 { mix(stops[0], stops[1], t) } else { mix(stops[1], stops[2], t - 1.0) }
 }
 
 /// What a column draws. `lo` is solid, and `hi` is drawn over it at `share`
@@ -341,13 +310,8 @@ struct Column<const N: usize> {
 impl<const N: usize> Column<N> {
 	// `ink` is what the column should come to, between `lo` and `hi`
 	fn new(lo: [f32; N], hi: [f32; N], ink: [f32; N]) -> Self {
-		let (lo_sum, hi_sum, ink_sum): (f32, f32, f32) =
-			(lo.iter().sum(), hi.iter().sum(), ink.iter().sum());
-		let share = if hi_sum - lo_sum > 1e-6 * hi_sum.abs().max(1e-6) {
-			((ink_sum - lo_sum) / (hi_sum - lo_sum)).clamp(0.0, 1.0)
-		} else {
-			1.0
-		};
+		let (lo_sum, hi_sum, ink_sum): (f32, f32, f32) = (lo.iter().sum(), hi.iter().sum(), ink.iter().sum());
+		let share = if hi_sum - lo_sum > 1e-6 * hi_sum.abs().max(1e-6) { ((ink_sum - lo_sum) / (hi_sum - lo_sum)).clamp(0.0, 1.0) } else { 1.0 };
 		let share = if share >= 1.0 - SNAP || share.is_nan() {
 			1.0
 		} else if share <= SNAP {
@@ -410,15 +374,7 @@ pub struct Frame<'a, const N: usize> {
 // By hand, since `axis` is a trait object.
 impl<const N: usize> std::fmt::Debug for Frame<'_, N> {
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-		f.debug_struct("Frame")
-			.field("hist", &self.hist)
-			.field("now", &self.now)
-			.field("sample", &self.sample)
-			.field("look", &self.look)
-			.field("paint", &self.paint)
-			.field("outline", &self.outline)
-			.field("vertical", &self.vertical)
-			.finish_non_exhaustive()
+		f.debug_struct("Frame").field("hist", &self.hist).field("now", &self.now).field("sample", &self.sample).field("look", &self.look).field("paint", &self.paint).field("outline", &self.outline).field("vertical", &self.vertical).finish_non_exhaustive()
 	}
 }
 
@@ -432,15 +388,7 @@ impl<const N: usize> Frame<'_, N> {
 	/// As [`Self::draw`], for a source without a fixed top. `scaled` sets the
 	/// top in the source's own unit, instead of 1. `scratch` is kept from one
 	/// draw to the next.
-	pub fn draw_to(
-		&self,
-		px: &mut Vec<u32>,
-		w: usize,
-		h: usize,
-		scale: usize,
-		scaled: Option<Scale<'_>>,
-		scratch: &mut Scratch<N>,
-	) {
+	pub fn draw_to(&self, px: &mut Vec<u32>, w: usize, h: usize, scale: usize, scaled: Option<Scale<'_>>, scratch: &mut Scratch<N>) {
 		px.resize(w * h, 0);
 		if let Some(mut canvas) = Canvas::whole(px, w, h) {
 			self.draw_in(&mut canvas, scale, scaled, scratch);
@@ -449,13 +397,7 @@ impl<const N: usize> Frame<'_, N> {
 
 	/// As [`Self::draw_to`], into a part of a bigger image. Every pixel of
 	/// `canvas` is written.
-	pub fn draw_in(
-		&self,
-		canvas: &mut Canvas<'_>,
-		scale: usize,
-		scaled: Option<Scale<'_>>,
-		scratch: &mut Scratch<N>,
-	) {
+	pub fn draw_in(&self, canvas: &mut Canvas<'_>, scale: usize, scaled: Option<Scale<'_>>, scratch: &mut Scratch<N>) {
 		let (w, h) = (canvas.w, canvas.h);
 		let border = (self.look.border as usize * scale).min(w / 2).min(h / 2);
 		let (plot_w, plot_h) = (w - 2 * border, h - 2 * border);
@@ -475,26 +417,12 @@ impl<const N: usize> Frame<'_, N> {
 		}
 		let stride = canvas.stride;
 		let px = &mut *canvas.px;
-		let Scratch {
-			back,
-			back_px,
-			grad,
-			grad_px,
-			reached,
-			img,
-			half,
-			taps,
-			weights,
-		} = scratch;
+		let Scratch { back, back_px, grad, grad_px, reached, img, half, taps, weights } = scratch;
 		// premultiplied, so a transparent one is all zeros
 		let back_alpha = if self.look.transparent { 0.0 } else { 1.0 };
 		back.clear();
 		back.extend((0..plot_h).map(|r| {
-			let t = if plot_h > 1 {
-				r as f32 / (plot_h - 1) as f32
-			} else {
-				0.0
-			};
+			let t = if plot_h > 1 { r as f32 / (plot_h - 1) as f32 } else { 0.0 };
 			mix(self.outline.top, self.outline.bottom, t).map(|v| v * back_alpha)
 		}));
 		back_px.clear();
@@ -510,9 +438,7 @@ impl<const N: usize> Frame<'_, N> {
 		grad.clear();
 		grad_px.clear();
 		if let Paint::Gradient(stops) = self.paint {
-			grad.extend(
-				(0..plot_h).map(|r| blend(stops, ((plot_h - r) as f32 - 0.5) / plot_h as f32)),
-			);
+			grad.extend((0..plot_h).map(|r| blend(stops, ((plot_h - r) as f32 - 0.5) / plot_h as f32)));
 			grad_px.extend(grad.iter().map(|&g| pack_alpha(g, 1.0)));
 		}
 		// a part-covered pixel mixes as sRGB numbers rather than in linear
@@ -533,16 +459,10 @@ impl<const N: usize> Frame<'_, N> {
 					if secs <= self.sample {
 						// at most 2 samples, each drawn as much as it's in
 						let [x, y] = span.ends;
-						let (lo, hi) = if x.iter().sum::<f32>() <= y.iter().sum() {
-							(x, y)
-						} else {
-							(y, x)
-						};
+						let (lo, hi) = if x.iter().sum::<f32>() <= y.iter().sum() { (x, y) } else { (y, x) };
 						Column::new(lo, hi, span.mean)
 					} else {
-						let lo = span
-							.uncut
-							.map_or(span.min, |u| emphasis.of(&span.mean, &u, secs));
+						let lo = span.uncut.map_or(span.min, |u| emphasis.of(&span.mean, &u, secs));
 						let hi = emphasis.of(&span.mean, &span.peak, secs);
 						Column::new(lo, hi, emphasis.of(&span.mean, &span.spike, secs))
 					}
@@ -553,11 +473,7 @@ impl<const N: usize> Frame<'_, N> {
 		// a fixed top is its own floor, for a log scale
 		let (top, floor) = match scaled {
 			Some(Scale { peak, floor }) => {
-				let highest = reached
-					.iter()
-					.flatten()
-					.map(|c| c.tallest().iter().map(|x| x.max(0.0)).sum::<f32>())
-					.fold(0.0, f32::max);
+				let highest = reached.iter().flatten().map(|c| c.tallest().iter().map(|x| x.max(0.0)).sum::<f32>()).fold(0.0, f32::max);
 				(peak.fit(highest, floor, self.now), floor)
 			}
 			None => (1.0, 1.0),
@@ -580,15 +496,8 @@ impl<const N: usize> Frame<'_, N> {
 					y
 				})
 			};
-			let stacks = [
-				(tops(column.lo), 1.0 - column.share),
-				(tops(column.hi), column.share),
-			];
-			let height = stacks
-				.iter()
-				.filter(|(_, weight)| *weight > 0.0)
-				.filter_map(|(t, _)| t.last().copied())
-				.fold(0.0f32, f32::max);
+			let stacks = [(tops(column.lo), 1.0 - column.share), (tops(column.hi), column.share)];
+			let height = stacks.iter().filter(|(_, weight)| *weight > 0.0).filter_map(|(t, _)| t.last().copied()).fold(0.0f32, f32::max);
 			for i in 0..plot_h {
 				let r = plot_h - 1 - i;
 				let (p0, p1) = (i as f32, (i + 1) as f32);
@@ -599,20 +508,13 @@ impl<const N: usize> Frame<'_, N> {
 					break;
 				}
 				if gradient {
-					let cover: f32 = stacks
-						.iter()
-						.map(|(t, weight)| {
-							weight * (t.last().copied().unwrap_or(0.0).min(p1) - p0).clamp(0.0, 1.0)
-						})
-						.sum();
+					let cover: f32 = stacks.iter().map(|(t, weight)| weight * (t.last().copied().unwrap_or(0.0).min(p1) - p0).clamp(0.0, 1.0)).sum();
 					px[at(r)] = if cover >= 1.0 - SNAP {
 						grad_px[r]
 					} else if cover <= SNAP {
 						back_px[r]
 					} else {
-						let c = std::array::from_fn(|k| {
-							back[r][k] * (1.0 - cover) + grad[r][k] * cover
-						});
+						let c = std::array::from_fn(|k| back[r][k] * (1.0 - cover) + grad[r][k] * cover);
 						pack_alpha(c, back_alpha * (1.0 - cover) + cover)
 					};
 					continue;
@@ -638,14 +540,7 @@ impl<const N: usize> Frame<'_, N> {
 					px[at(r)] = back_px[r];
 					continue;
 				}
-				let c = std::array::from_fn(|ch| {
-					back[r][ch] * left
-						+ cover
-							.iter()
-							.zip(&cols)
-							.map(|(c, col)| c * col[ch])
-							.sum::<f32>()
-				});
+				let c = std::array::from_fn(|ch| back[r][ch] * left + cover.iter().zip(&cols).map(|(c, col)| c * col[ch]).sum::<f32>());
 				px[at(r)] = pack_alpha(c, back_alpha * left + (1.0 - left));
 			}
 		}
@@ -692,19 +587,10 @@ mod tests {
 
 	// unblurred, so the drawing under the blur is what's checked
 	fn look() -> Look {
-		Look {
-			border: 1,
-			blur_x: 0.0,
-			blur_y: 0.0,
-			..Look::default()
-		}
+		Look { border: 1, blur_x: 0.0, blur_y: 0.0, ..Look::default() }
 	}
 
-	const OUTLINE: Outline = Outline {
-		border: Rgb(9, 9, 9),
-		top: Rgb(0, 0, 100),
-		bottom: Rgb(0, 0, 0),
-	};
+	const OUTLINE: Outline = Outline { border: Rgb(9, 9, 9), top: Rgb(0, 0, 100), bottom: Rgb(0, 0, 0) };
 
 	const COLORS: [Rgb; 2] = [Rgb(255, 0, 0), Rgb(0, 255, 0)];
 
@@ -720,16 +606,7 @@ mod tests {
 
 	fn draw(h: &History<2>, axis: &Axis, w: usize, ht: usize) -> Vec<u32> {
 		let l = look();
-		let f = Frame {
-			hist: h,
-			axis,
-			now: h.last().unwrap_or(0.0),
-			sample: 1.0,
-			look: &l,
-			paint: Paint::Stack(&COLORS),
-			outline: OUTLINE,
-			vertical: Vertical::Linear,
-		};
+		let f = Frame { hist: h, axis, now: h.last().unwrap_or(0.0), sample: 1.0, look: &l, paint: Paint::Stack(&COLORS), outline: OUTLINE, vertical: Vertical::Linear };
 		let mut px = Vec::new();
 		f.draw(&mut px, w, ht, 1);
 		px
@@ -741,15 +618,7 @@ mod tests {
 		let q = |v: f32| v.round().clamp(0.0, 255.0) as u32;
 		let step = if cfg!(miri) { 0.37 } else { 0.001 };
 		let mut v = -2.0f32;
-		let mut all = vec![
-			f32::NAN,
-			f32::INFINITY,
-			f32::NEG_INFINITY,
-			1e30,
-			-1e30,
-			254.5,
-			0.5,
-		];
+		let mut all = vec![f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 1e30, -1e30, 254.5, 0.5];
 		all.extend([0.5f32, 1.5, 254.5].map(|x| f32::from_bits(x.to_bits() - 1)));
 		while v < 258.0 {
 			all.push(v);
@@ -849,9 +718,7 @@ mod tests {
 		let back = 0xff11_1111;
 		let draw_at = |x: usize, thick: usize| {
 			let mut px = vec![back; 8 * 4];
-			Canvas::whole(&mut px, 8, 4)
-				.unwrap()
-				.line(1, x, thick, Rgb(0, 0, 0));
+			Canvas::whole(&mut px, 8, 4).unwrap().line(1, x, thick, Rgb(0, 0, 0));
 			px
 		};
 		let px = draw_at(3, 2);
@@ -868,9 +735,7 @@ mod tests {
 		assert_eq!(draw_at(99, 2)[8 + 7], back);
 		// too small to have a plot is left alone
 		let mut px = vec![back; 4];
-		Canvas::whole(&mut px, 2, 2)
-			.unwrap()
-			.line(1, 0, 1, Rgb(0, 0, 0));
+		Canvas::whole(&mut px, 2, 2).unwrap().line(1, 0, 1, Rgb(0, 0, 0));
 		assert!(px.iter().all(|&p| p == back));
 	}
 
@@ -885,16 +750,7 @@ mod tests {
 		let l = look();
 		let axis = Axis::log(Curve::FixedA, 120.0);
 		let paint = |p: Paint<'_, 2>| {
-			let f = Frame {
-				hist: &h,
-				axis: &axis,
-				now: 120.0,
-				sample: 1.0,
-				look: &l,
-				paint: p,
-				outline: OUTLINE,
-				vertical: Vertical::Linear,
-			};
+			let f = Frame { hist: &h, axis: &axis, now: 120.0, sample: 1.0, look: &l, paint: p, outline: OUTLINE, vertical: Vertical::Linear };
 			let mut px = Vec::new();
 			f.draw(&mut px, 22, 12, 1);
 			px
@@ -917,16 +773,7 @@ mod tests {
 		assert_eq!(at(1), stack[2 * 22 + 12]);
 		// a full column runs Low at the bottom through Medium to High at the top
 		let full = steady([1.0, 0.0], 120.0);
-		let f = Frame {
-			hist: &full,
-			axis: &axis,
-			now: 120.0,
-			sample: 1.0,
-			look: &l,
-			paint: Paint::Gradient([LO, MID, HI]),
-			outline: OUTLINE,
-			vertical: Vertical::Linear,
-		};
+		let f = Frame { hist: &full, axis: &axis, now: 120.0, sample: 1.0, look: &l, paint: Paint::Gradient([LO, MID, HI]), outline: OUTLINE, vertical: Vertical::Linear };
 		let mut px = Vec::new();
 		f.draw(&mut px, 22, 12, 1);
 		let red = |row: usize| (px[(row + 1) * 22 + 12] >> 16) & 0xff;
@@ -953,30 +800,15 @@ mod tests {
 	fn transparent_background() {
 		let h = steady([0.25, 0.5], 120.0);
 		let axis = Axis::log(Curve::FixedA, 120.0);
-		let l = Look {
-			transparent: true,
-			..look()
-		};
+		let l = Look { transparent: true, ..look() };
 		let f = |hist: &History<2>, paint: Paint<'_, 2>| {
-			let f = Frame {
-				hist,
-				axis: &axis,
-				now: 120.0,
-				sample: 1.0,
-				look: &l,
-				paint,
-				outline: OUTLINE,
-				vertical: Vertical::Linear,
-			};
+			let f = Frame { hist, axis: &axis, now: 120.0, sample: 1.0, look: &l, paint, outline: OUTLINE, vertical: Vertical::Linear };
 			let mut px = Vec::new();
 			f.draw(&mut px, 22, 12, 1);
 			px
 		};
 		let opaque = draw(&h, &axis, 22, 12);
-		for paint in [
-			Paint::Stack(&COLORS),
-			Paint::Gradient([Rgb(200, 0, 0), Rgb(255, 255, 200), Rgb(100, 200, 255)]),
-		] {
+		for paint in [Paint::Stack(&COLORS), Paint::Gradient([Rgb(200, 0, 0), Rgb(255, 255, 200), Rgb(100, 200, 255)])] {
 			let px = f(&h, paint);
 			let at = |row: usize| px[(row + 1) * 22 + 12];
 			// border stays, the empty top of the plot is clear
@@ -994,25 +826,13 @@ mod tests {
 			let edge = at(2);
 			let a = edge >> 24;
 			assert!((120..136).contains(&a), "{edge:x}");
-			assert!(
-				[16, 8, 0].iter().all(|s| (edge >> s) & 0xff <= a),
-				"{edge:x}"
-			);
+			assert!([16, 8, 0].iter().all(|s| (edge >> s) & 0xff <= a), "{edge:x}");
 		}
 		// a gap is clear too
 		let mut gap = History::<2>::default();
 		gap.add(0.0, 30.0, &[1.0, 0.0]);
 		gap.add(90.0, 120.0, &[1.0, 0.0]);
-		let f = Frame {
-			hist: &gap,
-			axis: &Axis::linear(120.0),
-			now: 120.0,
-			sample: 1.0,
-			look: &l,
-			paint: Paint::Stack(&COLORS),
-			outline: OUTLINE,
-			vertical: Vertical::Linear,
-		};
+		let f = Frame { hist: &gap, axis: &Axis::linear(120.0), now: 120.0, sample: 1.0, look: &l, paint: Paint::Stack(&COLORS), outline: OUTLINE, vertical: Vertical::Linear };
 		let mut px = Vec::new();
 		f.draw(&mut px, 122, 6, 1);
 		assert_eq!(px[3 * 122 + 61], 0);
@@ -1023,25 +843,9 @@ mod tests {
 	#[test]
 	fn tiny_borderless() {
 		let h = steady([0.5, 0.0], 10.0);
-		assert!(
-			draw(&h, &Axis::log(Curve::FixedA, 10.0), 2, 2)
-				.iter()
-				.all(|&p| p == 0xff09_0909)
-		);
-		let l = Look {
-			border: 0,
-			..look()
-		};
-		let f = Frame {
-			hist: &h,
-			axis: &Axis::log(Curve::FixedA, 10.0),
-			now: 10.0,
-			sample: 1.0,
-			look: &l,
-			paint: Paint::Stack(&COLORS),
-			outline: OUTLINE,
-			vertical: Vertical::Linear,
-		};
+		assert!(draw(&h, &Axis::log(Curve::FixedA, 10.0), 2, 2).iter().all(|&p| p == 0xff09_0909));
+		let l = Look { border: 0, ..look() };
+		let f = Frame { hist: &h, axis: &Axis::log(Curve::FixedA, 10.0), now: 10.0, sample: 1.0, look: &l, paint: Paint::Stack(&COLORS), outline: OUTLINE, vertical: Vertical::Linear };
 		let mut px = Vec::new();
 		f.draw(&mut px, 4, 4, 1);
 		assert_eq!(px[3 * 4 + 2], 0xffff_0000);
@@ -1056,10 +860,7 @@ mod tests {
 		// no time gone, so no fall
 		assert_eq!(p.fit(100.0, 10.0, 1.0), 500.0);
 		let t = p.fit(100.0, 10.0, 1.0 + PEAK_FALL);
-		assert!(
-			(t - (100.0 + 400.0 / std::f32::consts::E)).abs() < 0.01,
-			"{t}"
-		);
+		assert!((t - (100.0 + 400.0 / std::f32::consts::E)).abs() < 0.01, "{t}");
 		let t = p.fit(100.0, 10.0, 1.0 + 10.0 * PEAK_FALL);
 		assert!(t > 100.0 && t < 100.1, "{t}");
 		// a clock set back still lets it jump up
@@ -1083,27 +884,7 @@ mod tests {
 		let red = |vertical: Vertical| {
 			let mut px = Vec::new();
 			let mut peak = Peak::default();
-			Frame {
-				hist: &h,
-				axis: &axis,
-				now: h.last().unwrap_or(0.0),
-				sample: 1.0,
-				look: &l,
-				paint: Paint::Stack(&COLORS),
-				outline: OUTLINE,
-				vertical,
-			}
-			.draw_to(
-				&mut px,
-				22,
-				12,
-				1,
-				Some(Scale {
-					peak: &mut peak,
-					floor: 1e5,
-				}),
-				&mut Scratch::default(),
-			);
+			Frame { hist: &h, axis: &axis, now: h.last().unwrap_or(0.0), sample: 1.0, look: &l, paint: Paint::Stack(&COLORS), outline: OUTLINE, vertical }.draw_to(&mut px, 22, 12, 1, Some(Scale { peak: &mut peak, floor: 1e5 }), &mut Scratch::default());
 			px.iter().filter(|&&p| p == COLORS[0].argb()).count()
 		};
 		assert_eq!(red(Vertical::Linear), 0);
@@ -1126,17 +907,7 @@ mod tests {
 		// a fixed top of 1, as CPU and memory have, with no Scale
 		let red = |vertical: Vertical| {
 			let mut px = Vec::new();
-			Frame {
-				hist: &h,
-				axis: &axis,
-				now: h.last().unwrap_or(0.0),
-				sample: 1.0,
-				look: &l,
-				paint: Paint::Stack(&COLORS),
-				outline: OUTLINE,
-				vertical,
-			}
-			.draw(&mut px, 22, 12, 1);
+			Frame { hist: &h, axis: &axis, now: h.last().unwrap_or(0.0), sample: 1.0, look: &l, paint: Paint::Stack(&COLORS), outline: OUTLINE, vertical }.draw(&mut px, 22, 12, 1);
 			px.iter().filter(|&&p| p == COLORS[0].argb()).count()
 		};
 		// 10 rows of plot: half is 5, squared 2.5, log10 from a thousandth 9
@@ -1153,36 +924,17 @@ mod tests {
 		let drawn = |h: &History<2>, peak: Option<(&mut Peak, f32)>| {
 			let peak = peak.map(|(peak, floor)| Scale { peak, floor });
 			let mut px = Vec::new();
-			Frame {
-				hist: h,
-				axis: &axis,
-				now: h.last().unwrap_or(0.0),
-				sample: 1.0,
-				look: &l,
-				paint: Paint::Stack(&COLORS),
-				outline: OUTLINE,
-				vertical: Vertical::Linear,
-			}
-			.draw_to(&mut px, 22, 12, 1, peak, &mut Scratch::default());
+			Frame { hist: h, axis: &axis, now: h.last().unwrap_or(0.0), sample: 1.0, look: &l, paint: Paint::Stack(&COLORS), outline: OUTLINE, vertical: Vertical::Linear }.draw_to(&mut px, 22, 12, 1, peak, &mut Scratch::default());
 			px
 		};
 		let rates = steady([100.0, 300.0], 120.0);
 		let mut p = Peak::default();
-		assert_eq!(
-			drawn(&rates, Some((&mut p, 1.0))),
-			draw(&steady([0.25, 0.75], 120.0), &axis, 22, 12)
-		);
+		assert_eq!(drawn(&rates, Some((&mut p, 1.0))), draw(&steady([0.25, 0.75], 120.0), &axis, 22, 12));
 		assert_eq!(p.top(), 400.0);
 		let mut p = Peak::default();
-		assert_eq!(
-			drawn(&rates, Some((&mut p, 800.0))),
-			draw(&steady([0.125, 0.375], 120.0), &axis, 22, 12)
-		);
+		assert_eq!(drawn(&rates, Some((&mut p, 800.0))), draw(&steady([0.125, 0.375], 120.0), &axis, 22, 12));
 		// shares, as every other graph
-		assert_eq!(
-			drawn(&steady([0.25, 0.75], 120.0), None),
-			draw(&steady([0.25, 0.75], 120.0), &axis, 22, 12)
-		);
+		assert_eq!(drawn(&steady([0.25, 0.75], 120.0), None), draw(&steady([0.25, 0.75], 120.0), &axis, 22, 12));
 	}
 
 	// Test ID: deqs7
@@ -1199,27 +951,7 @@ mod tests {
 		h.add(120.0, 120.5, &[f32::INFINITY, 0.0]);
 		let mut peak = Peak::default();
 		let mut px = Vec::new();
-		Frame {
-			hist: &h,
-			axis: &axis,
-			now: h.last().unwrap_or(0.0),
-			sample: 1.0,
-			look: &l,
-			paint: Paint::Stack(&COLORS),
-			outline: OUTLINE,
-			vertical: Vertical::Linear,
-		}
-		.draw_to(
-			&mut px,
-			22,
-			12,
-			1,
-			Some(Scale {
-				peak: &mut peak,
-				floor: 1.0,
-			}),
-			&mut Scratch::default(),
-		);
+		Frame { hist: &h, axis: &axis, now: h.last().unwrap_or(0.0), sample: 1.0, look: &l, paint: Paint::Stack(&COLORS), outline: OUTLINE, vertical: Vertical::Linear }.draw_to(&mut px, 22, 12, 1, Some(Scale { peak: &mut peak, floor: 1.0 }), &mut Scratch::default());
 		assert_eq!(peak.top(), 400.0);
 		assert!(px.iter().any(|&p| p == COLORS[1].argb()));
 	}
@@ -1231,39 +963,17 @@ mod tests {
 		let axis = Axis::log(Curve::FixedA, 120.0);
 		let l = look();
 		let gradient = Paint::Gradient([Rgb(200, 0, 0), Rgb(255, 255, 200), Rgb(100, 200, 255)]);
-		let frame = |paint| Frame {
-			hist: &h,
-			axis: &axis,
-			now: 120.0,
-			sample: 1.0,
-			look: &l,
-			paint,
-			outline: OUTLINE,
-			vertical: Vertical::Linear,
-		};
+		let frame = |paint| Frame { hist: &h, axis: &axis, now: 120.0, sample: 1.0, look: &l, paint, outline: OUTLINE, vertical: Vertical::Linear };
 		let mut scratch = Scratch::default();
 		// bigger, smaller, and a paint the last draw didn't use
-		for (paint, w, ht) in [
-			(Paint::Stack(&COLORS), 40, 20),
-			(gradient, 22, 12),
-			(Paint::Stack(&COLORS), 22, 12),
-			(gradient, 40, 20),
-		] {
+		for (paint, w, ht) in [(Paint::Stack(&COLORS), 40, 20), (gradient, 22, 12), (Paint::Stack(&COLORS), 22, 12), (gradient, 40, 20)] {
 			let mut fresh = Vec::new();
 			frame(paint).draw(&mut fresh, w, ht, 1);
 			let mut kept = Vec::new();
 			frame(paint).draw_to(&mut kept, w, ht, 1, None, &mut scratch);
 			assert_eq!(kept, fresh, "{w}x{ht}");
 		}
-		let at = |s: &Scratch<2>| {
-			(
-				s.back.as_ptr(),
-				s.back_px.as_ptr(),
-				s.grad.as_ptr(),
-				s.grad_px.as_ptr(),
-				s.reached.as_ptr(),
-			)
-		};
+		let at = |s: &Scratch<2>| (s.back.as_ptr(), s.back_px.as_ptr(), s.grad.as_ptr(), s.grad_px.as_ptr(), s.reached.as_ptr());
 		let was = at(&scratch);
 		let mut px = Vec::new();
 		frame(gradient).draw_to(&mut px, 40, 20, 1, None, &mut scratch);
@@ -1289,31 +999,14 @@ mod tests {
 			// red per column, in plot heights, as the graph slides a column
 			let inks: Vec<Vec<f32>> = (0..=20)
 				.map(|step| {
-					let f = Frame {
-						hist: &h,
-						axis: &axis,
-						now: 180.0 + f64::from(step) * column / 20.0,
-						sample: 1.0,
-						look: &l,
-						paint: Paint::Stack(&COLORS),
-						outline: OUTLINE,
-						vertical: Vertical::Linear,
-					};
+					let f = Frame { hist: &h, axis: &axis, now: 180.0 + f64::from(step) * column / 20.0, sample: 1.0, look: &l, paint: Paint::Stack(&COLORS), outline: OUTLINE, vertical: Vertical::Linear };
 					let mut px = Vec::new();
 					f.draw(&mut px, w, ht, 1);
-					(1..w - 1)
-						.map(|x| {
-							(1..ht - 1)
-								.map(|r| ((px[r * w + x] >> 16) & 0xff) as f32 / 255.0)
-								.sum::<f32>() / 100.0
-						})
-						.collect()
+					(1..w - 1).map(|x| (1..ht - 1).map(|r| ((px[r * w + x] >> 16) & 0xff) as f32 / 255.0).sum::<f32>() / 100.0).collect()
 				})
 				.collect();
 			let totals: Vec<f32> = inks.iter().map(|cols| cols.iter().sum()).collect();
-			let (lo, hi) = totals
-				.iter()
-				.fold((f32::MAX, f32::MIN), |(lo, hi), &x| (lo.min(x), hi.max(x)));
+			let (lo, hi) = totals.iter().fold((f32::MAX, f32::MIN), |(lo, hi), &x| (lo.min(x), hi.max(x)));
 			assert!(hi - lo < 0.05, "{secs}: {totals:?}");
 			let tallest = inks.iter().flatten().fold(0.0f32, |a, &b| a.max(b));
 			if column > 1.0 {
@@ -1342,29 +1035,15 @@ mod tests {
 			let column = secs / plot_w as f64;
 			let tops: Vec<usize> = (0..=20)
 				.map(|step| {
-					let f = Frame {
-						hist: &h,
-						axis: &axis,
-						now: 180.0 + f64::from(step) * column / 20.0,
-						sample: 1.0,
-						look: &l,
-						paint: Paint::Stack(&COLORS),
-						outline: OUTLINE,
-						vertical: Vertical::Linear,
-					};
+					let f = Frame { hist: &h, axis: &axis, now: 180.0 + f64::from(step) * column / 20.0, sample: 1.0, look: &l, paint: Paint::Stack(&COLORS), outline: OUTLINE, vertical: Vertical::Linear };
 					let mut px = Vec::new();
 					f.draw(&mut px, w, ht, 1);
 					// rows with any red, counted from the bottom
-					(1..ht - 1)
-						.find(|&r| (1..w - 1).any(|x| px[r * w + x] & 0x00ff_0000 != 0))
-						.map_or(0, |r| ht - 1 - r)
+					(1..ht - 1).find(|&r| (1..w - 1).any(|x| px[r * w + x] & 0x00ff_0000 != 0)).map_or(0, |r| ht - 1 - r)
 				})
 				.collect();
 			let (lo, hi) = (tops.iter().min(), tops.iter().max());
-			assert!(
-				hi.zip(lo).is_some_and(|(hi, lo)| hi - lo <= 2),
-				"{secs}: {tops:?}"
-			);
+			assert!(hi.zip(lo).is_some_and(|(hi, lo)| hi - lo <= 2), "{secs}: {tops:?}");
 		}
 	}
 
@@ -1381,23 +1060,11 @@ mod tests {
 		let l = look();
 		let axis = Axis::linear(50.0);
 		let (w, ht) = (52, 102);
-		let f = Frame {
-			hist: &h,
-			axis: &axis,
-			now: 90.6,
-			sample: 1.0,
-			look: &l,
-			paint: Paint::Stack(&COLORS),
-			outline: OUTLINE,
-			vertical: Vertical::Linear,
-		};
+		let f = Frame { hist: &h, axis: &axis, now: 90.6, sample: 1.0, look: &l, paint: Paint::Stack(&COLORS), outline: OUTLINE, vertical: Vertical::Linear };
 		let mut px = Vec::new();
 		f.draw(&mut px, w, ht, 1);
 		// plot rows 1 to 100, so 0.6 of it is the bottom 60
-		let over = (1..ht - 1 - 61)
-			.flat_map(|r| (1..w - 1).map(move |x| (r, x)))
-			.filter(|&(r, x)| px[r * w + x] & 0x00ff_ff00 != 0)
-			.count();
+		let over = (1..ht - 1 - 61).flat_map(|r| (1..w - 1).map(move |x| (r, x))).filter(|&(r, x)| px[r * w + x] & 0x00ff_ff00 != 0).count();
 		assert_eq!(over, 0);
 	}
 
@@ -1414,30 +1081,15 @@ mod tests {
 		let l = look();
 		let axis = Axis::linear(50.0);
 		let (w, ht) = (52, 102);
-		let f = Frame {
-			hist: &h,
-			axis: &axis,
-			now: 90.03,
-			sample: 1.0,
-			look: &l,
-			paint: Paint::Stack(&COLORS),
-			outline: OUTLINE,
-			vertical: Vertical::Linear,
-		};
+		let f = Frame { hist: &h, axis: &axis, now: 90.03, sample: 1.0, look: &l, paint: Paint::Stack(&COLORS), outline: OUTLINE, vertical: Vertical::Linear };
 		let mut px = Vec::new();
 		f.draw(&mut px, w, ht, 1);
 		let red = pack_alpha([255.0, 0.0, 0.0], 1.0);
 		for x in 1..w - 1 {
 			let column: Vec<u32> = (1..ht - 1).map(|r| px[r * w + x]).collect();
 			let filled = column.iter().filter(|&&p| p == red).count();
-			let tinted = column
-				.iter()
-				.filter(|&&p| p != red && p & 0x00ff_0000 != 0)
-				.count();
-			assert!(
-				[20, 80].contains(&filled) && tinted == 0,
-				"{x}: {column:x?}"
-			);
+			let tinted = column.iter().filter(|&&p| p != red && p & 0x00ff_0000 != 0).count();
+			assert!([20, 80].contains(&filled) && tinted == 0, "{x}: {column:x?}");
 		}
 	}
 
@@ -1461,35 +1113,16 @@ mod tests {
 				// how far the rows from 0.1 to 0.9 are off the base, in columns
 				let depths: Vec<f32> = (0..=20)
 					.map(|step| {
-						let f = Frame {
-							hist: &h,
-							axis: &axis,
-							now: 150.0 + secs / 2.0 + f64::from(step) * column / 20.0,
-							sample: 1.0,
-							look: &l,
-							paint: Paint::Stack(&COLORS),
-							outline: OUTLINE,
-							vertical: Vertical::Linear,
-						};
+						let f = Frame { hist: &h, axis: &axis, now: 150.0 + secs / 2.0 + f64::from(step) * column / 20.0, sample: 1.0, look: &l, paint: Paint::Stack(&COLORS), outline: OUTLINE, vertical: Vertical::Linear };
 						let mut px = Vec::new();
 						f.draw(&mut px, w, ht, 1);
-						(1..w - 1)
-							.flat_map(|x| (10..90).map(move |i| (ht - 2 - i) * w + x))
-							.map(|at| (filled - ((px[at] >> 16) & 0xff) as f32).abs() / 255.0)
-							.sum::<f32>() / 80.0
+						(1..w - 1).flat_map(|x| (10..90).map(move |i| (ht - 2 - i) * w + x)).map(|at| (filled - ((px[at] >> 16) & 0xff) as f32).abs() / 255.0).sum::<f32>() / 80.0
 					})
 					.collect();
 				// wider, the emphasis fills part of it, but the same part at
 				// every step
-				let want = if column > 1.0 {
-					depths.iter().sum::<f32>() / depths.len() as f32
-				} else {
-					(1.0 / column) as f32
-				};
-				assert!(
-					depths.iter().all(|d| (d - want).abs() < 0.05),
-					"{base} on {column} s: {depths:?}"
-				);
+				let want = if column > 1.0 { depths.iter().sum::<f32>() / depths.len() as f32 } else { (1.0 / column) as f32 };
+				assert!(depths.iter().all(|d| (d - want).abs() < 0.05), "{base} on {column} s: {depths:?}");
 			}
 		}
 	}
@@ -1529,22 +1162,11 @@ mod tests {
 			})
 			.collect();
 		let ch = |p: u32, sh: u32| f64::from((p >> sh) & 0xff);
-		for (r, most) in [
-			(0.33, 1.0),
-			(0.5, 0.5),
-			(1.0, 1.0),
-			(1.2, 1.0),
-			(2.5, 3.0),
-			(4.0, 3.0),
-		] {
+		for (r, most) in [(0.33, 1.0), (0.5, 0.5), (1.0, 1.0), (1.2, 1.0), (2.5, 3.0), (4.0, 3.0)] {
 			let (mut taps, mut weights) = (Vec::new(), Vec::new());
 			blur_taps(r, &mut taps);
 			blur_weights(&taps, &mut weights);
-			assert_eq!(
-				weights[0] + 2 * weights[1..].iter().sum::<u32>(),
-				256,
-				"{r}"
-			);
+			assert_eq!(weights[0] + 2 * weights[1..].iter().sum::<u32>(), 256, "{r}");
 			for across in [true, false] {
 				let mut out = vec![0; src.len()];
 				blur_pass(&src, &mut out, w, &weights, across);
@@ -1552,30 +1174,16 @@ mod tests {
 					let (x, y) = (i % w, i / w);
 					for sh in [24, 16, 8, 0] {
 						let at = |k: isize| {
-							let k = |v: usize, n: usize| {
-								(v as isize + k).clamp(0, n as isize - 1) as usize
-							};
-							if across {
-								src[y * w + k(x, w)]
-							} else {
-								src[k(y, h) * w + x]
-							}
+							let k = |v: usize, n: usize| (v as isize + k).clamp(0, n as isize - 1) as usize;
+							if across { src[y * w + k(x, w)] } else { src[k(y, h) * w + x] }
 						};
 						let want: f64 = (0..taps.len())
 							.map(|k| {
 								let t = f64::from(taps[k]);
-								if k == 0 {
-									t * ch(at(0), sh)
-								} else {
-									t * (ch(at(-(k as isize)), sh) + ch(at(k as isize), sh))
-								}
+								if k == 0 { t * ch(at(0), sh) } else { t * (ch(at(-(k as isize)), sh) + ch(at(k as isize), sh)) }
 							})
 							.sum();
-						assert!(
-							(ch(got, sh) - want).abs() <= most + 1e-3,
-							"{r} {across} {x},{y} {sh}: {} {want}",
-							ch(got, sh)
-						);
+						assert!((ch(got, sh) - want).abs() <= most + 1e-3, "{r} {across} {x},{y} {sh}: {} {want}", ch(got, sh));
 					}
 				}
 			}
@@ -1592,21 +1200,8 @@ mod tests {
 		let axis = Axis::linear(20.0);
 		let (w, ht) = (24, 30);
 		let draw = |bx: f32, by: f32| {
-			let l = Look {
-				blur_x: bx,
-				blur_y: by,
-				..look()
-			};
-			let f = Frame {
-				hist: &h,
-				axis: &axis,
-				now: 70.0,
-				sample: 1.0,
-				look: &l,
-				paint: Paint::Stack(&COLORS),
-				outline: OUTLINE,
-				vertical: Vertical::Linear,
-			};
+			let l = Look { blur_x: bx, blur_y: by, ..look() };
+			let f = Frame { hist: &h, axis: &axis, now: 70.0, sample: 1.0, look: &l, paint: Paint::Stack(&COLORS), outline: OUTLINE, vertical: Vertical::Linear };
 			let mut px = Vec::new();
 			f.draw(&mut px, w, ht, 1);
 			px
@@ -1619,28 +1214,15 @@ mod tests {
 			let mut changed = 0;
 			for y in 0..ht {
 				for x in 0..w {
-					let (at, inside) = (
-						y * w + x,
-						(1..w - 1).contains(&x) && (1..ht - 1).contains(&y),
-					);
+					let (at, inside) = (y * w + x, (1..w - 1).contains(&x) && (1..ht - 1).contains(&y));
 					if !inside {
 						assert_eq!(soft[at], sharp[at], "border at {x},{y}");
 						continue;
 					}
-					let (back, fwd) = if bx > 0.0 {
-						(y * w + (x - 1).max(1), y * w + (x + 1).min(w - 2))
-					} else {
-						((y - 1).max(1) * w + x, (y + 1).min(ht - 2) * w + x)
-					};
+					let (back, fwd) = if bx > 0.0 { (y * w + (x - 1).max(1), y * w + (x + 1).min(w - 2)) } else { ((y - 1).max(1) * w + x, (y + 1).min(ht - 2) * w + x) };
 					for sh in [24, 16, 8, 0] {
-						let want = 0.25 * ch(sharp[back], sh)
-							+ 0.5 * ch(sharp[at], sh)
-							+ 0.25 * ch(sharp[fwd], sh);
-						assert!(
-							(ch(soft[at], sh) - want).abs() <= 0.5 + 1e-3,
-							"{x},{y} {sh}: {} {want}",
-							ch(soft[at], sh)
-						);
+						let want = 0.25 * ch(sharp[back], sh) + 0.5 * ch(sharp[at], sh) + 0.25 * ch(sharp[fwd], sh);
+						assert!((ch(soft[at], sh) - want).abs() <= 0.5 + 1e-3, "{x},{y} {sh}: {} {want}", ch(soft[at], sh));
 					}
 					changed += usize::from(soft[at] != sharp[at]);
 				}

@@ -1,2 +1,4 @@
 hard_tabs = true
 tab_spaces = 4
+# No line limit, the same as knobs.
+max_width = 65535
