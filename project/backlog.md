@@ -76,6 +76,8 @@ Sorted per the notes in [Template](#template).
 		- Verified: under bash 3.2.57, the same, through the `ar` path. dpkg-deb, rpm2cpio, bsdtar and ar each extracted the real packages to the same files.
 		- Verified: df4xa and df4xb pass, and each failed on a broken installer: a release not above its prerelease, fields compared as text, no sum check, a reinstall when current, and stable taking a prerelease. The quick gate and Sanitizers passed.
 		- Verified 20261111: `--target system --yes`, as a user with sudo on clean Debian 13 and Fedora 42, installed the real v1.0.0-beta.1 package and its dependencies through apt-get and dnf. A second run said up to date and changed nothing, and the installed `tukzmon-settings --version` gave v1.0.0-beta.1 build df1j9. A user install into an empty home with this round's `install.bash` did the same.
+		- 20261129: the plan names the release page it downloads from, and df4xb checks it. README's heading is now "Direct stable and dev install script".
+		- Verified 20261129: the README one-liner, pointed at the `installers` branch, installed v1.0.0-beta.1 build df1j9 into an empty home, and a second run changed nothing. Only the `main` URL is left.
 	- Decisions:
 		- 20261116: both calls below stay as built.
 		- The package is downloaded and checked in a temp folder before the plan, so the plan lists only what would change. The release has no tarball, so a user install extracts the package with whatever tool is there.

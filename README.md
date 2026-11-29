@@ -29,7 +29,7 @@ Height can go up on a straight, log, or squared scale, for every graph or one at
 - [Features](#features)
 - [Installation](#installation)
 	- [Debian, Ubuntu, Fedora](#debian-ubuntu-fedora)
-	- [Direct](#direct)
+	- [Direct stable and dev install script](#direct-stable-and-dev-install-script)
 	- [NixOS](#nixos)
 	- [DIY](#diy)
 - [Set up development environment](#set-up-development-environment)
@@ -114,7 +114,7 @@ xfce4-panel -r
 
 After the panel restarts, tukzmon is in its Add New Items list.
 
-### Direct
+### Direct stable and dev install script
 
 This finds the newest release, checks its sha256, and installs it:
 

@@ -1463,6 +1463,7 @@ SHIM
 	fRun "${t}/home" --yes
 	((rc == 0)) || { fWhy "the user install failed (${rc}): ${out}"; return 1; }
 	[[ "${out}" == *"${tag}, the newest prerelease, since there's no stable release yet"* ]] || { fWhy "didn't take the newest prerelease: ${out}"; return 1; }
+	[[ "${out}" == *"From:      https://github.com/tukzedo/tukzmon/releases/tag/${tag}"* ]] || { fWhy "the plan doesn't name the release page: ${out}"; return 1; }
 	## In the folders the panel pairs with its own lib folder, lib64 here.
 	lib="${t}/home/.local/lib64/xfce4/panel/plugins"; share="${t}/home/.local/share/xfce4/panel/plugins"
 	for f in "${pkgRoot}/usr/lib/x86_64-linux-gnu/xfce4/panel/plugins/libtukzmon.so" "${pkgRoot}/usr/bin/tukzmon-settings"; do
@@ -1616,3 +1617,4 @@ exit "${failed}"
 ##		  module still run.
 ##		- 2026-11-29: Remote sync merges a diverged upstream, and backs out one
 ##		  that conflicts. Publish commits only the files the run changed.
+##		- 2026-11-29: The installer's plan names the release page.
