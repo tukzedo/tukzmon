@@ -22,6 +22,68 @@ This is a product backlog just for pre-v1.0.0 release. After that, bugs, feature
 
 Sorted per the notes in [Template](#template).
 
+- CICD gap: Most pipeline tests run git under the box's own git config
+	- ID: 2026112913314639
+	- Type: Task
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261129-133146
+	- Opened by:
+	- Requirements: Every cicd/tests case that makes its own repo calls fGitAlone, as dfz1s and dfz63 do, so hooks, signing and the default branch name have no say.
+	- Progress log:
+		- The Nix check also waits on fixed sleeps for Xvfb and the panel. It should poll for each against a deadline.
+
+- Decide whether the blur radius rows stay test settings
+	- ID: 2026112913314626
+	- Type: Task
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261129-133146
+	- Opened by:
+	- Requirements: BLUR_TEST is on and blur_x defaults to 0.5, so every draw blurs, while the docs and labels still call it a test. Either drop the word test, or turn it off by default.
+
+- Settings window: refresh and search redo work that's fixed for the window's life
+	- ID: 2026112913314613
+	- Type: Task
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261129-133146
+	- Opened by:
+	- Requirements: Measure with denam first, then cache what doesn't change, and keep what moves the number.
+	- Progress log:
+		- Every refresh builds the graph rows twice, with a format and a search of the spec per id.
+		- Every keystroke in the search box rebuilds and refolds every findable name.
+		- Heading rows call the full row_state for one bool, and each dropdown sends all its options each refresh, though only the theme chooser's change.
+
+- knobs: smaller fixes from the code fixup
+	- ID: 2026112913314601
+	- Type: Task
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261129-133146
+	- Opened by:
+	- Requirements: Each fix goes into SilkTerm's copy too, so the 2 stay byte-identical.
+	- Progress log:
+		- A from_program chooser keeps its value untrimmed, so one with a leading space never matches a preset.
+		- A spec with 2 settings of one id keeps the first and says nothing. It should be an error.
+		- Each value of a from_program group's member builds the whole preset, so a refresh costs the square of the members.
+
+- A short slider's handle is lost for a value typed below its range
+	- ID: 2026112913314588
+	- Type: Bug
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Avg
+	- Opened: 20261129-133145
+	- Opened by:
+	- Requirements: A value typed in a short slider's number box below its slider range, such as Width 16 to 22 or Sample ms 50 to 98, puts the handle at its low end.
+	- Progress log:
+		- knobs' Setting::to_t takes the log of a negative number for a Log or Exp slider, so the handle position is NaN. A clamp to min and max before the math fixes it. knobs is shared, so the same change goes into SilkTerm's copy.
+
 - CICD gap: The default, quick and long runs don't end with a publish step
 	- ID: 2026112911490359
 	- Type: Task
