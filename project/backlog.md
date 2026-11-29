@@ -126,6 +126,37 @@ Sorted per the notes in [Template](#template).
 	- Decisions:
 		- 20261125: the 33 tests stay as they are until then. They run natively and skip only under Miri, so commenting them out would only drop their native runs.
 
+- CICD gap: The arm64 build is never tested on an arm64 box
+	- ID: 2026112909315898
+	- Type: Task
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Avg
+	- Opened: 20261129-093158
+	- Opened by: t00mietum
+	- Parent ID: 2026102416252898
+	- Related IDs: 2026110310450006
+	- Requirements:
+		- A pipeline step installs the arm64 `.deb` on the arm64 test box, checks that the panel loads the plugin, and opens the settings window. Then it puts the box's packages back as it found them.
+		- It takes the host lock for the box while it runs, and puts the VM back the way it was found.
+		- A box that isn't there is a SKIP, and `--no-remote` turns the step off.
+		- It goes in the default run if it fits the 30 minute target, and in `--long` if it doesn't.
+	- Note: The same check was run by hand for 2026110310450006 on 20261119. Notes on it are in detail_backlog.md under this item's ID.
+
+- CICD gap: Old build output in the target folders is never pruned
+	- ID: 2026112909315899
+	- Type: Task
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261129-093158
+	- Opened by: t00mietum
+	- Parent ID: 2026102416252898
+	- Requirements:
+		- At the end of a run, prune what an older toolchain or lockfile built, in each target folder the pipeline builds into. The warm cache for the current ones stays.
+		- The removal goes through a guard that names the one parent it may remove under.
+	- Note: `target/` was 7.6 GB on b23 on 20261129.
+
 - Pre-next-cut: Don't error on a config file with values that no longer exist
 	- ID: 2026102913122701
 	- Type: Bug
@@ -3412,6 +3443,27 @@ Sorted per the notes in [Template](#template).
 		- Swept: every test in `settings`, `core`, `knobs` and `xfce` that saves. Only df3nh was missing its ignore. Core's history save doesn't fsync its folder.
 	- Acceptance signoff: Self-closed: dfsft failed with dfsfs's ignore taken off, and passes with it. dfsfv passes with the new runner. Under Miri, df3nh passed in 34 minutes and dfsfs was skipped, and the log was kept with each module's time. The quick gate passed.
 	- Closed: 20261125-111900
+
+- CICD gap: Remote sync stops on a branch that has diverged from upstream
+	- ID: 2026112909315900
+	- Type: Task
+	- Status: Closed
+	- Closed reason: Done
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Avg
+	- Opened: 20261129-093158
+	- Opened by: t00mietum
+	- Parent ID: 2026102416252898
+	- Requirements:
+		- When the branch and its upstream both have new commits, merge upstream with `--no-ff` if it merges cleanly, so the run builds and tests both sides.
+		- When it doesn't merge cleanly, back the merge out, put the tree back as it was, and stop early.
+	- Progress log:
+		- Remote sync merges upstream when both sides have new commits, with local edits stashed around it. A merge that conflicts is backed out, the edits come back, and the step fails.
+		- Verified: dfz1s failed on the old sync, and again with the merge abort taken out. The pipeline's bash tests pass.
+	- Branch: cicd-fixup
+	- Test case: `sync_merges_diverged` (dfz1s), in `cicd/tests/guards.bash`.
+	- Acceptance signoff: Self-closed: it does what the item asks, and its test failed before the fix.
+	- Closed: 20261129-094500
 
 - Pre-next-cut: Move the reset icon to the right of a control that doesn't span the entire width
 	- ID: 2026112016262966

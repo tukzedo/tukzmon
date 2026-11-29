@@ -1489,6 +1489,39 @@ SHIM
 	[[ -z "$(ls -A -- "${t}/tmp")" ]] || { fWhy "left in its temp folder: $(ls -A -- "${t}/tmp")"; return 1; }
 }
 
+## Test ID: dfz1s
+fTest_sync_merges_diverged() {
+	local t="${work}/sync" ok=0
+	mkdir -p -- "${t}"
+	(
+		## The box's own git config has no say here.
+		export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
+		unset GIT_CONFIG_COUNT GIT_DIR GIT_WORK_TREE
+		eval "$(awk '/^fStepSync\(\)/, /^}/' "${cicd}/cicd.bash")"
+		fGitRemote() { git "$@"; }
+		fEcho_Clean() { printf '%s\n' "$*"; }
+		fNow() { echo now; }
+		fCommit() { printf '%s\n' "$2" > "$1" && git add -- "$1" && git commit --quiet -m "$1"; }
+		local out='' rc=0 head=''
+		git init --quiet -b dev "${t}/a" && cd "${t}/a" && fCommit base 1 && git clone --quiet --bare . "${t}/up.git" \
+			&& git remote add origin "${t}/up.git" && git fetch --quiet origin && git branch --quiet -u origin/dev \
+			&& git clone --quiet "${t}/up.git" "${t}/b" && fCommit theirs 1 && git push --quiet origin dev || { fWhy "setup failed"; exit 1; }
+		## Both sides have a commit, with a local edit and a new file in the way.
+		cd "${t}/b" && fCommit mine 1 && echo edit >> base && echo wip > new.txt || exit 1
+		out="$(fStepSync 2>&1)" || { fWhy "a clean merge failed: ${out}"; exit 1; }
+		[[ "${out}" == *"merged 1 commit(s)"* && "$(git rev-list --parents -n 1 HEAD | wc -w)" == 3 ]] || { fWhy "no merge commit: ${out}"; exit 1; }
+		[[ -f theirs && -f mine && "$(tail -n 1 base)" == edit && -f new.txt && -z "$(git stash list)" ]] || { fWhy "the tree after the merge: $(git status --short)"; exit 1; }
+		## Both sides change one file, so it conflicts and has to come back out.
+		cd "${t}/a" && fCommit clash a && git push --quiet origin dev && cd "${t}/b" && fCommit clash b || exit 1
+		head="$(git rev-parse HEAD)"
+		out="$(fStepSync 2>&1)" && rc=0 || rc=$?
+		((rc == 1)) && [[ "${out}" == *"don't merge cleanly"* ]] || { fWhy "a conflict gave exit ${rc}: ${out}"; exit 1; }
+		[[ "$(git rev-parse HEAD)" == "${head}" && ! -e .git/MERGE_HEAD && "$(cat clash)" == b ]] || { fWhy "the merge wasn't backed out: $(git status --short)"; exit 1; }
+		[[ "$(tail -n 1 base)" == edit && -f new.txt && -z "$(git stash list)" ]] || { fWhy "the local edits didn't come back: $(git status --short)"; exit 1; }
+	) && ok=1
+	((ok))
+}
+
 failed=0
 while read -r id fn; do
 	if "${fn}"; then echo "PASS ${id} ${fn#fTest_}"; else echo "FAIL ${id} ${fn#fTest_}"; failed=1; fi
@@ -1543,3 +1576,5 @@ exit "${failed}"
 ##		  dogfood_tukzmon's install from it.
 ##		- 2026-11-25: A test that stops Miri on an error, and the rest of its
 ##		  module still run.
+##		- 2026-11-29: Remote sync merges a diverged upstream, and backs out one
+##		  that conflicts.
