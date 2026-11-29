@@ -143,6 +143,22 @@ Sorted per the notes in [Template](#template).
 		- It goes in the default run if it fits the 30 minute target, and in `--long` if it doesn't.
 	- Note: The same check was run by hand for 2026110310450006 on 20261119. Notes on it are in detail_backlog.md under this item's ID.
 
+- CICD gap: Dependabot opens pull requests against main
+	- ID: 2026112909560000
+	- Type: Task
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Avg
+	- Opened: 20261129-095600
+	- Opened by: t00mietum
+	- Parent ID: 2026102416252898
+	- Requirements:
+		- Take the fixes from pull requests 1 and 2 into `dev`: markdownlint-cli with the smol-toml and js-yaml that fix their advisories, in the container's lock file and the pinned version.
+		- Close both pull requests, and turn off Dependabot's security update pull requests on the repo. Its alerts can stay on.
+	- Decisions:
+		- No Dependabot pull requests, per the Rust pipeline rules. Bumps are a local pass, and the advisory scan covers the crates.
+	- Note: Both have been open since 20261108.
+
 - CICD gap: Old build output in the target folders is never pruned
 	- ID: 2026112909315899
 	- Type: Task
