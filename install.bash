@@ -76,8 +76,7 @@ EOF
 
 fLower() { echo "${1}" | tr '[:upper:]' '[:lower:]'; }
 
-## HTTPS on every request and redirect, since over http the sums file could
-## be swapped along with the package.
+## HTTPS on every request and redirect, since over http the sums file could be swapped along with the package.
 httpsOnly_curl=(--proto '=https' --proto-redir '=https')
 httpsOnly_wget=(--https-only)
 
@@ -86,8 +85,7 @@ fGet() {   ## fGet URL OUTFILE
 	else wget -qO "${2}" "${httpsOnly_wget[@]}" "${1}"; fi
 }
 
-## Only the API is rate limited per IP, so only it gets the optional token.
-## The token goes in a 0600 file, since ps shows argv to everyone.
+## Only the API is rate limited per IP, so only it gets the optional token. The token goes in a 0600 file, since ps shows argv to everyone.
 authFile=""
 fAuthInit() {
 	[[ -n "${GITHUB_TOKEN:-}" ]] || return 0
@@ -129,10 +127,7 @@ fSha256() {
 	esac
 }
 
-## Prints a line per release, as tag, draft or -, and pre or full. There's
-## no jq, but a JSON string can't contain a raw newline, so the body is
-## joined into one line and split again before each "tag_name". A release's
-## draft and prerelease flags come after its tag and before the next tag.
+## Prints a line per release, as tag, draft or -, and pre or full. There's no jq, but a JSON string can't contain a raw newline, so the body is joined into one line and split again before each "tag_name". A release's draft and prerelease flags come after its tag and before the next tag.
 fReleaseRows() {
 	tr -d '\r\n' | sed 's/"tag_name"/\
 "tag_name"/g' | awk '/^"tag_name"/ {
@@ -144,8 +139,7 @@ fReleaseRows() {
 	}'
 }
 
-## Compares one dotted field and prints -1, 0, or 1. Numbers sort below
-## words, and beta10 is above beta3.
+## Compares one dotted field and prints -1, 0, or 1. Numbers sort below words, and beta10 is above beta3.
 fFieldCmp() {
 	local a="${1}" b="${2}" num='^[0-9]+$' word='^([^0-9]*)([0-9]+)$'
 	local aStem="" aNum="" bStem="" bNum=""
@@ -163,9 +157,7 @@ fFieldCmp() {
 	if [[ ${a} < ${b} ]]; then echo -1; elif [[ ${a} > ${b} ]]; then echo 1; else echo 0; fi
 }
 
-## Compares dotted lists field by field. MISSING is the value of a field a
-## shorter list doesn't have. It's -1 in a prerelease, and 0 in the core,
-## where 1.0 is 1.0.0.
+## Compares dotted lists field by field. MISSING is the value of a field a shorter list doesn't have. It's -1 in a prerelease, and 0 in the core, where 1.0 is 1.0.0.
 fListCmp() {   ## fListCmp A B MISSING
 	local a="${1}" b="${2}" missing="${3}" c=""
 	while [[ -n "${a}" || -n "${b}" ]]; do
@@ -179,8 +171,7 @@ fListCmp() {   ## fListCmp A B MISSING
 	echo 0
 }
 
-## True when tag A is above B in semver order, where 1.0.0-beta.2 is below
-## 1.0.0. sort -V puts it above.
+## True when tag A is above B in semver order, where 1.0.0-beta.2 is below 1.0.0. sort -V puts it above.
 fNewer() {   ## fNewer A B
 	local a="${1#v}" b="${2#v}" aPre="" bPre="" c=""
 	a="${a%%+*}"; b="${b%%+*}"
@@ -193,8 +184,7 @@ fNewer() {   ## fNewer A B
 	[[ "$(fListCmp "${aPre}" "${bPre}" -1)" == 1 ]]
 }
 
-## Prints the highest tag in the rows on stdin. Drafts are skipped, and so
-## are prereleases for stable. Prints nothing when there isn't one.
+## Prints the highest tag in the rows on stdin. Drafts are skipped, and so are prereleases for stable. Prints nothing when there isn't one.
 fPickTag() {   ## fPickTag stable|dev
 	local want="${1}" tag draft pre best=""
 	while read -r tag draft pre; do
@@ -214,8 +204,7 @@ fCleanup() {
 	fi
 }
 
-## Returns 0 for yes, 1 for no, and 2 when there's nobody to ask. It reads
-## the terminal first, since with curl | bash the script itself is on stdin.
+## Returns 0 for yes, 1 for no, and 2 when there's nobody to ask. It reads the terminal first, since with curl | bash the script itself is on stdin.
 fConfirm() {
 	local answer=""
 	printf '%s [y/N]: ' "${1}"
@@ -351,8 +340,7 @@ fMain() {
 		exit 1
 	fi
 
-	## Downloads into the temp folder before the plan, so the plan can say what
-	## would change. Nothing outside that folder is touched before a yes.
+	## Downloads into the temp folder before the plan, so the plan can say what would change. Nothing outside that folder is touched before a yes.
 	local pkg="${tmpDir}/${asset}"
 	echo "Downloading ${asset} ..."
 	fGet "${dlBase}/${tag}/${asset}" "${pkg}" || fFail "the download failed" "URL: ${dlBase}/${tag}/${asset}"
@@ -429,6 +417,7 @@ fMain() {
 	echo
 	echo "Plan:"
 	echo "  Release:   ${appName} ${tag}${note}"
+	echo "  From:      https://github.com/${ownerRepo}/releases/tag/${tag}"
 	echo "  Platform:  linux-${arch}"
 	echo "  Package:   ${asset}, sha256 checked"
 	if [[ "${target}" == user ]]; then
@@ -486,3 +475,4 @@ fi
 ##		- 2026-11-10: Created, from silkterm's install.bash. User installs
 ##		  extract the package into the folders dev-install.bash uses, and
 ##		  system installs hand it to the package manager.
+##		- 2026-11-29: The plan names the release page.
