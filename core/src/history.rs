@@ -364,7 +364,7 @@ impl<const N: usize> Tier<N> {
 	}
 
 	// bucket `i`'s older and newer sample, and the share of its data from the
-	// older one. A bucket no longer than half a sample can only have at most 2 samples,
+	// older one. A bucket no longer than half a sample has at most 2 samples,
 	// which are its min and max, and the bucket beside it shows which side
 	// each is on. None when it has one value, or there's nothing beside it.
 	fn samples_in(&self, i: usize) -> Option<([f32; N], [f32; N], f64)> {
@@ -564,7 +564,7 @@ pub struct Span<const N: usize> {
 	/// longer than a sample has the 2 samples it can contain.
 	pub ends: [[f32; N]; 2],
 	/// As `max`, but only from buckets far enough in from both ends that a
-	/// sample cut by an end can't overlap them. None in the case where there aren't any.
+	/// sample cut by an end can't overlap them. None when there aren't any.
 	pub uncut: Option<[f32; N]>,
 	/// Share of the span that had data, 0 to 1.
 	pub covered: f32,
@@ -717,11 +717,11 @@ impl<const N: usize> History<N> {
 			if b - a <= sample {
 				out.spike = out.mean;
 				out.uncut = None;
-			} else if let Some((spike, peak)) = (sample >= 2.0 * tier.len && b - a <= 4.0 * sample).then(|| tier.spread_over(a, b, sample)).flatten() {
+			} else if let Some((spike, peak)) = (splits && b - a <= 4.0 * sample).then(|| tier.spread_over(a, b, sample)).flatten() {
 				out.spike = spike;
 				out.peak = std::array::from_fn(|s| out.max[s].max(peak[s]));
 				out.uncut = None;
-			} else if sample >= 2.0 * tier.len {
+			} else if splits {
 				let (spike, inner) = tier.spike_over(a, b, sample);
 				out.spike = spike.unwrap_or(out.mean);
 				out.uncut = inner;
@@ -744,8 +744,14 @@ impl<const N: usize> History<N> {
 		self.first = self.first.map(|f| f.max(before));
 	}
 
+	/// What [`History::encode`] adds, in bytes.
+	pub fn encoded_len(&self) -> usize {
+		24 + self.tiers.iter().map(|t| 20 + t.buckets.len() * (12 * N + 20)).sum::<usize>()
+	}
+
 	/// Appends the history as bytes, for [`History::decode`].
 	pub fn encode(&self, out: &mut Vec<u8>) {
+		out.reserve(self.encoded_len());
 		let f64s = |out: &mut Vec<u8>, x: f64| out.extend_from_slice(&x.to_le_bytes());
 		let f32s = |out: &mut Vec<u8>, xs: &[f32]| {
 			for x in xs {
@@ -876,6 +882,7 @@ mod tests {
 		assert_eq!(h.highest(), Some([9.0, 2.0]));
 		let mut bytes = Vec::new();
 		h.encode(&mut bytes);
+		assert_eq!(bytes.len(), h.encoded_len());
 		let back = History::<2>::decode(&bytes).expect("a whole history decodes");
 		assert_eq!(back.highest(), Some([9.0, 2.0]));
 		h.trim(80_000.0);

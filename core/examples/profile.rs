@@ -152,7 +152,7 @@ fn main() -> Result<(), String> {
 	let (lo, hi) = totals.iter().fold((f64::INFINITY, 0.0_f64), |(lo, hi), &t| (lo.min(t), hi.max(t)));
 	let mut opt = inferno::flamegraph::Options::default();
 	opt.title = "tukzmon panel tick".into();
-	opt.subtitle = Some(format!("{rounds} ticks of {} graphs in {:.0} s of panel time at {w}x{h} scale {SCALE}: {user:.2} s user + {sys:.2} s system in {wall:.2} s, {:.1} us a tick, {:.1} of it user, medians of {runs} runs ({lo:.1} to {hi:.1})", g.count(), timer.at / 1000.0, median(totals), median(per_tick.iter().map(|p| p.0).collect()),));
+	opt.subtitle = Some(format!("{rounds} ticks of {} graphs in {:.0} s of panel time at {w}x{h} scale {SCALE}: {user:.2} s user + {sys:.2} s system in {wall:.2} s, {:.1} us a tick, {:.1} of it user, medians of {runs} runs ({lo:.1} to {hi:.1})", g.count(), timer.at / 1000.0, median(totals), median(per_tick.iter().map(|p| p.0).collect())));
 	// Colors by name, so 2 graphs of the same code look alike.
 	opt.hash = true;
 	let tmp = out.with_extension("svg.tmp");

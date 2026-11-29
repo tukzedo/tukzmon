@@ -819,6 +819,16 @@ public:
 	QSize minimumSizeHint() const override { return QComboBox::minimumSizeHint().boundedTo(sizeHint()); }
 };
 
+// bold and a bit bigger, whether the font is sized in points or pixels
+QFont marked(QFont f) {
+	f.setBold(true);
+	if (f.pointSizeF() > 0)
+		f.setPointSizeF(f.pointSizeF() * 1.15);
+	else
+		f.setPixelSize(int(std::lround(f.pixelSize() * 1.15)));
+	return f;
+}
+
 // A search result: its path with a small triangle between the parts, and the
 // matched letters bold, a bit bigger and in the selection color.
 class HitDelegate final : public QStyledItemDelegate {
@@ -880,15 +890,6 @@ private:
 		bool mark = false;
 		bool sep = false;
 	};
-
-	static QFont marked(QFont f) {
-		f.setBold(true);
-		if (f.pointSizeF() > 0)
-			f.setPointSizeF(f.pointSizeF() * 1.15);
-		else
-			f.setPixelSize(int(std::lround(f.pixelSize() * 1.15)));
-		return f;
-	}
 
 	static int sepWidth(const QFontMetrics &fm) { return (2 * fm.averageCharWidth()) + (fm.height() / 4); }
 
@@ -1841,6 +1842,7 @@ private:
 		if (k < 0 || size_t(k) >= hits.size())
 			return;
 		const int tab = hits[size_t(k)].tab;
+		// copies, since clearing the box runs the search again and replaces hits
 		const rust::String id = hits[size_t(k)].id;
 		search->clear();
 		int line = -1;
@@ -2102,10 +2104,7 @@ private:
 		g->setHorizontalSpacing(3 * HEAD_GAP / 2);
 		if (r.info.control == ControlKind::Heading) {
 			auto *h = new QLabel(qs(r.info.label));
-			QFont f = h->font();
-			f.setBold(true);
-			f.setPointSizeF(f.pointSizeF() * 1.15);
-			h->setFont(f);
+			h->setFont(marked(h->font()));
 			auto *rule = new QFrame;
 			rule->setFrameShape(QFrame::HLine);
 			rule->setFrameShadow(QFrame::Sunken);
@@ -2757,7 +2756,7 @@ private:
 		for (auto &rp : rows) {
 			Row &r = *rp;
 			if (r.head) {
-				const bool shown = row_state(d, r.id()).shown;
+				const bool shown = row_state(d, r.info.id).shown;
 				r.head->setVisible(shown);
 				r.rule->setVisible(shown);
 				if (r.gap >= 0 && !(shown && r.sided))
@@ -2766,7 +2765,7 @@ private:
 			// the graph list's rows have a control and no label or revert
 			if (!r.control)
 				continue;
-			auto st = row_state(d, r.id());
+			auto st = row_state(d, r.info.id);
 			r.canReset = st.can_reset;
 			for (QWidget *w : {static_cast<QWidget *>(r.label), r.control, static_cast<QWidget *>(r.revert),
 					 static_cast<QWidget *>(r.lineLabel)})

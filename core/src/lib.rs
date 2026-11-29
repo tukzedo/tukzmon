@@ -51,6 +51,8 @@ use own::OwnReader;
 use procs::ProcsReader;
 use render::{Canvas, Frame, Paint, Peak, Scale, Scratch, Vertical};
 use temp::TempReader;
+use when::Said;
+use zswap::ZswapReader;
 
 /// A file error in words for a tip or a message box. A system error gets
 /// plain words for the usual kinds, and any other error is already in them,
@@ -70,8 +72,6 @@ pub fn plain_error(e: &std::io::Error) -> String {
 	}
 	.to_string()
 }
-use when::Said;
-use zswap::ZswapReader;
 
 /// No graph is read more often than this, the finest history tier.
 pub const FASTEST_MS: u32 = 50;
@@ -572,8 +572,7 @@ impl Graph<ProcsReader, 3> {
 }
 
 impl Graph<DiskReader, 2> {
-	/// None where `/proc/diskstats` can't be read, or with all disks picked
-	/// on a box that has none.
+	/// None where the drives can't be read, or with all disks picked on a box that has none.
 	pub fn disk(look: impl Into<Rc<Look>>) -> Option<Self> {
 		let look = look.into();
 		DiskReader::new(look.drives()).map(|src| Graph::with(look, src))
@@ -821,8 +820,8 @@ impl<S: Source<N>, const N: usize> Graph<S, N> {
 		self.ease.easing(self.now())
 	}
 
-	fn columns(&self, w: usize, scale: usize) -> usize {
-		w.saturating_sub(2 * self.look.border as usize * scale)
+	fn columns(&self, w: usize, h: usize, scale: usize) -> usize {
+		w.saturating_sub(2 * self.border_px(w, h, scale))
 	}
 
 	// as Frame::draw clamps it
@@ -841,7 +840,7 @@ impl<S: Source<N>, const N: usize> Graph<S, N> {
 		let plot_w = w - 2 * border;
 		let thick = scale.clamp(1, plot_w);
 		let x0 = x.clamp(border, border + plot_w - thick) - border;
-		let axis = self.axis(self.columns(w, scale));
+		let axis = self.axis(self.columns(w, h, scale));
 		let axis = self.ease.view(&axis, self.now());
 		let u = |cx: usize| (plot_w - cx) as f64 / plot_w as f64;
 		Some((now - axis.age(u(x0)), now - axis.age(u(x0 + thick))))
@@ -880,7 +879,7 @@ impl<S: Source<N>, const N: usize> Graph<S, N> {
 	/// As [`Self::render`], into a part of a bigger image.
 	pub fn render_in(&mut self, canvas: &mut Canvas<'_>, scale: usize) {
 		let (w, h) = (canvas.w(), canvas.h());
-		let basis = self.basis(self.columns(w, scale));
+		let basis = self.basis(self.columns(w, h, scale));
 		let axis = Axis::of(&basis);
 		let t = self.now();
 		let edge = self.edge().unwrap_or(0.0);

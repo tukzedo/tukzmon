@@ -11,6 +11,7 @@ pub type Gboolean = c_int;
 
 pub const G_CONNECT_AFTER: c_uint = 1;
 pub const G_SIGNAL_MATCH_FUNC: c_uint = 1 << 3;
+pub const G_SIGNAL_MATCH_DATA: c_uint = 1 << 4;
 pub const CAIRO_FORMAT_ARGB32: c_int = 0;
 pub const MODE_HORIZONTAL: c_int = 0;
 pub const GDK_POINTER_MOTION_MASK: c_int = 1 << 2;

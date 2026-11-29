@@ -14,13 +14,9 @@ pub enum Said {
 }
 
 impl Said {
-	/// From the settings file's value.
+	/// From the settings file's value, in any case.
 	pub fn parse(key: &str) -> Option<Said> {
-		match key {
-			"ago" => Some(Said::Ago),
-			"clock" => Some(Said::Clock),
-			_ => None,
-		}
+		[("ago", Said::Ago), ("clock", Said::Clock)].into_iter().find_map(|(k, v)| key.eq_ignore_ascii_case(k).then_some(v))
 	}
 }
 

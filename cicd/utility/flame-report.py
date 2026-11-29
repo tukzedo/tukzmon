@@ -182,7 +182,7 @@ def fAnalyze(total: int, frames: list[Frame], top: int) -> None:
 
     selfOf = {fr: fr[3] - sum(c[3] for c in kids(fr)) for fr in frames}
     if abs(sum(selfOf.values()) - total) > 1 or min(selfOf.values()) < -1e-6:
-        fSkip(f"self time sums to {sum(selfOf.values()):.0f} of {total} samples; " "frames are missing or misplaced, so it isn't a whole flamegraph")
+        fSkip(f"self time sums to {sum(selfOf.values()):.0f} of {total} samples; frames are missing or misplaced, so it isn't a whole flamegraph")
 
     selfBy: dict[str, float] = {}
     inclBy: dict[str, float] = {}

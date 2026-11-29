@@ -33,10 +33,15 @@ pub fn write(path: &Path, sections: &[(&str, &[u8])]) -> io::Result<()> {
 	if let Some(dir) = path.parent() {
 		std::fs::create_dir_all(dir)?;
 	}
+	replace(path, &out)
+}
+
+/// Writes `bytes` beside `path`, flushes, and renames over it.
+pub(crate) fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
 	let tmp = temp_of(path, std::process::id());
 	let put = || {
 		let mut f = std::fs::File::create(&tmp)?;
-		f.write_all(&out)?;
+		f.write_all(bytes)?;
 		f.sync_all()?;
 		drop(f);
 		std::fs::rename(&tmp, path)
@@ -63,7 +68,7 @@ fn pack(sections: &[(&str, &[u8])]) -> io::Result<Vec<u8>> {
 }
 
 // by pid, since 2 sessions can each run an item with the same id
-fn temp_of(path: &Path, pid: u32) -> PathBuf {
+pub(crate) fn temp_of(path: &Path, pid: u32) -> PathBuf {
 	let mut tmp = path.as_os_str().to_owned();
 	tmp.push(format!(".{pid}.tmp"));
 	PathBuf::from(tmp)

@@ -301,7 +301,9 @@ fMain() {
 	fi
 
 	trap fCleanup EXIT
-	trap 'exit 130' HUP INT TERM
+	trap 'exit 129' HUP
+	trap 'exit 130' INT
+	trap 'exit 143' TERM
 	tmpDir="$(mktemp -d "${TMPDIR:-/tmp}/tukzmon-install.XXXXXX" 2> /dev/null)" || { tmpDir=""; fFail "couldn't make a temp folder"; }
 	fAuthInit
 

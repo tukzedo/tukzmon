@@ -102,6 +102,8 @@ impl Locks {
 		Self { seen: Rc::new(Seen::new(std::ptr::null_mut())), buses: Vec::new() }
 	}
 
+	/// Follows the screensaver and logind for `area`.
+	///
 	/// # Safety
 	///
 	/// `area` is a live widget until [`Self::stop`].
@@ -326,6 +328,10 @@ extern "C" fn saver_gone(_connection: *mut c_void, _sender: *const c_char, _path
 	let _ = catch_unwind(AssertUnwindSafe(|| {
 		// SAFETY: as saver_changed. The string lives as long as its child.
 		unsafe {
+			// another type has no 3rd string, and GLib would hand back null
+			if CStr::from_ptr(g_variant_get_type_string(parameters)).to_bytes() != b"(sss)" {
+				return;
+			}
 			let gone = with(g_variant_get_child_value(parameters, 2), |owner| Some(*g_variant_get_string(owner, std::ptr::null_mut()) == 0));
 			if gone == Some(true) {
 				seen(data).set(Source::Saver, false);

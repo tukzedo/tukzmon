@@ -156,7 +156,7 @@ fn addresses(mut each: impl FnMut(&str, IpAddr)) -> bool {
 	while !at.is_null() {
 		// SAFETY: every node and what it points to stays valid until freeifaddrs,
 		// and ifa_addr's family says which sockaddr it is.
-		unsafe {
+		let found = unsafe {
 			let ifa = &*at;
 			at = ifa.ifa_next;
 			if ifa.ifa_addr.is_null() || ifa.ifa_name.is_null() {
@@ -173,9 +173,11 @@ fn addresses(mut each: impl FnMut(&str, IpAddr)) -> bool {
 				}
 				_ => continue,
 			};
-			if let Ok(name) = CStr::from_ptr(ifa.ifa_name).to_str() {
-				each(name, ip);
-			}
+			CStr::from_ptr(ifa.ifa_name).to_str().ok().map(|name| (name, ip))
+		};
+		// out of the unsafe block, so a panic in it is the caller's own
+		if let Some((name, ip)) = found {
+			each(name, ip);
 		}
 	}
 	// SAFETY: list came from getifaddrs and is freed once.
@@ -303,14 +305,16 @@ impl Collector<5> for Traffic {
 				// keep the last lists when there are no new ones, or the
 				// away sockets would count all they have once they're left
 				// out again
-				if due
-					&& addresses(|name, ip| {
+				if due {
+					let listed = addresses(|name, ip| {
 						if wired.away(name) {
 							fresh.mine.push(ip);
 						}
-					}) && guests(wired, &mut fresh.guests)
-				{
-					r.away = fresh;
+					}) && guests(wired, &mut fresh.guests);
+					if listed {
+						r.away = fresh;
+					}
+					// a failed list waits for the next relist too, not every tick
 					self.listed = Some((at, wired.looks));
 				}
 				r.read()?

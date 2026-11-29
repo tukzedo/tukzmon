@@ -426,12 +426,13 @@ pub fn themes_text(themes: &[SavedTheme]) -> String {
 		return String::new();
 	}
 	let mut doc = shcl::Document::new();
+	let spec = spec();
 	for t in themes {
 		let at = |k: &str| format!("{THEMES}.{}.{k}", t.key);
 		// keys are from theme_key or a file that parsed, so the paths are good
 		let _ = doc.set_string(&at("name"), &t.name);
 		for (id, raw) in &t.colors {
-			match theme_typed(&spec(), id, raw) {
+			match theme_typed(&spec, id, raw) {
 				Some(knobs::Value::Int(n)) => {
 					let _ = doc.set_int(&at(id), n);
 				}
@@ -774,8 +775,7 @@ pub struct Look {
 	pub blur_y: f32,
 	/// The frame's width in logical pixels.
 	pub border: u32,
-	/// Logical pixels clear above and below each graph, and either side of it.
-	/// See `graphs::Graphs::tiles` for the item's ends.
+	/// Logical pixels clear above and below each graph. See `graphs::Graphs::tiles` for the item's ends.
 	pub margin_tb: u32,
 	/// Logical pixels clear either side of each graph.
 	pub margin_lr: u32,
@@ -793,8 +793,7 @@ pub struct Look {
 	pub disk_drives: Vec<String>,
 	/// Graph names as saved, in draw order. See [`graph_order`].
 	pub order: Vec<String>,
-	/// The Outline sub-tab's border color. A graph draws with its own unless
-	/// `border_all` or `back_all` is on, and then each one's `outline` uses these.
+	/// The Outline sub-tab's border color. A graph draws with its own unless `border_all` is on, and then each one's `outline` uses it.
 	pub border_color: Rgb,
 	/// Leaves out the background so the panel shows through, whatever the theme.
 	pub transparent: bool,
@@ -1044,11 +1043,7 @@ pub fn start_from(own: &Path, shared: &Path) -> std::io::Result<()> {
 		r => r?,
 	};
 	// renamed in whole, so a crash can't leave half a file that then wins
-	let tmp = own.with_extension("shcl.tmp");
-	std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, own)).inspect_err(|_| {
-		// return the write's error rather than the cleanup's
-		let _ = std::fs::remove_file(&tmp);
-	})
+	crate::keep::replace(own, &text)
 }
 
 /// The mark beside an [`instance_file`] that says its item made its panel
@@ -2039,8 +2034,8 @@ mod tests {
 
 	fn scratch(name: &str) -> PathBuf {
 		let dir = std::env::temp_dir().join(format!("test_tukzmon_config_{}_{name}", std::process::id()));
-		let _ = std::fs::remove_dir_all(&dir);
-		std::fs::create_dir_all(&dir).unwrap();
+		// fails on a folder left by another run, rather than removing what isn't this one's
+		std::fs::create_dir(&dir).unwrap();
 		dir
 	}
 
@@ -2124,7 +2119,7 @@ mod tests {
 		assert_eq!(std::fs::read_to_string(&shared).unwrap(), text);
 		assert_eq!(Look::load(&own).unwrap(), Look::load(&shared).unwrap());
 		assert_ne!(Look::load(&own).unwrap(), Look::default());
-		assert!(!dir.join("plugin-7.shcl.tmp").exists());
+		assert!(!crate::keep::temp_of(&own, std::process::id()).exists());
 
 		// its own file wins from then on
 		std::fs::write(&own, "cpu:\n\tcolors:\n\t\tuser: \"#654321\"\n").unwrap();

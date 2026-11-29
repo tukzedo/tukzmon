@@ -27,10 +27,9 @@ pub struct Spot {
 	pub scroll: i64,
 }
 
-/// `$XDG_STATE_HOME/tukzmon/settings-window.shcl`, else in
-/// `~/.local/state/tukzmon`.
-pub fn default_file() -> PathBuf {
-	std::env::var_os("XDG_STATE_HOME").filter(|v| !v.is_empty()).map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state"))).unwrap_or_else(|| PathBuf::from(".")).join("tukzmon").join("settings-window.shcl")
+/// `$XDG_STATE_HOME/tukzmon/settings-window.shcl`, else in `~/.local/state/tukzmon`. None with neither set, so nothing is written to whatever folder the panel started in.
+pub fn default_file() -> Option<PathBuf> {
+	std::env::var_os("XDG_STATE_HOME").filter(|v| !v.is_empty()).map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state"))).map(|d| d.join("tukzmon").join("settings-window.shcl"))
 }
 
 fn secs(t: SystemTime) -> Option<i64> {
@@ -75,7 +74,7 @@ mod tests {
 
 	fn scratch(name: &str) -> PathBuf {
 		let dir = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_reopen_{name}", std::process::id()));
-		let _ = std::fs::remove_dir_all(&dir);
+		assert!(!dir.exists(), "{} is left from another run", dir.display());
 		dir
 	}
 

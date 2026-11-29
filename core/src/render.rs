@@ -58,7 +58,7 @@ fn blur_weights(taps: &[f32], out: &mut Vec<u32>) {
 	let Some((&center, sides)) = out.split_first() else {
 		return;
 	};
-	let mut left = 256 - center - 2 * sides.iter().sum::<u32>();
+	let mut left = 256u32.saturating_sub(center + 2 * sides.iter().sum::<u32>());
 	while left >= 2 {
 		let lost = |k: usize| taps[k] * 256.0 - out[k] as f32;
 		let Some(k) = (1..out.len()).max_by(|&a, &b| lost(a).total_cmp(&lost(b))) else {

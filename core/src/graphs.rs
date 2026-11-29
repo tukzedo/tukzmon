@@ -619,11 +619,6 @@ impl Graphs {
 		point(self.slots.iter_mut(), hit)
 	}
 
-	/// True while a shown graph's axis is easing in.
-	pub fn easing(&self) -> bool {
-		self.shown().any(|w| self.slot(w).is_some_and(Drawn::easing))
-	}
-
 	/// True while a shown graph slides or eases, so the item should draw
 	/// again soon.
 	pub fn moving(&self) -> bool {

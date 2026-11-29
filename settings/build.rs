@@ -81,7 +81,5 @@ fn qt() {
 	for name in &lib.libs {
 		println!("cargo:rustc-link-lib={name}");
 	}
-	println!("cargo:rerun-if-changed=src/qt.cpp");
-	println!("cargo:rerun-if-changed=src/qt.h");
 	println!("cargo:rerun-if-env-changed=TUKZMON_WERROR");
 }

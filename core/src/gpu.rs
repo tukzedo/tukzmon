@@ -371,7 +371,8 @@ impl Nvidia {
 			Awake::Failed => return None,
 		};
 		let (used, total) = n.memory()?;
-		let busy = n.busy();
+		// only a card that can sleep needs to know it's idle
+		let busy = if self.sleepy { self.nvml.as_ref().and_then(Nvml::busy) } else { None };
 		(self.used, self.total) = (used, total);
 		self.rest_if_idle(busy);
 		Some((used, total))

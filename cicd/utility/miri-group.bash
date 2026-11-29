@@ -29,7 +29,11 @@
 ##		https://mit-license.org/
 ##	SPDX-License-Identifier: MIT
 
-set -Euo pipefail
+## No -e, since a Miri that stops is read and reported, not fatal.
+set -uo pipefail
+
+## Arithmetic would run a command hidden in an array subscript.
+[[ "${MINUTES:-}" =~ ^[1-9][0-9]{0,3}$ ]] || { echo "miri-group: MINUTES isn't whole minutes: '${MINUTES:-}'" >&2; exit 2; }
 
 logs="$1" num="$2" pkg="$3" kind="$4"; shift 4
 log="${logs}/${num}.log" out='' err='' module='' rc=0 bad=0 pass=0 left=0 name='' gone='' finished=''
@@ -62,10 +66,13 @@ while ((${#rest[@]})); do
 	bad=1
 	finished="$(sed -n 's/^test \(.*\) \.\.\. \(ok\|FAILED\|ignored\)\(, .*\)\{0,1\}$/\1/p' "${out}")"
 	gone='' next=()
+	declare -A ran=()
+	while IFS= read -r name; do [[ -z "${name}" ]] || ran["${name}"]=1; done <<< "${finished}"
 	for name in "${rest[@]}"; do
 		if [[ -n "${gone}" ]]; then next+=("${name}"); continue; fi
-		grep -qxF -- "${name}" <<< "${finished}" || gone="${name}"
+		[[ -n "${ran["${name}"]:-}" ]] || gone="${name}"
 	done
+	unset ran
 	if [[ -z "${gone}" ]]; then
 		grep -q '^test .* \.\.\. FAILED$' "${out}" \
 			|| printf 'FAIL ----- %s: Miri failed after its tests, exit %s, such as on a leak. TUKZMON_MIRI_FILTER=<name> reruns one\n' "${module}" "${rc}" >> "${log}"
@@ -95,3 +102,4 @@ exit "${bad}"
 ##		- 2026-11-25: A test that stops Miri on an error no longer leaves the
 ##		  rest of its module unrun. A new Miri runs them, in the same time
 ##		  limit.
+##		- 2026-11-29: MINUTES is checked before any arithmetic.

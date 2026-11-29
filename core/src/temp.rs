@@ -8,8 +8,7 @@ use crate::collect::{Collector, Kept, slurp};
 const HWMON: &str = "/sys/class/hwmon";
 
 /// Which of a driver's `temp<N>` sensors are the CPU package, from each
-/// one's number and label, lowest number first. None for a driver that
-/// isn't a CPU's.
+/// one's number and label, lowest number first. Empty for a driver that isn't a CPU's.
 fn package_sensors(driver: &str, sensors: &[(u32, Option<&str>)]) -> Vec<u32> {
 	let labeled = |want: &str| sensors.iter().find(|(_, label)| *label == Some(want)).map(|(n, _)| *n);
 	let first = || sensors.first().map(|(n, _)| *n);
@@ -127,8 +126,8 @@ impl Collector<2> for TempReader {
 
 	/// A sensor that can't be read is left out. None when all of them fail.
 	fn read(&mut self) -> Option<[f32; 2]> {
+		let limit = self.limit();
 		let buf = &mut self.buf;
-		let limit = self.crit.unwrap_or(CRIT_UNKNOWN);
 		self.inputs.iter_mut().filter_map(|input| input.read(buf).and_then(degrees)).reduce(f32::max).map(|x| [x.min(limit), (x - limit).max(0.0)])
 	}
 }

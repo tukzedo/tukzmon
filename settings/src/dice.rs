@@ -68,7 +68,7 @@ pub enum Part {
 	Back = 13,
 }
 
-const GRAPHS: usize = 13;
+const GRAPHS: usize = Part::Back as usize;
 
 /// Every member of the theme group, by graph and role. A member missing here
 /// doesn't get a random value, and `dice::tests::theme_members_have_roles`

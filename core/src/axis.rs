@@ -31,14 +31,9 @@ pub enum Curve {
 }
 
 impl Curve {
-	/// From the `log_curve` value in settings.shcl.
+	/// From the `log_curve` value in settings.shcl, in any case.
 	pub fn parse(key: &str) -> Option<Curve> {
-		match key {
-			"smooth" => Some(Curve::Smooth),
-			"fixed_a" => Some(Curve::FixedA),
-			"fixed_b" => Some(Curve::FixedB),
-			_ => None,
-		}
+		[("smooth", Curve::Smooth), ("fixed_a", Curve::FixedA), ("fixed_b", Curve::FixedB)].into_iter().find_map(|(k, v)| key.eq_ignore_ascii_case(k).then_some(v))
 	}
 }
 
@@ -55,10 +50,7 @@ impl Timing {
 	/// From a graph's own `<graph>_time` value. `same` or anything else gives
 	/// None, so the graph follows the Time settings.
 	pub fn parse(key: &str) -> Option<Timing> {
-		match key {
-			"linear" => Some(Timing::Linear),
-			_ => Curve::parse(key).map(Timing::Log),
-		}
+		if key.eq_ignore_ascii_case("linear") { Some(Timing::Linear) } else { Curve::parse(key).map(Timing::Log) }
 	}
 }
 

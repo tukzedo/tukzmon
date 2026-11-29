@@ -356,7 +356,7 @@ impl Dialog {
 		self.on_saved().map(|i| self.themes[i].name.clone()).unwrap_or_default()
 	}
 
-	fn shown_colors(&self) -> std::collections::BTreeMap<String, String> {
+	fn shown_colors(&self) -> BTreeMap<String, String> {
 		self.spec
 			.group(THEME)
 			.map(|g| {
@@ -544,7 +544,6 @@ impl Dialog {
 		let v = self.model.value(id, &NoEnv);
 		let number = v.as_f64();
 		let mut tip = self.model.tip(id, &NoEnv);
-		// each lookup is a scan of every setting, and this runs per row per refresh
 		let setting = self.spec.get(id);
 		let short = self.short_sliders.iter().find(|s| s.id == id);
 		if let (Some(short), Some(s)) = (short, setting) {
@@ -604,7 +603,12 @@ impl Dialog {
 				format!("Turn on {}, on the {tab} tab, to use this.", g.label)
 			});
 		}
-		calmed.then(|| "Reduce motion in remote session, on the General tab, overrides this during a remote desktop session. It's used again in a local session.".to_string())
+		calmed.then(|| {
+			let calm = self.spec.get(config::CALM_REMOTE);
+			let label = calm.map_or("", |c| c.label.as_str());
+			let tab = calm.and_then(|c| self.spec.tabs.get(c.tab)).map_or("", |t| t.label.as_str());
+			format!("{label}, on the {tab} tab, overrides this during a remote desktop session. It's used again in a local session.")
+		})
 	}
 
 	/// False for a row this build leaves out, or while its `shown_when`

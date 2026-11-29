@@ -140,7 +140,7 @@ mod tests {
 	#[cfg_attr(miri, ignore = "Miri has no rewinddir")]
 	fn numbered_entries_only() {
 		let dir = std::env::temp_dir().join(format!("test_tukzmon-core_{}_procs_numbered", std::process::id()));
-		let _ = std::fs::remove_dir_all(&dir);
+		std::fs::create_dir(&dir).unwrap();
 		for name in ["1", "42", "self", "sys", "4x2", "net"] {
 			std::fs::create_dir_all(dir.join(name)).unwrap();
 		}
@@ -159,7 +159,7 @@ mod tests {
 	#[cfg_attr(miri, ignore = "Miri has no rewinddir")]
 	fn relists_each_read() {
 		let dir = std::env::temp_dir().join(format!("test_tukzmon-core_{}_procs_again", std::process::id()));
-		let _ = std::fs::remove_dir_all(&dir);
+		std::fs::create_dir(&dir).unwrap();
 		std::fs::create_dir_all(dir.join("1")).unwrap();
 		let me = std::fs::metadata(&dir).unwrap().uid();
 		let mine = owner(me, me);

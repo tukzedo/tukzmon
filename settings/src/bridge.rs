@@ -431,6 +431,7 @@ pub mod ffi {
 		#[allow(dead_code, reason = "only the tests ask")]
 		fn opened_at(d: &mut Dialog) -> String;
 
+		/// Opens the window and gives the first slider's heights, for its
 		/// handle and its number box, then its 0 to 1000 value after a click
 		/// on the track at 80% ("jump"), a click on the handle's edge ("grab"),
 		/// and a press on the track at 20% dragged to 50% ("drag").
@@ -1530,7 +1531,7 @@ mod tests {
 		on_qt(|| {
 			let dir = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_failure_boxes", std::process::id()));
 			let path = dir.join("plugin-1.shcl");
-			let _ = std::fs::remove_dir_all(&dir);
+			assert!(!dir.exists(), "{} is left from another run", dir.display());
 			let mut d = Dialog::open(path.clone()).unwrap();
 			// a folder where the file goes, so the save can't read it
 			std::fs::create_dir_all(&path).unwrap();
@@ -1722,7 +1723,7 @@ mod tests {
 	fn reopen_goes_back() {
 		on_qt(|| {
 			let dir = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_reopen_window", std::process::id()));
-			let _ = std::fs::remove_dir_all(&dir);
+			assert!(!dir.exists(), "{} is left from another run", dir.display());
 			let place = dir.join("state/settings-window.shcl");
 			let mut d = Dialog::open(dir.join("never_written.shcl")).unwrap();
 			assert_eq!(ffi::opened_at(&mut d), "picked General dim  scroll 0");

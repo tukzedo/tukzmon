@@ -49,7 +49,7 @@ impl Live {
 		}
 	}
 
-	/// Moves every graph's clock forward, so the window soak cna run days in
+	/// Moves every graph's clock forward, so the window soak can run days in
 	/// seconds, as the panel's soak does.
 	pub fn skip(&mut self, secs: f64) {
 		for (_, g) in self.all_mut() {
@@ -68,7 +68,7 @@ impl Live {
 
 	/// Reads each graph whose beat has come, and returns the ms until the next
 	/// beat, as the panel does. A hidden graph is read too, since its row
-	/// still draws it. See [`Graph::tick`].
+	/// still draws it. See [`graphs::tick`].
 	pub fn tick(&mut self) -> u32 {
 		self.tick_at(tukzmon_core::clock_ms())
 	}

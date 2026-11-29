@@ -174,8 +174,7 @@ fn read_look(path: &Path, unreadable: &mut Option<String>, session: Session) -> 
 	}
 }
 
-// with the size, since a file watch can wake on a write still under way, and
-// the rest of it may come within the same tick of the file clock
+/// The mtime with the size, since a file watch can wake on a write still under way, and the rest of it may come within the same tick of the file clock.
 fn modified(p: &Path) -> Option<(SystemTime, u64)> {
 	let m = std::fs::metadata(p).ok()?;
 	Some((m.modified().ok()?, m.len()))
@@ -295,10 +294,11 @@ impl Plugin {
 
 	/// The graphs' tip, with any settings or history trouble under it.
 	fn tip(&self, graphs: String) -> String {
+		use std::fmt::Write as _;
 		let mut tip = graphs;
 		for (head, t) in [("Settings", &self.unreadable), ("History", &self.trouble), ("Properties", &self.properties)] {
 			if let Some(t) = t {
-				tip = format!("{tip}\n\n{head}: {t}");
+				let _ = write!(tip, "\n\n{head}: {t}");
 			}
 		}
 		tip
@@ -445,7 +445,8 @@ impl Plugin {
 			if keep.0 && (!keep.1 || dropped) {
 				self.save_history();
 			}
-			let from = keep.1.then_some(self.history.as_path());
+			// turned on, load_history below reads it for every graph
+			let from = (keep == (true, true)).then_some(self.history.as_path());
 			if let Err(e) = self.graphs.set_look(look, from) {
 				self.history_trouble("read", &e);
 			}
@@ -543,6 +544,8 @@ unsafe fn watch_settings(path: &Path, changed: unsafe extern "C" fn(*mut c_void,
 	watches
 }
 
+/// Stops a file watch from [`watch`].
+///
 /// # Safety
 ///
 /// `monitor` is from [`watch`], or null, and isn't used again.
@@ -775,7 +778,7 @@ fn settings_program() -> PathBuf {
 	let found = unsafe { dladdr(settings_program as *const c_void, &raw mut info) } != 0;
 	if found && !info.dli_fname.is_null() {
 		// SAFETY: dladdr gives a NUL-terminated path that lives as long as the library.
-		let lib = PathBuf::from(unsafe { CStr::from_ptr(info.dli_fname) }.to_string_lossy().into_owned());
+		let lib = PathBuf::from(OsStr::from_bytes(unsafe { CStr::from_ptr(info.dli_fname) }.to_bytes()));
 		if let Some(dir) = lib.canonicalize().ok().as_deref().and_then(Path::parent) {
 			let beside = dir.join("tukzmon-settings");
 			if beside.is_file() {
@@ -864,6 +867,11 @@ extern "C" fn free_data(_plugin: *mut c_void, data: *mut c_void) {
 	);
 	// SAFETY: data came from Box::into_raw in realize, and this is its last use.
 	let mut p = unsafe { Box::from_raw(data.cast::<Plugin>()) };
+	// a signal during teardown, such as a leave, mustn't reach the freed item
+	for obj in [p.xpp, p.area].into_iter().filter(|o| !o.is_null()) {
+		// SAFETY: both are live until the panel drops the item, which is after this.
+		unsafe { g_signal_handlers_disconnect_matched(obj, G_SIGNAL_MATCH_DATA, 0, 0, std::ptr::null_mut(), std::ptr::null(), data) };
+	}
 	p.quiet();
 }
 

@@ -99,8 +99,10 @@ fn main() -> ExitCode {
 		Ok(mut d) => {
 			d.watch_session(tukzmon_core::remote::Watch::start());
 			// pictures always start at the top
-			if snapshot.is_empty() {
-				d.keep_place_in(reopen::default_file());
+			if snapshot.is_empty()
+				&& let Some(place) = reopen::default_file()
+			{
+				d.keep_place_in(place);
 			}
 			run(&mut d, &snapshot)
 		}

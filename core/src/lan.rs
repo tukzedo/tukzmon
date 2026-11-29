@@ -432,8 +432,9 @@ fn rise(was: &HashMap<u64, Sock>, now: &HashMap<u64, Sock>) -> [u64; 2] {
 /// capped at what the interfaces counted. Everything else counts as
 /// internet, including UDP and QUIC.
 pub fn split([local, sent, received]: [f32; 3], [lan_sent, lan_received]: [f32; 2]) -> [f32; 5] {
-	let lan_sent = lan_sent.clamp(0.0, sent);
-	let lan_received = lan_received.clamp(0.0, received);
+	// clamp panics on a NaN or negative top
+	let lan_sent = lan_sent.max(0.0).min(sent);
+	let lan_received = lan_received.max(0.0).min(received);
 	[local, lan_sent, lan_received, sent - lan_sent, received - lan_received]
 }
 
@@ -601,7 +602,7 @@ mod tests {
 		assert_eq!(lan("2001:db8::5", "fe80::1"), Some(true));
 		assert_eq!(lan("::ffff:192.168.1.123", "::ffff:192.168.1.9"), Some(true));
 		assert_eq!(lan("::ffff:192.168.1.123", "::ffff:1.1.1.1"), Some(false));
-		// lo carries these, which the graph counts as local
+		// these go through lo, which the graph counts as local
 		assert_eq!(lan("127.0.0.1", "127.0.0.1"), None);
 		assert_eq!(lan("::1", "::1"), None);
 		assert_eq!(lan("192.168.1.123", "192.168.1.123"), None);
