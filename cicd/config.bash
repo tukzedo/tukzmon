@@ -24,7 +24,7 @@ projectName="tukzmon"
 TOOL_PINS=(
 	"shellcheck|0.11.0|shellcheck --version"
 	## markdownlint-cli, the `markdownlint` command, not markdownlint-cli2.
-	"markdownlint|0.49.1|markdownlint --version"
+	"markdownlint|0.50.1|markdownlint --version"
 	## The known-advisory scan. Pinned in the image's Dockerfile too.
 	"cargo-deny|0.19.9|cargo deny --version"
 	## The .deb and .rpm. Pinned in the image's Dockerfile too. A go-installed

@@ -91,6 +91,12 @@
 ##	                      cicd/utility/dogfood-sync.bash, which copies it to
 ##	                      the synced exec folder for dogfood_tukzmon on other
 ##	                      boxes
+##	  21. Publish         commit the tracked files this run changed, such as
+##	                      a format fix or assets/demo.gif, then sync again and
+##	                      push. A file that was already edited before the step
+##	                      that changed it is left out, since it may be someone
+##	                      else's work. Only the default run, --quick and --long
+##	                      publish
 ##	  A step that's off isn't counted, and the first section says why it's off.
 ##	  A run whose options leave no check on fails, with exit 2.
 ##	  Cleanup comes last, on failure and Ctrl+C too.
@@ -144,13 +150,15 @@
 ##	   --no-remote         skip other hosts. There are none yet
 ##	   --no-sync           skip the remote sync
 ##	   --no-demo           skip the demo
+##	   --no-publish        skip the publish step
 ##	   --keep-temp         keep the run's temp folder and containers, and print
 ##	                       where they are
 ##	   --list              print the steps and test IDs the other options
 ##	                       would run, and run nothing
 ##	   -q, --quiet         quieter cargo, and no prompt. Step lines still print
-##	   -m, --message MSG   kept for the shared flags. There's no publish step,
-##	                       so nothing uses it yet. Also --msg MSG and -m=MSG
+##	   -m, --message MSG   the publish step's commit message. Without it, the run
+##	                       asks at the start, and a blank answer, --quiet, or no
+##	                       terminal takes "cicd run". Also --msg MSG and -m=MSG
 ##	   -h, --help          show this help
 ##	- Jobs: half the logical CPUs, or a quarter when the 1-minute load is over
 ##	  half the CPU count, worked out before each step and passed to cargo's -j
@@ -254,7 +262,7 @@ fGitRemote() { if command -v gitsby > /dev/null 2>&1; then gitsby raw git "$@"; 
 
 ## Each container step runs this script again in the image, with these.
 cliArgs=("$@")
-mode="default"; areas=(); aliasNote=""; quiet=0; keepTemp=0; listOnly=0; syncOn=1; demoOn=1; leakOpt=""; noRemote=0; noContainer=0; cliMessage=""
+mode="default"; areas=(); aliasNote=""; quiet=0; keepTemp=0; listOnly=0; syncOn=1; demoOn=1; leakOpt=""; noRemote=0; noContainer=0; cliMessage=""; publishOn=1
 fMode() { [[ "${mode}" == default || "${mode}" == "$1" ]] || fUsage "${mode/#/--} and --$1 are separate runs, so give one"; mode="$1"; }
 while (($#)); do case "$1" in
 	--quick)              fMode quick; shift ;;
@@ -274,6 +282,7 @@ while (($#)); do case "$1" in
 	--no-remote)          noRemote=1; shift ;;
 	--no-sync)            syncOn=0; shift ;;
 	--no-demo)            demoOn=0; shift ;;
+	--no-publish)         publishOn=0; shift ;;
 	--keep-temp)          keepTemp=1; shift ;;
 	--list)               listOnly=1; shift ;;
 	-q|--quiet)           quiet=1; shift ;;
@@ -379,7 +388,10 @@ else fPlan "Dogfood" fStepDogfood ""; fi
 ## Listed as off until those steps exist.
 if ((noRemote)); then offLines+=("Other hosts: --no-remote")
 else offLines+=("Other hosts: none, since tukzmon is Linux only for now"); fi
-offLines+=("Publish: not part of this pipeline${cliMessage:+, so --message goes unused}")
+if ((handsOff)); then offLines+=("Publish: --${mode} never publishes")
+elif ((! publishOn)); then offLines+=("Publish: --no-publish${cliMessage:+, so --message goes unused}")
+else fPlan "Publish" fStepPublish ""; fi
+publishOn=0; [[ " ${planFns[*]} " != *" fStepPublish "* ]] || publishOn=1
 
 ## True for a step that runs in the image. Dogfood installs the release build
 ## on this box, so a run that dogfoods builds it here, and the repro build too.
@@ -391,7 +403,7 @@ fInImage() {
 ## Areas and options can turn every check off, such as the miri area with
 ## --no-leakcheck, which would leave a run that passes having checked nothing.
 planChecks=0
-for fn in "${planFns[@]}"; do case "${fn}" in fStepSync|fStepImage|fStepDemo|fStepDogfood) ;; *) planChecks=$((planChecks + 1)) ;; esac; done
+for fn in "${planFns[@]}"; do case "${fn}" in fStepSync|fStepImage|fStepDemo|fStepDogfood|fStepPublish) ;; *) planChecks=$((planChecks + 1)) ;; esac; done
 noChecksNote="every check is off, so this run would check nothing"
 
 fShowPlan() {
@@ -1150,6 +1162,58 @@ fStepDogfood() {
 	"${here}/utility/dogfood-sync.bash" "${hostTarget}/release" || return 1
 }
 
+## What each step may change that the publish step commits. Format rewrites
+## the sources, Demo the gif, and a build without --locked Cargo.lock.
+fPublishPaths() {   ## fPublishPaths FUNCTION
+	case "$1" in
+		fStepFormat) printf '%s\n' '*.rs' '*.cpp' '*.h' '*.py' ;;
+		fStepDemo)   printf '%s\n' assets/demo.gif Cargo.lock ;;
+		fStepSync|fStepPublish) ;;
+		*)           printf '%s\n' Cargo.lock ;;
+	esac
+}
+
+## Runs the command, then puts in runChanged the tracked files under the
+## pathspecs that it changed and that matched HEAD before it ran. A file
+## edited before can be another session's work, so it's never taken.
+declare -A runChanged=()
+fRunChanged() {   ## fRunChanged PATHSPEC... -- COMMAND...
+	local -a specs=() list=()
+	local -A before=()
+	local f='' rc=0
+	while (($#)) && [[ "$1" != -- ]]; do specs+=("$1"); shift; done
+	shift
+	((${#specs[@]})) || { "$@"; return; }
+	mapfile -d '' list < <(git -C "${root}" diff -z --name-only HEAD -- "${specs[@]}" 2> /dev/null)
+	for f in "${list[@]}"; do before["${f}"]=1; done
+	"$@" || rc=$?
+	mapfile -d '' list < <(git -C "${root}" diff -z --name-only HEAD -- "${specs[@]}" 2> /dev/null)
+	for f in "${list[@]}"; do [[ -n "${before["${f}"]:-}" ]] || runChanged["${f}"]=1; done
+	return "${rc}"
+}
+
+## Commits only runChanged, then syncs, so the push doesn't race upstream, and
+## pushes. --only leaves anything else that's staged as it was.
+fStepPublish() {
+	local f='' upstream='' ahead=0 behind=0
+	local -a files=()
+	for f in "${!runChanged[@]}"; do git -C "${root}" diff --quiet HEAD -- "${f}" || files+=("${f}"); done
+	if ((${#files[@]})); then
+		mapfile -t files < <(printf '%s\n' "${files[@]}" | LC_ALL=C sort)
+		fEcho_Clean "commit \"${publishMsg}\": ${files[*]}"
+		git -C "${root}" commit --quiet --only -m "${publishMsg}" -- "${files[@]}" || return 1
+	else
+		fEcho_Clean "this run changed nothing to commit"
+	fi
+	fStepSync || return 1
+	upstream="$(git -C "${root}" rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' 2> /dev/null || true)"
+	[[ -n "${upstream}" ]] || return 0
+	read -r ahead behind < <(git -C "${root}" rev-list --left-right --count "HEAD...${upstream}")
+	((ahead)) || { fEcho_Clean "nothing to push"; return 0; }
+	fGitRemote -C "${root}" push --quiet "${upstream%%/*}" "HEAD:${upstream#*/}" || return 1
+	fEcho_Clean "pushed ${ahead} commit(s) to ${upstream}"
+}
+
 
 #•••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••
 ## In the image. fCtrStep starts this script again in a container, with the
@@ -1547,6 +1611,12 @@ fJobs
 fShowPlan
 fEcho_Clean "Jobs:	${loadNote}"
 fEcho_Clean "Temp:	${runTmp}"
+publishMsg="${cliMessage}"
+if ((publishOn)) && [[ -z "${publishMsg}" ]]; then
+	if ((! quiet)) && [[ -t 0 ]]; then read -r -p "Commit message for Publish (blank is \"cicd run\", Ctrl+C stops the run): " publishMsg || true; fi
+	: "${publishMsg:=cicd run}"
+fi
+((! publishOn)) || fEcho_Clean "Publish:	\"${publishMsg}\""
 fEcho_Clean
 
 stepCount="${#planNames[@]}"; lastNote=""
@@ -1558,7 +1628,8 @@ for i in "${!planNames[@]}"; do
 	if [[ "${loadNote}" != "${lastNote}" ]]; then fEcho_Clean "jobs: ${loadNote}"; lastNote="${loadNote}"; fi
 	stepRun=("${planFns[i]}")
 	if ((ctrOn)) && fInImage "${planFns[i]}"; then stepRun=(fCtrStep "${planFns[i]}"); fi
-	if "${stepRun[@]}"; then
+	pubPaths=(); ((! publishOn)) || mapfile -t pubPaths < <(fPublishPaths "${planFns[i]}")
+	if fRunChanged "${pubPaths[@]}" -- "${stepRun[@]}"; then
 		fEcho_ResetBlankCounter
 		fEcho "$(fNow): Step ${n} of ${stepCount}; PASS ${name}"
 		fEcho_Clean
@@ -1632,3 +1703,5 @@ exit 0
 ##		  that stops it, and keeps its log in cicd/artifacts/miri/.
 ##		- 2026-11-29: Remote sync merges a diverged upstream when it merges
 ##		  clean, and backs out one that doesn't.
+##		- 2026-11-29: A Publish step ends the default run, --quick and --long, and
+##		  commits only the files the run changed.

@@ -30,6 +30,11 @@ work="${runTmp}"
 trap 'fSafeRm "${work}" || true' EXIT
 
 fWhy() { printf '    %s\n' "$*"; }
+## For a test's own repos, so the box's git config and identity have no say.
+fGitAlone() {
+	export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
+	unset GIT_CONFIG_COUNT GIT_DIR GIT_WORK_TREE
+}
 
 ## Test ID: den8d
 fTest_safe_rm_scope() {
@@ -1494,9 +1499,7 @@ fTest_sync_merges_diverged() {
 	local t="${work}/sync" ok=0
 	mkdir -p -- "${t}"
 	(
-		## The box's own git config has no say here.
-		export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
-		unset GIT_CONFIG_COUNT GIT_DIR GIT_WORK_TREE
+		fGitAlone
 		eval "$(awk '/^fStepSync\(\)/, /^}/' "${cicd}/cicd.bash")"
 		fGitRemote() { git "$@"; }
 		fEcho_Clean() { printf '%s\n' "$*"; }
@@ -1518,6 +1521,41 @@ fTest_sync_merges_diverged() {
 		((rc == 1)) && [[ "${out}" == *"don't merge cleanly"* ]] || { fWhy "a conflict gave exit ${rc}: ${out}"; exit 1; }
 		[[ "$(git rev-parse HEAD)" == "${head}" && ! -e .git/MERGE_HEAD && "$(cat clash)" == b ]] || { fWhy "the merge wasn't backed out: $(git status --short)"; exit 1; }
 		[[ "$(tail -n 1 base)" == edit && -f new.txt && -z "$(git stash list)" ]] || { fWhy "the local edits didn't come back: $(git status --short)"; exit 1; }
+	) && ok=1
+	((ok))
+}
+
+## Test ID: dfz63
+fTest_publish_takes_run_files() {
+	local t="${work}/publish" ok=0
+	mkdir -p -- "${t}"
+	(
+		fGitAlone
+		for fn in fStepSync fRunChanged fStepPublish; do eval "$(awk "/^${fn}\\(\\)/, /^}/" "${cicd}/cicd.bash")"; done
+		declare -A runChanged=()
+		fGitRemote() { git "$@"; }
+		fEcho_Clean() { printf '%s\n' "$*"; }
+		fNow() { echo now; }
+		fCommit() { printf '%s\n' "$2" > "$1" && git add -- "$1" && git commit --quiet -m "$1"; }
+		fStep() { echo fmt >> mine && echo fmt >> theirs; }
+		#  shellcheck disable=2034  ## 'appears unused.' The eval'd fStepPublish reads publishMsg and runChanged.
+		local out='' head='' root="${t}/a" publishMsg="cicd run"
+		git init --quiet -b dev "${root}" && cd "${root}" && fCommit mine 1 && fCommit theirs 1 && fCommit stray 1 \
+			&& git clone --quiet --bare . "${t}/up.git" && git remote add origin "${t}/up.git" && git fetch --quiet origin \
+			&& git branch --quiet -u origin/dev || { fWhy "setup failed"; exit 1; }
+		## theirs was edited before the step, so it may be someone else's work, and stray changes outside any step.
+		echo edit >> theirs
+		fRunChanged '*' -- fStep || { fWhy "the step failed"; exit 1; }
+		echo later >> stray
+		out="$(fStepPublish 2>&1)" || { fWhy "publish failed: ${out}"; exit 1; }
+		[[ "$(git log -1 --format=%s)" == "cicd run" && "$(git show --name-only --format= HEAD)" == mine ]] || { fWhy "committed $(git show --name-only --format=%s HEAD | xargs)"; exit 1; }
+		[[ "$(git -C "${t}/up.git" rev-parse dev)" == "$(git rev-parse HEAD)" ]] || { fWhy "not pushed: ${out}"; exit 1; }
+		[[ "$(git diff --name-only HEAD | xargs)" == "stray theirs" ]] || { fWhy "the other edits: $(git status --short | xargs)"; exit 1; }
+		## Nothing of the run's left: no commit, and nothing to push.
+		#  shellcheck disable=2034  ## As above.
+		runChanged=(); head="$(git rev-parse HEAD)"
+		out="$(fStepPublish 2>&1)" || { fWhy "an empty publish failed: ${out}"; exit 1; }
+		[[ "$(git rev-parse HEAD)" == "${head}" && "${out}" == *"changed nothing"* && "${out}" == *"nothing to push"* ]] || { fWhy "an empty publish: ${out}"; exit 1; }
 	) && ok=1
 	((ok))
 }
@@ -1577,4 +1615,4 @@ exit "${failed}"
 ##		- 2026-11-25: A test that stops Miri on an error, and the rest of its
 ##		  module still run.
 ##		- 2026-11-29: Remote sync merges a diverged upstream, and backs out one
-##		  that conflicts.
+##		  that conflicts. Publish commits only the files the run changed.
