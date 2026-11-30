@@ -3308,9 +3308,9 @@ rust::Vec<rust::String> search_steps(Dialog &d) {
 	QListWidget *l = w.resultList();
 	if (l->count() > 0) {
 		const QPoint at = l->visualItemRect(l->item(0)).center();
-		for (const auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
-			QMouseEvent e(type, QPointF(at), QPointF(l->viewport()->mapToGlobal(at)), Qt::LeftButton,
-				type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
+		for (const auto kind : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+			QMouseEvent e(kind, QPointF(at), QPointF(l->viewport()->mapToGlobal(at)), Qt::LeftButton,
+				kind == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
 			QApplication::sendEvent(l->viewport(), &e);
 		}
 		tukzmon::App::processEvents();
