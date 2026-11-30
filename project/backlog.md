@@ -133,12 +133,22 @@ Sorted per the notes in [Template](#template).
 - Decide whether the blur radius rows stay test settings
 	- ID: 2026112913314626
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
+	- Closed reason: Done
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Low
 	- Opened: 20261129-133146
 	- Opened by:
 	- Requirements: BLUR_TEST is on and blur_x defaults to 0.5, so every draw blurs, while the docs and labels still call it a test. Either drop the word test, or turn it off by default.
+	- Estimated effort: Low
+	- Actual effort: Low
+	- Decisions: The blur stays on at 0.5, since 2026111913545113 set that default and the shimmer fix relies on it. So the word test goes: the label is "Blur radius px", the tips, comments and `design.md` Drawing say blur settings, and the constant is `config::BLUR`. Setting ids and paths are unchanged, so saved files read as before. The constant still turns the rows and the blur off.
+	- Test case: none new, a rename and wording change. `config::tests::blur_rows_follow_build` (dfh8a) and `dialog::tests::blur_rows_follow_build` (dfh8b) still cover the constant.
+		- Swept: grep for `BLUR_TEST`, "Test blur" and "test setting" across the repo found no other site.
+	- Verified: the quick gate (format, build, lint, tests, Sanitizers) passed.
+	- Branch: nov29-2026112913314626
+	- Acceptance signoff: Self-closed: mechanical rename and wording.
+	- Closed: 20261129-201800
 
 - Settings window: refresh and search redo work that's fixed for the window's life
 	- ID: 2026112913314613

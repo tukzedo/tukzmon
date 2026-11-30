@@ -544,7 +544,7 @@ impl<const N: usize> Frame<'_, N> {
 				px[at(r)] = pack_alpha(c, back_alpha * left + (1.0 - left));
 			}
 		}
-		// test knobs for the shimmer, off with config::BLUR_TEST
+		// shimmer blur, off with config::BLUR
 		blur_taps(self.look.blur_x * scale as f32, &mut taps.0);
 		blur_taps(self.look.blur_y * scale as f32, &mut taps.1);
 		if taps.0.is_empty() && taps.1.is_empty() {

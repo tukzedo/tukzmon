@@ -1661,7 +1661,7 @@ mod tests {
 		let d = scratch("blur");
 		let dlg = Dialog::open(d.0.join("t.shcl")).unwrap();
 		for id in ["blur_x", "blur_y"] {
-			assert_eq!(dlg.state(id).shown, config::BLUR_TEST, "{id}");
+			assert_eq!(dlg.state(id).shown, config::BLUR, "{id}");
 		}
 		assert_eq!(dlg.state("blur_x").text, "0.5");
 		assert!(dlg.state("net_split").shown);
