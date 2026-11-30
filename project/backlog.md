@@ -22,30 +22,6 @@ This is a product backlog just for pre-v1.0.0 release. After that, bugs, feature
 
 Sorted per the notes in [Template](#template).
 
-- CICD gap: The default, quick and long runs don't end with a publish step
-	- ID: 2026112911490359
-	- Type: Task
-	- Status: Waiting on a full CICD run
-	- Target version: v1.0.0-beta.2
-	- Needs external testing: The next default run by hand. Its Publish step commits only what the run changed, with the message given, and pushes.
-	- Priority|Severity: Avg
-	- Opened: 20261129-114903
-	- Opened by: t00mietum
-	- Parent ID: 2026102416252892
-	- Requirements:
-		- The default run, `--quick` and `--long` end with a step that commits and pushes, with the `--message` text.
-		- It commits only the tracked files the run changed, never another session's edits.
-		- Without `--message` or `--quiet`, the run asks for the message at the start, and Ctrl+C stops it.
-	- Progress log:
-		- A Publish step runs last. It commits the files a step changed that matched HEAD before that step, then syncs again and pushes. Format may change the sources, Demo the gif, and any build `Cargo.lock`.
-		- A blank answer, `--quiet`, or no terminal takes "cicd run". `--no-publish` turns it off. The backlog and merge gate runs never publish.
-		- Verified: dfz63 passes, and failed with the check on edits from before the step taken out. The pipeline's bash tests pass.
-	- Decisions:
-		- A file edited before the step that changed it is left uncommitted, since it may be someone else's work.
-		- New files aren't committed, since no step makes one that belongs in the repo.
-	- Branch: pubstage
-	- Test case: `publish_takes_run_files` (dfz63), in `cicd/tests/guards.bash`.
-
 - Installer script for a direct install
 	- ID: 2026110310450005
 	- Type: Feature
@@ -3492,6 +3468,33 @@ Sorted per the notes in [Template](#template).
 		- Swept: every test in `settings`, `core`, `knobs` and `xfce` that saves. Only df3nh was missing its ignore. Core's history save doesn't fsync its folder.
 	- Acceptance signoff: Self-closed: dfsft failed with dfsfs's ignore taken off, and passes with it. dfsfv passes with the new runner. Under Miri, df3nh passed in 34 minutes and dfsfs was skipped, and the log was kept with each module's time. The quick gate passed.
 	- Closed: 20261125-111900
+
+- CICD gap: The default, quick and long runs don't end with a publish step
+	- ID: 2026112911490359
+	- Type: Task
+	- Status: Closed
+	- Closed reason: Done
+	- Target version: v1.0.0-beta.2
+	- Needs external testing: The next default run by hand. Its Publish step commits only what the run changed, with the message given, and pushes.
+	- Priority|Severity: Avg
+	- Opened: 20261129-114903
+	- Opened by: t00mietum
+	- Parent ID: 2026102416252892
+	- Requirements:
+		- The default run, `--quick` and `--long` end with a step that commits and pushes, with the `--message` text.
+		- It commits only the tracked files the run changed, never another session's edits.
+		- Without `--message` or `--quiet`, the run asks for the message at the start, and Ctrl+C stops it.
+	- Progress log:
+		- A Publish step runs last. It commits the files a step changed that matched HEAD before that step, then syncs again and pushes. Format may change the sources, Demo the gif, and any build `Cargo.lock`.
+		- A blank answer, `--quiet`, or no terminal takes "cicd run". `--no-publish` turns it off. The backlog and merge gate runs never publish.
+		- Verified: dfz63 passes, and failed with the check on edits from before the step taken out. The pipeline's bash tests pass.
+		- Verified: the default run by hand on 2026-11-30 committed only `assets/demo.gif` as "cicd run" (`38169b9`) and pushed it.
+	- Decisions:
+		- A file edited before the step that changed it is left uncommitted, since it may be someone else's work.
+		- New files aren't committed, since no step makes one that belongs in the repo.
+	- Branch: pubstage
+	- Test case: `publish_takes_run_files` (dfz63), in `cicd/tests/guards.bash`.
+	- Closed: 20261130-143500
 
 - CICD gap: The arm64 build is never tested on an arm64 box
 	- ID: 2026112909315898
