@@ -4,6 +4,7 @@
 //! What the settings window shows and does, with no Qt in it. The window
 //! asks this for every row's state after each change.
 
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -39,7 +40,8 @@ pub struct RowState {
 	pub tip: String,
 	/// What a dropdown shows, with " *" on a theme that has changes on top.
 	pub choice: String,
-	/// A dropdown's keys and labels, which change as themes are saved.
+	/// The theme chooser's keys and labels, which change as themes are saved.
+	/// Empty for any other row, whose options are the spec's.
 	pub options: Vec<(String, String)>,
 	/// False while its `shown_when` dropdown is on another key.
 	pub shown: bool,
@@ -101,6 +103,18 @@ pub struct Dialog {
 	watch: Option<Watch>,
 	/// The file that keeps the window's place for the next one, if any.
 	place_file: Option<PathBuf>,
+	/// What the spec's rows imply.
+	layout: Layout,
+}
+
+/// What the spec's rows imply, built on first use, since each refresh and each search key read it. Only a new spec changes it.
+#[derive(Debug, Default)]
+struct Layout {
+	/// The graph list's rows in the default order.
+	graphs: OnceCell<Vec<GraphRow>>,
+	/// As [`Dialog::sections`] gives them.
+	sections: OnceCell<Vec<Option<(&'static str, bool)>>>,
+	search: OnceCell<crate::search::Index>,
 }
 
 /// An open color picker. Its row follows every change, and Cancel puts back
@@ -254,6 +268,7 @@ impl Dialog {
 			session: Session::Local,
 			watch: None,
 			place_file: None,
+			layout: Layout::default(),
 		})
 	}
 
@@ -376,6 +391,7 @@ impl Dialog {
 	fn respec(&mut self) {
 		self.spec = config::spec_with(&self.themes);
 		self.model.spec = Arc::clone(&self.spec);
+		self.layout = Layout::default();
 	}
 
 	// the colors are the theme's own now, so nothing is changed on top of it
@@ -578,7 +594,7 @@ impl Dialog {
 				_ => String::new(),
 			},
 			// the window's side owns its text
-			options: setting.map(|s| s.options.clone()).unwrap_or_default(),
+			options: setting.filter(|s| self.spec.chooser_of(&s.id).is_some()).map(|s| s.options.clone()).unwrap_or_default(),
 			shown: self.shown(id),
 		}
 	}
@@ -679,19 +695,26 @@ impl Dialog {
 	/// its `<name>.show`, `.width`, `.sample`, `.time` and `.vertical` rows,
 	/// so a new graph brings its own row.
 	pub fn graph_rows(&self) -> Vec<GraphRow> {
-		tukzmon_core::graphs::draw_order(&self.saved_order())
-			.into_iter()
-			.filter_map(|name| {
-				let id = |what: &str| self.id_at(&format!("{name}.{what}")).map(str::to_string);
-				Some(GraphRow { name: name.to_string(), show: id("show")?, width: id("width")?, sample: id("sample")?, time: id("time")?, vertical: id("vertical")? })
-			})
-			.collect()
+		let all = self.layout.graphs.get_or_init(|| {
+			tukzmon_core::graphs::draw_order(&[])
+				.into_iter()
+				.filter_map(|name| {
+					let id = |what: &str| self.id_at(&format!("{name}.{what}")).map(str::to_string);
+					Some(GraphRow { name: name.to_string(), show: id("show")?, width: id("width")?, sample: id("sample")?, time: id("time")?, vertical: id("vertical")? })
+				})
+				.collect()
+		});
+		tukzmon_core::graphs::draw_order(&self.saved_order()).into_iter().filter_map(|name| all.iter().find(|g| g.name == name).cloned()).collect()
 	}
 
 	/// For each spec row, the graph whose section it's in, and whether it's
 	/// beside the rest. A section runs from its `graph:` heading to the next one
 	/// or the end of its tab, and `beside: true` applies from its heading on.
-	pub fn sections(&self) -> Vec<Option<(&'static str, bool)>> {
+	pub fn sections(&self) -> &[Option<(&'static str, bool)>] {
+		self.layout.sections.get_or_init(|| self.find_sections())
+	}
+
+	fn find_sections(&self) -> Vec<Option<(&'static str, bool)>> {
 		let mut now: Option<(&'static str, usize, bool)> = None;
 		self.spec
 			.settings
@@ -713,15 +736,19 @@ impl Dialog {
 	/// The graphs with a section, in the graph order, which is how they're
 	/// listed on their tab.
 	pub fn section_order(&self) -> Vec<String> {
-		let have: Vec<&str> = self.sections().into_iter().flatten().map(|(g, _)| g).collect();
+		let have: Vec<&str> = self.sections().iter().flatten().map(|&(g, _)| g).collect();
 		self.graph_rows().into_iter().map(|r| r.name).filter(|n| have.contains(&n.as_str())).collect()
 	}
 
 	/// The settings drawn in the graph list rather than as rows of their
-	/// own, the order included. One call per window, since `graph_rows` scans
-	/// the spec.
+	/// own, the order included. One call per window.
 	pub fn graph_list_ids(&self) -> HashSet<String> {
 		self.graph_rows().into_iter().flat_map(|r| [r.show, r.width, r.sample, r.time, r.vertical]).chain([ORDER.to_string()]).collect()
+	}
+
+	/// What the search box can find.
+	pub(crate) fn search_index(&self) -> &crate::search::Index {
+		self.layout.search.get_or_init(|| crate::search::index(self))
 	}
 
 	/// Moves the graph list's row `from` to `to`, and keeps that as the order.
@@ -843,6 +870,7 @@ impl Dialog {
 		self.saved = fresh.clone();
 		self.model = fresh;
 		self.spec = spec;
+		self.layout = Layout::default();
 		self.saved_themes.clone_from(&themes);
 		self.themes = themes;
 		Ok(())
@@ -1270,7 +1298,7 @@ mod tests {
 		let colors = dlg.spec.tabs.iter().position(|t| t.label == "Colors").unwrap();
 		for name in &names {
 			let mode = dlg.id_at(&format!("{name}.mode")).unwrap();
-			let mine: Vec<(&Setting, bool)> = dlg.spec.settings.iter().zip(&sections).filter_map(|(s, at)| at.filter(|(g, _)| g == name).map(|(_, b)| (s, b))).collect();
+			let mine: Vec<(&Setting, bool)> = dlg.spec.settings.iter().zip(sections).filter_map(|(s, at)| at.filter(|(g, _)| g == name).map(|(_, b)| (s, b))).collect();
 			// one run of rows, all on the one tab, and every one of them this graph's
 			let first = dlg.spec.settings.iter().position(|s| s.id == mine[0].0.id).unwrap();
 			for (i, (s, _)) in mine.iter().enumerate() {
@@ -1286,7 +1314,7 @@ mod tests {
 			assert!(left.iter().any(|id| dlg.spec.get(id).is_some_and(|s| s.control == Control::Color)), "{name}");
 		}
 		// no graph's rows outside its section
-		for (s, at) in dlg.spec.settings.iter().zip(&sections) {
+		for (s, at) in dlg.spec.settings.iter().zip(sections) {
 			if s.tab == colors {
 				assert!(at.is_some(), "{} is in no section", s.id);
 			}

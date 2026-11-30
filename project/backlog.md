@@ -153,7 +153,7 @@ Sorted per the notes in [Template](#template).
 - Settings window: refresh and search redo work that's fixed for the window's life
 	- ID: 2026112913314613
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Low
 	- Opened: 20261129-133146
@@ -163,6 +163,23 @@ Sorted per the notes in [Template](#template).
 		- Every refresh builds the graph rows twice, with a format and a search of the spec per id.
 		- Every keystroke in the search box rebuilds and refolds every findable name.
 		- Heading rows call the full row_state for one bool, and each dropdown sends all its options each refresh, though only the theme chooser's change.
+		- Fixed: the graph list ids, the color sections and the search list are built once and kept, until the spec is replaced. A search still checks which rows are shown and the graph order each time, and each name is folded and split into words once.
+		- Fixed: a heading row asks only whether it is shown. Only the theme chooser sends its options each refresh, and the other dropdowns are filled once, when built.
+		- Verified, release build, denam medians of 50, 3 runs each: a refresh went from 538-546 us (load 9 on 32 cores) to 480-483 us (load 16), and a slider step from 689-693 us to 627-638 us. The graph list and section order went from 34 us to 11 us, the 54 headings from 23 us to 7 us, and a search key from 564-580 us to 327-331 us.
+		- Verified: with every dropdown sending its options again, at load 16, a refresh was 495-508 us and the row states 235-259 us, against 480-483 us and 218-221 us, so that part stays.
+		- Most of what is left of a search key is the matching itself, by letters in order and by typos, over every name.
+	- Closed reason: Done
+	- Estimated effort: Low
+	- Actual effort: Low
+	- Branch: nov29-2026112913314613
+	- Test case: `search::tests::results_follow_the_graph_order` (dfzpc), which fails with the graph order taken when the search list is built. `search::tests::hidden_rows_not_found` (dfxsv) checks rows hidden after the list is built. `bridge::tests::time_refresh_and_slider` (denam) is the timing, and now times the graph list, the headings and a search key too.
+		- Swept: every `row_state` call in `refresh`, every `graph_rows` and `section_order` caller in `qt.cpp` (`buildList`, `refreshList`, `orderSections`), every `self.spec` assignment in `dialog.rs` (`respec` and Apply), every reader of `RowState.options`, and every `sections()` caller.
+	- Acceptance signoff: Self-closed: the quick gate passed, dfzpc failed with the order frozen, and denam was timed before and after.
+	- Closed: 20261129-204203
+	- Decisions:
+		- The graph rows are cached now, which 2026103016201603 chose not to do when the list was 0.15 ms of a 4.5 ms refresh. This item asks for it, and the list was 34 us of a 540 us refresh.
+		- The kept lists are dropped whenever the spec is replaced, as on a theme save or Apply, though only the theme options change then. The next refresh or search builds them again.
+		- Each name keeps its folded text, chars and word spans, since those are fixed too, and they cut a search key from about 390 us to 330 us.
 
 - knobs: smaller fixes from the code fixup
 	- ID: 2026112913314601
