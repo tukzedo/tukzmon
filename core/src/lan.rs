@@ -979,6 +979,7 @@ mod tests {
 	/// should give it, and where each length, type, sequence, and error
 	/// field is.
 	fn rolled_dump(dice: &mut crate::fuzz::Dice, seq: u32) -> (Vec<u8>, Vec<Sent>, Vec<(usize, usize)>) {
+		// pick names its T, since the Nix flake's older rustc takes T as str from the &str it feeds, and the pinned clippy refuses a deref
 		let addrs = ["192.168.1.5", "10.0.0.9", "8.8.8.8", "fe80::1", "2001:db8::5", "fd12::7", "::ffff:192.168.1.9"];
 		let (mut buf, mut sent, mut fields) = (Vec::new(), Vec::new(), Vec::new());
 		for _ in 0..dice.below(12) {
@@ -988,12 +989,12 @@ mod tests {
 				0 | 1 => {
 					let bytes = [dice.next() >> dice.below(64), dice.next() >> dice.below(64)];
 					let segs = [dice.next() as u32, dice.next() as u32];
-					let m = message(dice.pick(&addrs), dice.pick(&addrs), dice.next(), bytes, segs);
+					let m = message(dice.pick::<&str>(&addrs), dice.pick::<&str>(&addrs), dice.next(), bytes, segs);
 					attrs.extend([HEADER + DIAG_MSG, HEADER + DIAG_MSG + 12]);
 					m
 				}
 				2 | 3 => {
-					let dst = ip(dice.pick(&addrs));
+					let dst = ip(dice.pick::<&str>(&addrs));
 					let mut body = vec![0u8; ND_MSG];
 					body[0] = (if dst.is_ipv6() { libc::AF_INET6 } else { libc::AF_INET }) as u8;
 					let octets = match dst {

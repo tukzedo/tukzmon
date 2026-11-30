@@ -11,6 +11,7 @@
   cairo,
   gtk3,
   xfce4-panel,
+  dbus,
   # The build number comes from this time. Nix's own default is 1980.
   sourceDateEpoch ? null,
 }:
@@ -36,6 +37,8 @@ rustPlatform.buildRustPackage {
     pkg-config
     qt6.wrapQtAppsHook
   ];
+  # dbus-daemon, for the lock watch's private bus test (df3qt)
+  nativeCheckInputs = [ dbus ];
   buildInputs = [
     qt6.qtbase
     qt6.qtwayland

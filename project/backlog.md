@@ -22,20 +22,89 @@ This is a product backlog just for pre-v1.0.0 release. After that, bugs, feature
 
 Sorted per the notes in [Template](#template).
 
+- The Nix package's tests fail on df3qt, since the build has no dbus-daemon
+	- ID: 2026112919584750
+	- Type: Bug
+	- Status: Closed
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261129-195847
+	- Opened by:
+	- Related IDs: 2026112919211071
+	- Steps to reproduce: cicd/cicd.bash --backlog-run-quick nix
+	- Incorrect behavior: private_bus_lock_hides_graphs (df3qt) panics, since dbus-daemon isn't found.
+	- Expected behavior: The package's check phase has dbus-daemon, as the cicd image does.
+	- Reproduced: 20261129, in the Nix step once 2026112919211071's compile errors were fixed.
+	- Actual cause: nix/package.nix had no dbus in its check inputs.
+	- Estimated effort: Low
+	- Actual effort: Low
+	- Actual fix: dbus is in nativeCheckInputs.
+	- Closed reason: Done
+	- Origin: 4919ec3 (20261109), which added df3qt. The Nix step hadn't run since. Confirmed.
+	- Test case: df3qt (private_bus_lock_hides_graphs), run by the Nix package build.
+	- Branch: nov29-2026112919211071
+	- Closed: 20261129-200653
+	- Acceptance signoff: Self-closed: df3qt failed in the Nix build before the fix and passes after.
+	- Verified: the Nix step's package build passed every test binary with dbus in nativeCheckInputs.
+	- Swept: the only other program a test starts is sh, which the Nix build has.
+	- Commit: 2054b56
+
+- The plugin keeps a settings read error after the file is fixed, when the fix has the last good read's time and length
+	- ID: 2026112919584732
+	- Type: Bug
+	- Status: Closed
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261129-195847
+	- Opened by:
+	- Related IDs: 2026112919211071
+	- Steps to reproduce: Make the plugin's settings file unreadable, then put back a file with the same length and modified time as the last one it read, as a rewrite within one coarse clock tick gives.
+	- Incorrect behavior: The tip keeps saying it can't read the settings, and the graphs keep the old look.
+	- Expected behavior: Each tick tries the file again until a read works.
+	- Reproduced: 20261129, dena9 failed in the Nix package's tests, and on b23 once the test pinned the fixed file's time to the first one's.
+	- Actual cause: reload_if_changed skipped the read whenever the time and length matched the last good read, failed read or not.
+	- Estimated effort: Low
+	- Actual effort: Low
+	- Actual fix: A failed read now retries each tick whatever the file's time.
+	- Closed reason: Done
+	- Origin: 904f0cc (20261030), which kept the old time until a read works. Confirmed.
+	- Test case: dena9 (unreadable_file_keeps_look), which now gives the fixed file the first one's time and length.
+	- Branch: nov29-2026112919211071
+	- Closed: 20261129-200653
+	- Acceptance signoff: Self-closed: its test failed before the fix and passes after.
+	- Verified: on b23, dena9 failed with the old reload_if_changed and passes with the fix. It passed in the Nix package build too.
+	- Swept: the start-up read already retries each tick through a time no file has. keep.rs's reset mark watch reads no file, so a failed read can't stick there.
+	- Commit: 2054b56
+
 - The Nix package build fails to compile core's lan.rs tests
 	- ID: 2026112919211071
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Avg
 	- Opened: 20261129-192110
 	- Opened by:
-	- Related IDs: 2026112913314639
+	- Related IDs: 2026112913314639, 2026112919584732, 2026112919584750
 	- Steps to reproduce: cicd/cicd.bash --backlog-run-quick nix
 	- Incorrect behavior: The Nix package step fails. The flake's rustc stops on 6 errors in tukzmon-core's lib test, the first an E0277 at core/src/lan.rs:996, `ip(dice.pick(&addrs))`, where it reads T as str. The host's 1.96.0 builds the same tree.
 	- Expected behavior: The Nix package builds and runs the workspace tests.
 	- Reproduced: 20261129, on nov29 with only the cicd edits of 2026112913314639 on top, which don't touch Rust. The same lines are on dev (7f33404).
 	- Possible cause: The nixpkgs the flake locks has an older rustc, which infers the pick's type differently. The lines came in with 7f33404 or 3f4b683.
+	- Closed reason: Done
+	- Origin: d493d1c (20261110), which added the netlink dump fuzz test. The Nix step hadn't run since. Confirmed.
+	- Actual cause: The flake's rustc reads pick's T as str from the &str that ip and message take, and the pinned 1.96.0 builds the same calls. The 6 errors are an E0277 and an E0308 for each of the 3 pick calls on lines 991 and 996.
+	- Actual fix: The 3 calls name T as &str. A plain deref fails the pinned clippy's explicit_auto_deref.
+	- Decisions: pick(&addrs) names its type rather than taking a deref, since the pinned clippy fails on the deref and the flake's rustc fails without it.
+	- Test case: the Nix package step, which compiles and runs every workspace test, df4fp, df4fm and df4fn among them. It has no test ID.
+	- Branch: nov29-2026112919211071
+	- Closed: 20261129-200653
+	- Acceptance signoff: Self-closed: the Nix step failed on these lines before the fix and passes after.
+	- Estimated effort: Low
+	- Actual effort: Low
+	- Verified: cicd/cicd.bash --backlog-run-quick nix failed with the 6 errors before the fix. After it, --backlog-run-quick format build lint test nix passed every step, and the Nix step built the package, passed its 9 test binaries, and loaded and embedded the plugin in xfce4-panel 4.20.7.
+	- Once it compiled, 2 more tests failed in the Nix build, filed and fixed as 2026112919584732 (dena9) and 2026112919584750 (df3qt).
+	- Swept: every other dice.pick call in core/src derefs or destructures its result, or calls a method on it, so none hands a &&T to a &T parameter. settings, xfce and knobs have no pick calls.
+	- Commit: 2054b56
 
 - CICD gap: Most pipeline tests run git under the box's own git config
 	- ID: 2026112913314639

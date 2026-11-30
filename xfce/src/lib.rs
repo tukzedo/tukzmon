@@ -413,10 +413,10 @@ impl Plugin {
 	/// Pick up a save from the settings window.
 	fn reload_if_changed(&mut self) {
 		let t = modified(&self.config);
-		if t == self.config_time {
+		// a failed read tries again each tick, since a fix can leave the old time and length, as a chmod back or a rewrite in the same clock tick does
+		if t == self.config_time && self.unreadable.is_none() {
 			return;
 		}
-		// the time stays old until a read works, since a chmod back doesn't change it
 		let Some(look) = read_look(&self.config, &mut self.unreadable, self.session) else {
 			return;
 		};
@@ -1043,6 +1043,7 @@ mod tests {
 		std::fs::create_dir_all(&dir).unwrap();
 		let own = dir.join("own.shcl");
 		std::fs::write(&own, "cpu:\n\tcolors:\n\t\tuser: \"#123456\"\n").unwrap();
+		let at = std::fs::metadata(&own).unwrap().modified().unwrap();
 		let data = plugin(&dir, &own, &dir.join("history"));
 		// SAFETY: from plugin, and freed below.
 		let p = unsafe { &mut *data.cast::<super::Plugin>() };
@@ -1056,6 +1057,8 @@ mod tests {
 		let failed = p.tip("graphs".into());
 		std::fs::remove_dir(&own).unwrap();
 		std::fs::write(&own, "cpu:\n\tcolors:\n\t\tuser: \"#654321\"\n").unwrap();
+		// the first file's time and length, as a fix within one coarse clock tick gives
+		std::fs::File::options().write(true).open(&own).unwrap().set_modified(at).unwrap();
 		p.reload_if_changed();
 		let fixed = (p.graphs.look()[Which::Cpu].colors[2], p.tip("graphs".into()));
 		p.removed = true;
