@@ -196,6 +196,10 @@
 ##	  cleaned up. The shared build cache is left to docker.
 ##	  Images are left alone while another run is live. The image step stops
 ##	  containers whose run is gone.
+##	- Target: at the end, utility/target-prune.bash removes what an older
+##	  toolchain or Cargo.lock built, in each cargo profile folder under
+##	  target/, the container's included. The current ones' cache stays, and
+##	  a folder a build has locked is left alone. TUKZMON_TARGET_PRUNE=0 skips it.
 ##	- Lint: utility/lint-report.bash reports on the newest lint log, and its
 ##	  --check prints only what's new since the last look.
 ##	- Profiler: utility/flame-report.py reports on the newest flamegraph, and
@@ -1366,6 +1370,26 @@ export TMPDIR="${runTmp}" TEMP="${runTmp}" TMP="${runTmp}"
 ((! keepTemp)) || : > "${runTmp}/keep"
 runStamp="$(fPidStamp "$$")"
 
+## Build output in the repo's target folder from an older toolchain or Cargo.lock, per utility/target-prune.bash. The pinned toolchain counts as current: a unit built now gets the rustc value of an empty crate built with it, and an incremental session its rustc -V.
+fTargetPrune() {
+	local probe="${runTmp}/rustc-probe" want='' hash='' ver='' real=''
+	local -a keep=()
+	[[ -n "${hostTarget:-}" && -d "${hostTarget}" ]] || return 0
+	if [[ "${TUKZMON_TARGET_PRUNE:-1}" == 0 ]]; then fEcho_Clean "target: not pruned, since TUKZMON_TARGET_PRUNE is 0"; return 0; fi
+	if [[ "${hostTarget}" != "${root}/target" ]]; then fEcho_Clean "target: ${hostTarget} isn't this repo's own target folder, so it's left alone"; return 0; fi
+	real="$(realpath -e -- "${hostTarget}")" || return 0
+	want="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' "${root}/rust-toolchain.toml" 2> /dev/null || true)"
+	local -a toolchain=(); [[ -z "${want}" ]] || toolchain=("RUSTUP_TOOLCHAIN=${want}")
+	if mkdir -p -- "${probe}/src" && printf '[package]\nname = "probe"\nversion = "0.0.0"\nedition = "2021"\n\n[workspace]\n' > "${probe}/Cargo.toml" && : > "${probe}/src/lib.rs" \
+		&& (cd "${probe}" && env "${toolchain[@]}" cargo build -q --offline --target-dir "${probe}/target" > /dev/null 2>&1); then
+		hash="$(grep -oh '"rustc":[0-9]*' "${probe}"/target/debug/.fingerprint/*/*.json 2> /dev/null | head -n 1 | cut -d : -f 2 || true)"
+		ver="$(cd "${probe}" && env "${toolchain[@]}" rustc -V 2> /dev/null || true)"
+	fi
+	[[ -z "${hash}" ]] || keep+=(--rustc "${hash}")
+	[[ "${ver}" != "rustc "?* ]] || keep+=(--version "${ver#rustc }")
+	"${here}/utility/target-prune.bash" "${keep[@]}" "${real}" "${root}/Cargo.lock" || fEcho_Clean "target: the prune didn't finish cleanly"
+}
+
 runSaid=0; cleaned=0; ctrTouched=0
 fCleanup() {
 	local stopped=0 kb=''
@@ -1377,6 +1401,7 @@ fCleanup() {
 	fSection "$(fNow): Cleanup"
 	((stopped == 0)) || fEcho_Clean "stopped ${stopped} process(es) still running from this run's temp folder"
 	((! ctrTouched)) || fCtrCleanup
+	fTargetPrune
 	((staleGone == 0)) || fEcho_Clean "removed ${staleGone} stale run folder(s)"
 	if ((keepTemp)); then
 		fEcho_Clean "kept the temp folder: ${runTmp}"
@@ -1769,3 +1794,4 @@ exit 0
 ##		  commits only the files the run changed.
 ##		- 2026-11-29: The arm64 box step installs the arm64 .deb on the arm64
 ##		  test box, with the arm64-box area, and a step can end as a SKIP.
+##		- 2026-11-29: Cleanup prunes what an older toolchain or Cargo.lock built from the target folders.

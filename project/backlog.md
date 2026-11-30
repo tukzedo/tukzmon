@@ -22,10 +22,25 @@ This is a product backlog just for pre-v1.0.0 release. After that, bugs, feature
 
 Sorted per the notes in [Template](#template).
 
+- The Nix package build fails to compile core's lan.rs tests
+	- ID: 2026112919211071
+	- Type: Bug
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Avg
+	- Opened: 20261129-192110
+	- Opened by:
+	- Related IDs: 2026112913314639
+	- Steps to reproduce: cicd/cicd.bash --backlog-run-quick nix
+	- Incorrect behavior: The Nix package step fails. The flake's rustc stops on 6 errors in tukzmon-core's lib test, the first an E0277 at core/src/lan.rs:996, `ip(dice.pick(&addrs))`, where it reads T as str. The host's 1.96.0 builds the same tree.
+	- Expected behavior: The Nix package builds and runs the workspace tests.
+	- Reproduced: 20261129, on nov29 with only the cicd edits of 2026112913314639 on top, which don't touch Rust. The same lines are on dev (7f33404).
+	- Possible cause: The nixpkgs the flake locks has an older rustc, which infers the pick's type differently. The lines came in with 7f33404 or 3f4b683.
+
 - CICD gap: Most pipeline tests run git under the box's own git config
 	- ID: 2026112913314639
 	- Type: Task
-	- Status: Queued
+	- Status: Waiting on automated testing
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Low
 	- Opened: 20261129-133146
@@ -33,6 +48,18 @@ Sorted per the notes in [Template](#template).
 	- Requirements: Every cicd/tests case that makes its own repo calls fGitAlone, as dfz1s and dfz63 do, so hooks, signing and the default branch name have no say.
 	- Progress log:
 		- The Nix check also waits on fixed sleeps for Xvfb and the panel. It should poll for each against a deadline.
+		- Every test in `cicd/tests/guards.bash` that makes a repo, by hand or through `fIdsTree`, now calls `fGitAlone` first, in a subshell: deqrc, df32x, df543, dfen5, dfen6, dezan, dezap, dfz1s and dfz63. `fGitAlone` refuses to run outside a subshell, so it can't reach the tests after it.
+		- Verified: with a global git config that sets a failing pre-commit hook, `init.defaultBranch`, `commit.gpgsign` with `gpg.program=false`, and `user.useConfigOnly`, guards.bash failed df32x, df543, dfen5 and dfen6 before the change, and passes every test after.
+		- Verified: dfzkw failed with `fGitAlone` taken out of dezan, and again with its subshell check taken out.
+		- `cicd/nix/check.bash` now polls for Xvfb's socket, up to 20 s, and for the panel's embed line, up to 30 s, then waits up to 10 s for the panel to quit, in place of its fixed sleeps. Unverified: the Nix step fails earlier, on 2026112919211071.
+	- Needs local test suite run?: `cicd/cicd.bash --backlog-run-quick nix`, for the Xvfb and panel waits, once 2026112919211071 lets the package build
+	- Estimated effort: Low
+	- Actual effort: Low
+	- Decisions: The tests' own `-c user.name` and `commit.gpgsign=false` flags are gone, since `fGitAlone` covers them.
+	- Branch: nov29-2026112913314639
+	- Test case: dfzkw (`own_repos_skip_box_git_config`), which checks that every test that makes a repo calls `fGitAlone`.
+		- Swept: every `git init`, `clone` and `fIdsTree` in `cicd/tests/guards.bash`, the only file under `cicd/tests/`. deqre and deqvn fake git rather than make a repo.
+	- Commit: b7906e4
 
 - Decide whether the blur radius rows stay test settings
 	- ID: 2026112913314626
@@ -283,7 +310,8 @@ Sorted per the notes in [Template](#template).
 - CICD gap: Old build output in the target folders is never pruned
 	- ID: 2026112909315899
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
+	- Closed reason: Done
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Low
 	- Opened: 20261129-093158
@@ -293,6 +321,27 @@ Sorted per the notes in [Template](#template).
 		- At the end of a run, prune what an older toolchain or lockfile built, in each target folder the pipeline builds into. The warm cache for the current ones stays.
 		- The removal goes through a guard that names the one parent it may remove under.
 	- Note: `target/` was 7.6 GB on b23 on 20261129.
+	- Estimated effort: Avg
+	- Actual effort: Avg
+	- Progress log:
+		- Cleanup runs `cicd/utility/target-prune.bash` on the repo's own `target/`. It finds every cargo profile folder under it, the container's included, and removes a build unit when its toolchain isn't current there, when it's a registry crate at a version `Cargo.lock` no longer has, or when a unit it was built against is gone. An incremental folder goes when the rustc in its session header isn't current.
+		- A toolchain is current in a folder when it's the pinned one, built the folder's newest entry, or built anything there in the last 7 days. Cleanup learns the pinned one's values from an empty crate it builds in the run's temp folder.
+		- Its guard removes only a unit's own entry in `.fingerprint/`, `build/`, `deps/`, `examples/` or `incremental/` under the target folder it's given, and refuses a link or a path through one. A profile folder a cargo build has locked is left alone. `TUKZMON_TARGET_PRUNE=0` turns it off.
+		- Verified: on a copy of b23's `target/release`, it removed 223 of 440 units, about 366 MB, and the release build after it compiled nothing. On a copy of `target/debug` with the second toolchain's entries aged past 7 days, 2 runs removed 127 units and 56 incremental folders, about 2.4 GB, and `cargo build --workspace --all-targets` after it compiled nothing.
+		- Verified: `cicd.bash --backlog-run-quick format --no-container`, run from a copy of the repo, printed its line in Cleanup and pruned that copy's `target/`.
+		- Verified: dfzm4 failed with the lockfile rule taken out, with the incremental rule taken out, with the 7 days set to 0, and with the link check taken out.
+		- An early version without the 7-day rule ran on b23's live `target/` through the guards tests that start `cicd.bash` from the checkout, and took the pinned toolchain's units out of `target/debug`. It's cache only, and the next builds put it back. guards.bash now sets `TUKZMON_TARGET_PRUNE=0` for every test, and dfzm4 checks it.
+	- Decisions:
+		- 20261129: A toolchain that built something in a folder in the last 7 days counts as current, so a person's own cargo, such as Debian's 1.96.1 beside the pinned 1.96.0, keeps its cache.
+		- 20261129: A unit built against one that's gone goes too, since cargo would rebuild it anyway.
+		- 20261129: Only the repo's own `target/` is pruned. A `CARGO_TARGET_DIR` elsewhere may be shared with other projects, so it's left alone with a line saying so.
+		- 20261129: An incremental folder of the current toolchain stays even when the unit it served is gone, since its name doesn't say which unit that was.
+	- Branch: nov29-2026112913314639
+	- Test case: dfzm4 (`target_prune_keeps_current`)
+		- Swept: every target folder the pipeline builds into is under `target/`: the host's profiles, `target/clippy`, `target/container/target` and its cross and sanitizer folders. CodeQL, the repro check and the Nix step build in temp folders or a container store, which their runs remove.
+	- Acceptance signoff: Self-closed: its test failed before the fix and passes after, and a build after the prune compiled nothing.
+	- Closed: 20261129-192953
+	- Commit: b7906e4
 
 - Pre-next-cut: Don't error on a config file with values that no longer exist
 	- ID: 2026102913122701

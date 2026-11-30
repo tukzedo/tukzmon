@@ -38,6 +38,8 @@ export NIX_CONFIG
 
 fSay() { printf '%s\n' "$*"; }
 fFail() { printf 'nix check: %s\n' "$*" >&2; exit 1; }
+## fUntil SECONDS CMD...: polls CMD until it passes, or fails once the time is up.
+fUntil() { local end=$((SECONDS + $1)); shift; until "$@"; do ((SECONDS < end)) || return 1; sleep 0.2; done; }
 ## A package from the nixpkgs the flake locks, so the check runs on what the
 ## package was built with.
 fPkg() {
@@ -92,15 +94,18 @@ chmod 700 -- "${home}/run"
 cp -- "${src}/cicd/nix/xfce4-panel.xml" "${home}/.config/xfce4/xfconf/xfce-perchannel-xml/"
 "${xvfb}/bin/Xvfb" :98 -screen 0 1280x800x24 > "${work}/xvfb.log" 2>&1 &
 xvfbPid=$!
-sleep 2
+fXvfbUp() { kill -0 "${xvfbPid}" 2> /dev/null || fFail "Xvfb quit: $(tail -n 5 -- "${work}/xvfb.log")"; [[ -S /tmp/.X11-unix/X98 ]]; }
+fUntil 20 fXvfbUp || fFail "Xvfb on :98 didn't come up in 20 s"
 # shellcheck disable=2016  ## The inner bash expands it.
 env XDG_DATA_DIRS="${sys}/share:${xfconf}/share:${panel}/share" HOME="${home}" XDG_CONFIG_HOME="${home}/.config" \
 	XDG_DATA_HOME="${home}/.local/share" XDG_RUNTIME_DIR="${home}/run" DISPLAY=:98 PATH="${sys}/bin:${panel}/bin:${PATH}" \
 	"${dbus}/bin/dbus-run-session" --config-file="${dbus}/share/dbus-1/session.conf" -- bash -c '
 		PANEL_DEBUG=all xfce4-panel > "$1" 2>&1 &
-		sleep 10
+		panel=$!; end=$((SECONDS + 30))
+		until grep -qE "tukzmon-1: child is embedded" "$1" || ! kill -0 "${panel}" 2> /dev/null; do ((SECONDS < end)) || break; sleep 0.2; done
 		xfce4-panel --quit || true
-		sleep 1' _ "${work}/panel.log" 2> "${work}/session.log" || true
+		end=$((SECONDS + 10))
+		while kill -0 "${panel}" 2> /dev/null && ((SECONDS < end)); do sleep 0.2; done' _ "${work}/panel.log" 2> "${work}/session.log" || true
 kill "${xvfbPid}" 2> /dev/null || true
 want="new module tukzmon, filename=${sys}/lib/xfce4/panel/plugins/libtukzmon.so"
 if ! grep -qF -- "${want}" "${work}/panel.log" || ! grep -qE 'tukzmon-1: child is embedded' "${work}/panel.log"; then
@@ -122,3 +127,4 @@ fSay "store: ${mb} MB"
 ##	History:
 ##		- 2026-10-28: Created, from the rig that first checked the package.
 ##		- 2026-10-30: TUKZMON_JOBS and TUKZMON_NIX_CAP_MB are checked for digits.
+##		- 2026-11-29: Waits for Xvfb and the panel against a deadline, not fixed sleeps.
