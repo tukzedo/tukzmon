@@ -1609,6 +1609,9 @@ mod tests {
 		dlg.set_slider("width", 0.0);
 		assert_eq!(dlg.state("width").number, 24.0);
 		assert!(dlg.set_text("width", "16"));
+		assert_eq!(dlg.state("width").slider, 0.0, "below the slider's reach");
+		assert!(dlg.set_text("sample_ms", "50"));
+		assert_eq!(dlg.state("sample_ms").slider, 0.0, "below the slider's reach");
 		assert!(dlg.set_text("sample_ms", "30000"));
 		assert!(dlg.set_text("border", "10"));
 		assert!(!dlg.set_text("border", "17"));

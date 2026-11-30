@@ -61,7 +61,9 @@ Sorted per the notes in [Template](#template).
 - knobs: smaller fixes from the code fixup
 	- ID: 2026112913314601
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
+		- SilkTerm's copy of knobs still needs the same change, and its window's refresh should read through a `PresetCache`.
+	- Closed reason: Done
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Low
 	- Opened: 20261129-133146
@@ -71,18 +73,43 @@ Sorted per the notes in [Template](#template).
 		- A from_program chooser keeps its value untrimmed, so one with a leading space never matches a preset.
 		- A spec with 2 settings of one id keeps the first and says nothing. It should be an error.
 		- Each value of a from_program group's member builds the whole preset, so a refresh costs the square of the members.
+		- A from_program pick is stored trimmed, and a blank one is refused.
+		- `Spec::finish` refuses a setting id used twice, and a group id used twice.
+		- `Env::preset_shared` gives a program preset behind an `Arc`, and `PresetCache` wraps an `Env` so each preset is built once. `fill_custom`, `lines` and `dump` read through one.
+		- Verified: dfzjq, dfzjr and dfzjs failed before the change, dfzjs with 20 builds for one preset, and pass after it. The quick gate passed.
+	- Decisions:
+		- knobs can't tell when the program's presets change, so it keeps no cache across calls. A caller's refresh wraps its `Env` in a `PresetCache` for that refresh. tukzmon has no from_program group, so its window needs no change.
+		- `Env::preset_shared` has a default that calls `Env::preset`, so an existing `Env` still builds.
+		- A group id used twice is refused too, since `Spec::group` would also keep only the first.
+	- Branch: nov29-2026112913314588
+	- Commit: 67027b6
+	- Test case: `tests::program_pick_trimmed` (dfzjq), `tests::one_id_twice_refused` (dfzjr) and `tests::program_preset_built_once` (dfzjs), in knobs.
+		- Swept: every `preset_of`, `preset_for` and `env.preset` call in knobs, and every `Env` impl in the repo, which are only knobs' tests.
+	- Acceptance signoff: Self-closed: each test failed before the change and passes after.
+	- Closed: 20261129-183600
 
 - A short slider's handle is lost for a value typed below its range
 	- ID: 2026112913314588
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
+		- SilkTerm's copy of knobs still needs the same change.
+	- Closed reason: Done
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Avg
 	- Opened: 20261129-133145
 	- Opened by:
 	- Requirements: A value typed in a short slider's number box below its slider range, such as Width 16 to 22 or Sample ms 50 to 98, puts the handle at its low end.
+	- Actual cause: knobs' `Setting::to_t` took the log of a negative number for a Log slider below its reach, or an Exp slider above it, so the handle position was NaN, and NaN passes through the clamp after it.
+	- Actual fix: `to_t` clamps the value to the slider's range before the math.
 	- Progress log:
 		- knobs' Setting::to_t takes the log of a negative number for a Log or Exp slider, so the handle position is NaN. A clamp to min and max before the math fixes it. knobs is shared, so the same change goes into SilkTerm's copy.
+		- Verified: both tests below failed before the fix, decb5 with a NaN handle for Width 16, and pass after it.
+	- Branch: nov29-2026112913314588
+	- Commit: 9527324
+	- Test case: `tests::handle_at_the_end_past_its_range` (dfzjp) in knobs, for every scale of the demo spec's sliders, and `dialog::tests::box_exceeds_slider_range` (decb5), which now checks the handle for Width 16 and Sample ms 50.
+		- Swept: every `ln` and `log` call in knobs, core, settings and xfce. Only `to_t` reads a slider's range, and `from_t` already clamps.
+	- Acceptance signoff: Self-closed: its tests failed before the fix and pass after.
+	- Closed: 20261129-183500
 
 - CICD gap: The default, quick and long runs don't end with a publish step
 	- ID: 2026112911490359
