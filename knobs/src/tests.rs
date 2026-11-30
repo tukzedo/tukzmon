@@ -424,6 +424,19 @@ fn slider_scales_and_detents() {
 	assert_eq!(idle.snap_t(hour + 0.1, 0.02), hour + 0.1);
 }
 
+// Test ID: dfzjp
+#[test]
+#[cfg_attr(miri, ignore = "too slow under Miri")]
+fn handle_at_the_end_past_its_range() {
+	let m = demo();
+	for id in ["ease_in", "ramp_down", "blur", "idle_min", "line_height"] {
+		let s = m.spec.at(id);
+		for (v, want) in [(s.min - 1000.0, 0.0), (s.min - 1.5, 0.0), (s.max + 1.5, 1.0), (s.max + 1000.0, 1.0)] {
+			assert_eq!(s.to_t(v), want, "{id} {:?} at {v}", s.scale);
+		}
+	}
+}
+
 // Test ID: ddqq9
 #[test]
 #[cfg_attr(miri, ignore = "too slow under Miri")]
@@ -535,6 +548,67 @@ fn code_spec_checked() {
 	let errs = broken.finish().err().unwrap_or_default().join("\n");
 	assert!(errs.contains("gate nothing"), "{errs}");
 	assert!(errs.contains("no presets"), "{errs}");
+}
+
+// Test ID: dfzjq
+#[test]
+fn program_pick_trimmed() {
+	let mut m = shop();
+	let dark = Shop { dark: true };
+	m.set("theme", &text(" amber\t"), &dark);
+	assert_eq!(m.value("theme", &dark), text("amber"));
+	assert_eq!(m.shown_choice("theme", &dark), "Amber");
+	assert_eq!(m.value("bg", &dark), text("#201000"));
+	assert!(m.spec.valid(m.spec.at("theme"), &text("  ")).is_err(), "blank isn't a pick");
+}
+
+// Test ID: dfzjr
+#[test]
+fn one_id_twice_refused() {
+	let mut twice = (*shop().spec).clone();
+	twice.settings.push(plain("opener", Kind::Text, "links.other", text("")));
+	twice.groups.push(twice.groups[0].clone());
+	let errs = twice.finish().err().unwrap_or_default().join("\n");
+	assert!(errs.contains("opener: that id is another setting's too"), "{errs}");
+	assert!(errs.contains("group theme: that id is another group's too"), "{errs}");
+}
+
+// A program whose presets are counted as they're built.
+struct Counted {
+	shop: Shop,
+	builds: std::cell::Cell<usize>,
+}
+
+impl Env for Counted {
+	fn rule(&self, name: &str) -> Option<Value> {
+		self.shop.rule(name)
+	}
+	fn preset(&self, group: &str, key: &str) -> Option<Preset> {
+		self.builds.set(self.builds.get() + 1);
+		self.shop.preset(group, key)
+	}
+}
+
+// Test ID: dfzjs
+#[test]
+fn program_preset_built_once() {
+	let mut m = shop();
+	let bare = Counted { shop: Shop { dark: true }, builds: 0.into() };
+	m.set("bg", &text("#123456"), &bare);
+	m.fill_custom("theme", &bare);
+	bare.builds.set(0);
+	let cache = PresetCache::new(&bare);
+	for _ in 0..4 {
+		for id in ["theme", "bg", "opener"] {
+			let _ = (m.value(id, &cache), m.source(id, &cache), m.can_reset(id, &cache), m.shown_choice(id, &cache));
+		}
+	}
+	assert_eq!(bare.builds.get(), 1, "one key asked for");
+	assert_eq!(m.value("bg", &cache), m.value("bg", &bare), "the same answer");
+	assert_eq!(cache.preset("theme", "silk").map(|p| p.label), Some("SilkTerm".into()));
+	bare.builds.set(0);
+	let _ = m.dump(&bare);
+	assert_eq!(bare.builds.get(), 1, "a dump builds each preset once");
 }
 
 // Test ID: dfek0

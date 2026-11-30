@@ -131,9 +131,10 @@ pub mod ffi {
 		tip: String,
 		/// What a dropdown shows.
 		choice: String,
-		/// A dropdown's keys, which change as themes are saved.
+		/// The theme chooser's keys, which change as themes are saved. Empty for
+		/// any other row, whose keys are its `RowInfo`'s.
 		options: Vec<String>,
-		/// What a dropdown shows for each key.
+		/// What the theme chooser shows for each key.
 		option_labels: Vec<String>,
 		/// False while its `shown_when` dropdown is on another key.
 		shown: bool,
@@ -205,6 +206,7 @@ pub mod ffi {
 		fn dialog_tabs(d: &Dialog) -> Vec<TabInfo>;
 		fn dialog_rows(d: &Dialog) -> Vec<RowInfo>;
 		fn row_state(d: &Dialog, id: &str) -> RowState;
+		fn row_shown(d: &Dialog, id: &str) -> bool;
 		fn set_bool(d: &mut Dialog, id: &str, on: bool);
 		fn set_number(d: &mut Dialog, id: &str, v: f64);
 		fn set_slider(d: &mut Dialog, id: &str, t: f64);
@@ -525,13 +527,17 @@ fn control_kind(s: &knobs::Setting) -> Option<ffi::ControlKind> {
 // copied, as in dialog_tabs
 fn dialog_rows(d: &Dialog) -> Vec<ffi::RowInfo> {
 	let listed = d.graph_list_ids();
-	d.spec().settings.iter().zip(d.sections()).filter_map(|(s, section)| Some((s, section, control_kind(s)?))).map(|(s, section, control)| ffi::RowInfo { id: s.id.clone(), label: s.label.clone(), tab: s.tab as i32, control, whole: s.kind == knobs::Kind::Int, min: s.min, max: s.max, options: s.options.iter().map(|(k, _)| k.clone()).collect(), option_labels: s.options.iter().map(|(_, l)| l.clone()).collect(), indent: i32::from(s.indent.steps()), section: section.map_or_else(String::new, |(g, _)| g.to_string()), beside: section.is_some_and(|(_, b)| b), same_line: tukzmon_core::config::same_line(&s.id), line_label: tukzmon_core::config::line_label(&s.id).unwrap_or_default().to_string(), chooser: d.spec().chooser_of(&s.id).is_some(), in_list: listed.contains(&s.id) }).collect()
+	d.spec().settings.iter().zip(d.sections().iter().copied()).filter_map(|(s, section)| Some((s, section, control_kind(s)?))).map(|(s, section, control)| ffi::RowInfo { id: s.id.clone(), label: s.label.clone(), tab: s.tab as i32, control, whole: s.kind == knobs::Kind::Int, min: s.min, max: s.max, options: s.options.iter().map(|(k, _)| k.clone()).collect(), option_labels: s.options.iter().map(|(_, l)| l.clone()).collect(), indent: i32::from(s.indent.steps()), section: section.map_or_else(String::new, |(g, _)| g.to_string()), beside: section.is_some_and(|(_, b)| b), same_line: tukzmon_core::config::same_line(&s.id), line_label: tukzmon_core::config::line_label(&s.id).unwrap_or_default().to_string(), chooser: d.spec().chooser_of(&s.id).is_some(), in_list: listed.contains(&s.id) }).collect()
 }
 
 fn row_state(d: &Dialog, id: &str) -> ffi::RowState {
 	let s = d.state(id);
 	let (options, option_labels) = s.options.into_iter().unzip();
 	ffi::RowState { text: s.text, on: s.on, number: s.number, slider: s.slider, can_reset: s.can_reset, counts: s.counts, tip: s.tip, choice: s.choice, shown: s.shown, options, option_labels }
+}
+
+fn row_shown(d: &Dialog, id: &str) -> bool {
+	d.shown(id)
 }
 
 fn set_bool(d: &mut Dialog, id: &str, on: bool) {
@@ -1971,7 +1977,36 @@ mod tests {
 				std::hint::black_box(dialog_rows(&d));
 			}
 			let built = start.elapsed().as_secs_f64() * 1e6 / times as f64;
-			println!("refresh {:.0} us, slider step {:.0} us, row_state for {} rows {states:.0} us, dialog_rows {built:.0} us (medians of {times})", median_of(t[..times].to_vec()), median_of(t[times..].to_vec()), rows.len());
+			let start = std::time::Instant::now();
+			for _ in 0..times {
+				std::hint::black_box((graph_rows(&d), section_order(&d)));
+			}
+			let list = start.elapsed().as_secs_f64() * 1e6 / times as f64;
+			let heads: Vec<&ffi::RowInfo> = rows.iter().filter(|r| r.control == ffi::ControlKind::Heading).collect();
+			let start = std::time::Instant::now();
+			for _ in 0..times {
+				for r in &heads {
+					std::hint::black_box(row_state(&d, &r.id));
+				}
+			}
+			let head_states = start.elapsed().as_secs_f64() * 1e6 / times as f64;
+			let start = std::time::Instant::now();
+			for _ in 0..times {
+				for r in &heads {
+					std::hint::black_box(row_shown(&d, &r.id));
+				}
+			}
+			let head_shown = start.elapsed().as_secs_f64() * 1e6 / times as f64;
+			// as typed, a letter at a time
+			let typed = "background";
+			let start = std::time::Instant::now();
+			for _ in 0..times {
+				for n in 1..=typed.len() {
+					std::hint::black_box(search_hits(&d, &typed[..n]));
+				}
+			}
+			let key = start.elapsed().as_secs_f64() * 1e6 / (times * typed.len()) as f64;
+			println!("refresh {:.0} us, slider step {:.0} us, row_state for {} rows {states:.0} us, dialog_rows {built:.0} us, graph list and section order {list:.1} us, row_state for {} headings {head_states:.1} us or row_shown {head_shown:.1} us, search per key {key:.0} us (medians of {times})", median_of(t[..times].to_vec()), median_of(t[times..].to_vec()), rows.len(), heads.len());
 		});
 	}
 

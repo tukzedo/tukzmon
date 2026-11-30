@@ -11,7 +11,7 @@
 #![allow(clippy::must_use_candidate)]
 #![warn(missing_docs)]
 
-use std::borrow::Cow;
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 use std::sync::Arc;
@@ -434,6 +434,17 @@ impl Spec {
 
 	fn check_links(&self) -> Vec<String> {
 		let mut errs = Vec::new();
+		// the index keeps the first of an id, so a second would never be read
+		for (i, s) in self.settings.iter().enumerate() {
+			if self.index.get(&s.id) != Some(&i) {
+				errs.push(format!("{}: that id is another setting's too", s.id));
+			}
+		}
+		for (i, g) in self.groups.iter().enumerate() {
+			if self.groups.iter().position(|o| o.id == g.id) != Some(i) {
+				errs.push(format!("group {}: that id is another group's too", g.id));
+			}
+		}
 		// shcl folds case, so A.b and a.b would be one key in the file
 		let mut paths: BTreeMap<(String, Store), &str> = BTreeMap::new();
 		for s in &self.settings {
@@ -650,8 +661,8 @@ impl Spec {
 					Ok(Value::Text(k.clone()))
 				} else if chooser.is_some() && word.eq_ignore_ascii_case(CUSTOM) {
 					Ok(Value::Text(CUSTOM.to_string()))
-				} else if chooser.is_some_and(|g| matches!(g.presets, Presets::FromProgram) && !t.is_empty()) {
-					Ok(v.clone())
+				} else if chooser.is_some_and(|g| matches!(g.presets, Presets::FromProgram) && !word.is_empty()) {
+					Ok(Value::Text(word.to_string()))
 				} else {
 					Err(format!("{t} isn't one of the choices"))
 				}
@@ -826,6 +837,8 @@ impl Setting {
 		if span <= 0.0 {
 			return 0.0;
 		}
+		// a box can take more than its slider does, and past the ends the log is NaN
+		let v = v.clamp(self.min, self.max);
 		let t = match self.scale {
 			Scale::Linear => (v - self.min) / span,
 			Scale::Log => (1.0 + v - self.min).ln() / (1.0 + span).ln(),
@@ -861,6 +874,45 @@ pub trait Env {
 	/// A preset of a group that has the program's own.
 	fn preset(&self, _group: &str, _key: &str) -> Option<Preset> {
 		None
+	}
+	/// [`Env::preset`], shared. Each member's value reads its group's whole preset, so a refresh that builds one per call costs the square of the members. [`PresetCache`] builds each once.
+	fn preset_shared(&self, group: &str, key: &str) -> Option<Arc<Preset>> {
+		self.preset(group, key).map(Arc::new)
+	}
+}
+
+/// An [`Env`] that builds each of the program's presets once, for a run of calls that read many members, such as a window's refresh. The program's presets can change between runs, so make a new one for each.
+pub struct PresetCache<'a> {
+	env: &'a dyn Env,
+	// few groups and keys, so a list
+	built: RefCell<Vec<Built>>,
+}
+
+// group, key, and what the program gave for them
+type Built = (String, String, Option<Arc<Preset>>);
+
+impl<'a> PresetCache<'a> {
+	/// Nothing built yet.
+	pub fn new(env: &'a dyn Env) -> PresetCache<'a> {
+		PresetCache { env, built: RefCell::new(Vec::new()) }
+	}
+}
+
+impl Env for PresetCache<'_> {
+	fn rule(&self, name: &str) -> Option<Value> {
+		self.env.rule(name)
+	}
+	fn preset(&self, group: &str, key: &str) -> Option<Preset> {
+		self.preset_shared(group, key).map(|p| (*p).clone())
+	}
+	fn preset_shared(&self, group: &str, key: &str) -> Option<Arc<Preset>> {
+		let hit = self.built.borrow().iter().find(|(g, k, _)| g == group && k == key).map(|(.., p)| p.clone());
+		if let Some(p) = hit {
+			return p;
+		}
+		let p = self.env.preset_shared(group, key);
+		self.built.borrow_mut().push((group.to_string(), key.to_string(), p.clone()));
+		p
 	}
 }
 
@@ -953,14 +1005,30 @@ impl PartialEq for Model {
 	}
 }
 
+// A preset the spec lists, or one the program built.
+enum Found<'a> {
+	Listed(&'a Preset),
+	Built(Arc<Preset>),
+}
+
+impl std::ops::Deref for Found<'_> {
+	type Target = Preset;
+	fn deref(&self) -> &Preset {
+		match self {
+			Found::Listed(p) => p,
+			Found::Built(p) => p,
+		}
+	}
+}
+
 // A preset by key, from the spec or from the program. Custom gives None.
-fn preset_of<'a>(g: &'a Group, key: &str, env: &dyn Env) -> Option<Cow<'a, Preset>> {
+fn preset_of<'a>(g: &'a Group, key: &str, env: &dyn Env) -> Option<Found<'a>> {
 	if key == CUSTOM {
 		return None;
 	}
 	match g.presets {
-		Presets::FromProgram => env.preset(&g.id, key).map(Cow::Owned),
-		Presets::Listed(_) => g.preset(key).map(Cow::Borrowed),
+		Presets::FromProgram => env.preset_shared(&g.id, key).map(Found::Built),
+		Presets::Listed(_) => g.preset(key).map(Found::Listed),
 	}
 }
 
@@ -1042,7 +1110,7 @@ impl Model {
 	}
 
 	// The preset a group member follows, when it isn't Custom.
-	fn preset_for<'a>(&'a self, s: &Setting, env: &dyn Env) -> Option<(String, Cow<'a, Preset>)> {
+	fn preset_for<'a>(&'a self, s: &Setting, env: &dyn Env) -> Option<(String, Found<'a>)> {
 		let g = self.spec.group(s.group.as_deref()?)?;
 		let key = self.chosen(&g.id, env);
 		preset_of(g, &key, env).map(|p| (key, p))
@@ -1405,9 +1473,10 @@ impl Model {
 		if members.iter().any(|m| self.values.own.contains_key(m)) {
 			return;
 		}
+		let env = PresetCache::new(env);
 		// the preset's own values rather than what a rule shows over them
 		for m in members {
-			let v = self.base(self.spec.at(m), env);
+			let v = self.base(self.spec.at(m), &env);
 			self.values.own.insert(m.clone(), v);
 		}
 	}
@@ -1418,6 +1487,7 @@ impl Model {
 	/// temporary preset hides them. A group member's own value is its Custom
 	/// one, so it always stays put.
 	pub fn lines(&self, env: &dyn Env) -> Lines {
+		let env = &PresetCache::new(env);
 		let mut out = Lines::default();
 		for s in &self.spec.settings {
 			if s.store == Store::State {
@@ -1530,6 +1600,7 @@ impl Model {
 
 	/// A line per setting with its value and where it came from, for logs.
 	pub fn dump(&self, env: &dyn Env) -> String {
+		let env = &PresetCache::new(env);
 		let mut out = String::new();
 		for s in &self.spec.settings {
 			if s.control == Control::Heading {

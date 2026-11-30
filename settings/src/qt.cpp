@@ -2582,9 +2582,13 @@ private:
 					set_text(d, r.id(), r.keys[size_t(i)]);
 				refresh();
 			});
-			if (!r.info.chooser)
-				return r.combo;
-			return themeButtons(r.combo);
+			if (r.info.chooser)
+				return themeButtons(r.combo);
+			for (size_t i = 0; i < r.info.options.size(); i++) {
+				r.combo->addItem(qs(r.info.option_labels[i]));
+				r.keys.push_back(std::string(r.info.options[i]));
+			}
+			return r.combo;
 		}
 		// a heading is drawn by placeRow, and has no control
 		case ControlKind::Heading:
@@ -2756,7 +2760,7 @@ private:
 		for (auto &rp : rows) {
 			Row &r = *rp;
 			if (r.head) {
-				const bool shown = row_state(d, r.info.id).shown;
+				const bool shown = row_shown(d, r.info.id);
 				r.head->setVisible(shown);
 				r.rule->setVisible(shown);
 				if (r.gap >= 0 && !(shown && r.sided))
@@ -2801,19 +2805,23 @@ private:
 			}
 			if (r.combo) {
 				const QSignalBlocker b(r.combo);
-				std::vector<std::string> keys;
-				for (auto &k : st.options)
-					keys.push_back(std::string(k));
-				if (keys != r.keys) {
-					r.keys = keys;
-					r.combo->clear();
-					for (auto &l : st.option_labels)
-						r.combo->addItem(qs(l));
+				// only the theme chooser's options change, as themes are saved, and the rest were filled at build
+				const auto &labels = r.info.chooser ? st.option_labels : r.info.option_labels;
+				if (r.info.chooser) {
+					std::vector<std::string> keys;
+					for (auto &k : st.options)
+						keys.push_back(std::string(k));
+					if (keys != r.keys) {
+						r.keys = keys;
+						r.combo->clear();
+						for (const auto &l : labels)
+							r.combo->addItem(qs(l));
+					}
 				}
 				for (size_t i = 0; i < r.keys.size(); i++) {
 					const bool on = QString::fromStdString(r.keys[i]) == text;
 					// a theme with changes on top says "Name *"
-					r.combo->setItemText(int(i), on && !st.choice.empty() ? qs(st.choice) : qs(st.option_labels[i]));
+					r.combo->setItemText(int(i), on && !st.choice.empty() ? qs(st.choice) : qs(labels[i]));
 					if (on)
 						r.combo->setCurrentIndex(int(i));
 				}

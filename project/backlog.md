@@ -22,68 +22,6 @@ This is a product backlog just for pre-v1.0.0 release. After that, bugs, feature
 
 Sorted per the notes in [Template](#template).
 
-- CICD gap: Most pipeline tests run git under the box's own git config
-	- ID: 2026112913314639
-	- Type: Task
-	- Status: Queued
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Low
-	- Opened: 20261129-133146
-	- Opened by:
-	- Requirements: Every cicd/tests case that makes its own repo calls fGitAlone, as dfz1s and dfz63 do, so hooks, signing and the default branch name have no say.
-	- Progress log:
-		- The Nix check also waits on fixed sleeps for Xvfb and the panel. It should poll for each against a deadline.
-
-- Decide whether the blur radius rows stay test settings
-	- ID: 2026112913314626
-	- Type: Task
-	- Status: Queued
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Low
-	- Opened: 20261129-133146
-	- Opened by:
-	- Requirements: BLUR_TEST is on and blur_x defaults to 0.5, so every draw blurs, while the docs and labels still call it a test. Either drop the word test, or turn it off by default.
-
-- Settings window: refresh and search redo work that's fixed for the window's life
-	- ID: 2026112913314613
-	- Type: Task
-	- Status: Queued
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Low
-	- Opened: 20261129-133146
-	- Opened by:
-	- Requirements: Measure with denam first, then cache what doesn't change, and keep what moves the number.
-	- Progress log:
-		- Every refresh builds the graph rows twice, with a format and a search of the spec per id.
-		- Every keystroke in the search box rebuilds and refolds every findable name.
-		- Heading rows call the full row_state for one bool, and each dropdown sends all its options each refresh, though only the theme chooser's change.
-
-- knobs: smaller fixes from the code fixup
-	- ID: 2026112913314601
-	- Type: Task
-	- Status: Queued
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Low
-	- Opened: 20261129-133146
-	- Opened by:
-	- Requirements: Each fix goes into SilkTerm's copy too, so the 2 stay byte-identical.
-	- Progress log:
-		- A from_program chooser keeps its value untrimmed, so one with a leading space never matches a preset.
-		- A spec with 2 settings of one id keeps the first and says nothing. It should be an error.
-		- Each value of a from_program group's member builds the whole preset, so a refresh costs the square of the members.
-
-- A short slider's handle is lost for a value typed below its range
-	- ID: 2026112913314588
-	- Type: Bug
-	- Status: Queued
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Avg
-	- Opened: 20261129-133145
-	- Opened by:
-	- Requirements: A value typed in a short slider's number box below its slider range, such as Width 16 to 22 or Sample ms 50 to 98, puts the handle at its low end.
-	- Progress log:
-		- knobs' Setting::to_t takes the log of a negative number for a Log or Exp slider, so the handle position is NaN. A clamp to min and max before the math fixes it. knobs is shared, so the same change goes into SilkTerm's copy.
-
 - CICD gap: The default, quick and long runs don't end with a publish step
 	- ID: 2026112911490359
 	- Type: Task
@@ -211,39 +149,9 @@ Sorted per the notes in [Template](#template).
 		- 20261125: shcl's `sync_dir` fsyncs the folder after each save. Miri can't, and ends the test binary rather than returning an error, so every test that saves through shcl is ignored under Miri. shcl's `dev` still has it. The draft gates it on `not(miri)`, as shcl's `open_no_wait` already is.
 		- Answer 20261125: yes, file it. Filed in shcl's backlog as 2026112517280964, with the draft copied to shcl's private upstream folder as `tukzmon-2026112510392174/`.
 		- 20261127: Held for a shcl release with its 2026112517280964, which closed for v3.0.0-beta.2. The newest tag is still v3.0.0-beta1, which tukzmon pins.
+		- Held for a shcl release past v3.0.0-beta1.
 	- Decisions:
 		- 20261125: the 33 tests stay as they are until then. They run natively and skip only under Miri, so commenting them out would only drop their native runs.
-
-- CICD gap: The arm64 build is never tested on an arm64 box
-	- ID: 2026112909315898
-	- Type: Task
-	- Status: Queued
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Avg
-	- Opened: 20261129-093158
-	- Opened by: t00mietum
-	- Parent ID: 2026102416252898
-	- Related IDs: 2026110310450006
-	- Requirements:
-		- A pipeline step installs the arm64 `.deb` on the arm64 test box, checks that the panel loads the plugin, and opens the settings window. Then it puts the box's packages back as it found them.
-		- It takes the host lock for the box while it runs, and puts the VM back the way it was found.
-		- A box that isn't there is a SKIP, and `--no-remote` turns the step off.
-		- It goes in the default run if it fits the 30 minute target, and in `--long` if it doesn't.
-	- Note: The same check was run by hand for 2026110310450006 on 20261119. Notes on it are in detail_backlog.md under this item's ID.
-
-- CICD gap: Old build output in the target folders is never pruned
-	- ID: 2026112909315899
-	- Type: Task
-	- Status: Queued
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Low
-	- Opened: 20261129-093158
-	- Opened by: t00mietum
-	- Parent ID: 2026102416252898
-	- Requirements:
-		- At the end of a run, prune what an older toolchain or lockfile built, in each target folder the pipeline builds into. The warm cache for the current ones stays.
-		- The removal goes through a guard that names the one parent it may remove under.
-	- Note: `target/` was 7.6 GB on b23 on 20261129.
 
 - Pre-next-cut: Don't error on a config file with values that no longer exist
 	- ID: 2026102913122701
@@ -2552,6 +2460,59 @@ Sorted per the notes in [Template](#template).
 	- Test case: None, since it was a question about the code layout.
 	- Closed: 20261019-162817
 
+- The Nix package build fails to compile core's lan.rs tests
+	- ID: 2026112919211071
+	- Type: Bug
+	- Status: Closed
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Avg
+	- Opened: 20261129-192110
+	- Opened by:
+	- Related IDs: 2026112913314639, 2026112919584732, 2026112919584750
+	- Steps to reproduce: cicd/cicd.bash --backlog-run-quick nix
+	- Incorrect behavior: The Nix package step fails. The flake's rustc stops on 6 errors in tukzmon-core's lib test, the first an E0277 at core/src/lan.rs:996, `ip(dice.pick(&addrs))`, where it reads T as str. The host's 1.96.0 builds the same tree.
+	- Expected behavior: The Nix package builds and runs the workspace tests.
+	- Reproduced: 20261129, on nov29 with only the cicd edits of 2026112913314639 on top, which don't touch Rust. The same lines are on dev (7f33404).
+	- Possible cause: The nixpkgs the flake locks has an older rustc, which infers the pick's type differently. The lines came in with 7f33404 or 3f4b683.
+	- Closed reason: Done
+	- Origin: d493d1c (20261110), which added the netlink dump fuzz test. The Nix step hadn't run since. Confirmed.
+	- Actual cause: The flake's rustc reads pick's T as str from the &str that ip and message take, and the pinned 1.96.0 builds the same calls. The 6 errors are an E0277 and an E0308 for each of the 3 pick calls on lines 991 and 996.
+	- Actual fix: The 3 calls name T as &str. A plain deref fails the pinned clippy's explicit_auto_deref.
+	- Decisions: pick(&addrs) names its type rather than taking a deref, since the pinned clippy fails on the deref and the flake's rustc fails without it.
+	- Test case: the Nix package step, which compiles and runs every workspace test, df4fp, df4fm and df4fn among them. It has no test ID.
+	- Branch: nov29-2026112919211071
+	- Closed: 20261129-200653
+	- Acceptance signoff: Self-closed: the Nix step failed on these lines before the fix and passes after.
+	- Estimated effort: Low
+	- Actual effort: Low
+	- Verified: cicd/cicd.bash --backlog-run-quick nix failed with the 6 errors before the fix. After it, --backlog-run-quick format build lint test nix passed every step, and the Nix step built the package, passed its 9 test binaries, and loaded and embedded the plugin in xfce4-panel 4.20.7.
+	- Once it compiled, 2 more tests failed in the Nix build, filed and fixed as 2026112919584732 (dena9) and 2026112919584750 (df3qt).
+	- Swept: every other dice.pick call in core/src derefs or destructures its result, or calls a method on it, so none hands a &&T to a &T parameter. settings, xfce and knobs have no pick calls.
+	- Commit: 2054b56
+
+- A short slider's handle is lost for a value typed below its range
+	- ID: 2026112913314588
+	- Type: Bug
+	- Status: Closed
+		- SilkTerm's copy of knobs still needs the same change.
+	- Closed reason: Done
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Avg
+	- Opened: 20261129-133145
+	- Opened by:
+	- Requirements: A value typed in a short slider's number box below its slider range, such as Width 16 to 22 or Sample ms 50 to 98, puts the handle at its low end.
+	- Actual cause: knobs' `Setting::to_t` took the log of a negative number for a Log slider below its reach, or an Exp slider above it, so the handle position was NaN, and NaN passes through the clamp after it.
+	- Actual fix: `to_t` clamps the value to the slider's range before the math.
+	- Progress log:
+		- knobs' Setting::to_t takes the log of a negative number for a Log or Exp slider, so the handle position is NaN. A clamp to min and max before the math fixes it. knobs is shared, so the same change goes into SilkTerm's copy.
+		- Verified: both tests below failed before the fix, decb5 with a NaN handle for Width 16, and pass after it.
+	- Branch: nov29-2026112913314588
+	- Commit: 9527324
+	- Test case: `tests::handle_at_the_end_past_its_range` (dfzjp) in knobs, for every scale of the demo spec's sliders, and `dialog::tests::box_exceeds_slider_range` (decb5), which now checks the handle for Width 16 and Sample ms 50.
+		- Swept: every `ln` and `log` call in knobs, core, settings and xfce. Only `to_t` reads a slider's range, and `from_t` already clamps.
+	- Acceptance signoff: Self-closed: its tests failed before the fix and pass after.
+	- Closed: 20261129-183500
+
 - The 2 GPU graphs aren't available with integrated Intel graphics
 	- ID: 2026110920595600
 	- Type: Bug
@@ -3531,6 +3492,44 @@ Sorted per the notes in [Template](#template).
 		- Swept: every test in `settings`, `core`, `knobs` and `xfce` that saves. Only df3nh was missing its ignore. Core's history save doesn't fsync its folder.
 	- Acceptance signoff: Self-closed: dfsft failed with dfsfs's ignore taken off, and passes with it. dfsfv passes with the new runner. Under Miri, df3nh passed in 34 minutes and dfsfs was skipped, and the log was kept with each module's time. The quick gate passed.
 	- Closed: 20261125-111900
+
+- CICD gap: The arm64 build is never tested on an arm64 box
+	- ID: 2026112909315898
+	- Type: Task
+	- Status: Closed
+	- Closed reason: Done
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Avg
+	- Opened: 20261129-093158
+	- Opened by: t00mietum
+	- Parent ID: 2026102416252898
+	- Related IDs: 2026110310450006
+	- Requirements:
+		- A pipeline step installs the arm64 `.deb` on the arm64 test box, checks that the panel loads the plugin, and opens the settings window. Then it puts the box's packages back as it found them.
+		- It takes the host lock for the box while it runs, and puts the VM back the way it was found.
+		- A box that isn't there is a SKIP, and `--no-remote` turns the step off.
+		- It goes in the default run if it fits the 30 minute target, and in `--long` if it doesn't.
+	- Note: The same check was run by hand for 2026110310450006 on 20261119. Notes on it are in detail_backlog.md under this item's ID.
+	- Actual effort: Avg
+	- Progress log:
+		- An arm64 box step after Packages installs the arm64 `.deb` on the box named in `cicd/config.bash`, through `cicd/utility/arm64-box.bash`, under the wrap of the script `VM_STATE` names. The panel has to load the plugin and keep running, `tukzmon-settings --snapshot` has to save its pictures, and after the purge the box's package list has to match the one from before.
+		- It runs in the default run, `--long`, `--backlog-run-full` and `--merge-gate`, and with the new `arm64-box` area, which builds the packages too. `--no-remote` and `--quick` leave it off.
+		- A step can now end as a SKIP, on its step line and in a list at the end of the run. The step skips with no `VM_STATE`, a box that won't come up or answer ssh, or one held past `ARM64_BOX_WAIT`.
+		- Verified: `--backlog-run-quick arm64-box` with `VM_STATE` set passed on vmDebARM64, with the `.deb` built in that run. apt's install, which added 36 packages with the test tools, took 70 s, the panel loaded the module, the settings window saved 5 pictures, the purge put the package set back, and the VM went back to paused. The step took 4 minutes at load 24, so it stays in the default run.
+		- A TERM or Ctrl+C mid-run still purges what the install added. The box's apt runs on after its ssh is gone, so the purge waits for apt and dpkg there to end first.
+		- Verified: a TERM to the wrap during the apt install purged the 36 packages and put the package list back, and the VM went back to paused. The first try, before the wait, purged while apt still ran and left 35 packages, which were purged by hand.
+		- Verified: dfzk3 passes, and failed with the ssh SKIP taken out, and again with a wrap that never ran the check counted as a SKIP whatever its exit.
+	- Decisions:
+		- Only `VM_STATE` is read, not `HOST_LOCK` as well, since its wrap takes the host lock itself.
+		- A box held by someone else past `ARM64_BOX_WAIT` is a SKIP, as a missing one is, so it never stalls a run.
+		- A package set that differs after the purge fails the step, since the box has to end as it was found.
+		- A hands-off run with no arm64 `.deb` fails, as the arm64 build does there. Any other run skips.
+	- Branch: nov29-2026112909315898
+	- Test case: `arm64_box_skips_or_fails` (dfzk3), with stand-ins for the wrap and the box. The step itself is the real check.
+		- Swept: `--no-remote` had no other step behind it. Its old "Other hosts" off line is gone.
+	- Acceptance signoff: Self-closed: the step passed on vmDebARM64 and put the VM back as found.
+	- Closed: 20261129-190502
+	- Commit: 5a49498
 
 - CICD gap: Dependabot opens pull requests against main
 	- ID: 2026112909560000
@@ -7175,6 +7174,60 @@ Sorted per the notes in [Template](#template).
 	- Test case: None, since it's a recording. The gif and the video were checked frame by frame.
 	- Closed: 20261106-182817
 
+- The Nix package's tests fail on df3qt, since the build has no dbus-daemon
+	- ID: 2026112919584750
+	- Type: Bug
+	- Status: Closed
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261129-195847
+	- Opened by:
+	- Related IDs: 2026112919211071
+	- Steps to reproduce: cicd/cicd.bash --backlog-run-quick nix
+	- Incorrect behavior: private_bus_lock_hides_graphs (df3qt) panics, since dbus-daemon isn't found.
+	- Expected behavior: The package's check phase has dbus-daemon, as the cicd image does.
+	- Reproduced: 20261129, in the Nix step once 2026112919211071's compile errors were fixed.
+	- Actual cause: nix/package.nix had no dbus in its check inputs.
+	- Estimated effort: Low
+	- Actual effort: Low
+	- Actual fix: dbus is in nativeCheckInputs.
+	- Closed reason: Done
+	- Origin: 4919ec3 (20261109), which added df3qt. The Nix step hadn't run since. Confirmed.
+	- Test case: df3qt (private_bus_lock_hides_graphs), run by the Nix package build.
+	- Branch: nov29-2026112919211071
+	- Closed: 20261129-200653
+	- Acceptance signoff: Self-closed: df3qt failed in the Nix build before the fix and passes after.
+	- Verified: the Nix step's package build passed every test binary with dbus in nativeCheckInputs.
+	- Swept: the only other program a test starts is sh, which the Nix build has.
+	- Commit: 2054b56
+
+- The plugin keeps a settings read error after the file is fixed, when the fix has the last good read's time and length
+	- ID: 2026112919584732
+	- Type: Bug
+	- Status: Closed
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261129-195847
+	- Opened by:
+	- Related IDs: 2026112919211071
+	- Steps to reproduce: Make the plugin's settings file unreadable, then put back a file with the same length and modified time as the last one it read, as a rewrite within one coarse clock tick gives.
+	- Incorrect behavior: The tip keeps saying it can't read the settings, and the graphs keep the old look.
+	- Expected behavior: Each tick tries the file again until a read works.
+	- Reproduced: 20261129, dena9 failed in the Nix package's tests, and on b23 once the test pinned the fixed file's time to the first one's.
+	- Actual cause: reload_if_changed skipped the read whenever the time and length matched the last good read, failed read or not.
+	- Estimated effort: Low
+	- Actual effort: Low
+	- Actual fix: A failed read now retries each tick whatever the file's time.
+	- Closed reason: Done
+	- Origin: 904f0cc (20261030), which kept the old time until a read works. Confirmed.
+	- Test case: dena9 (unreadable_file_keeps_look), which now gives the fixed file the first one's time and length.
+	- Branch: nov29-2026112919211071
+	- Closed: 20261129-200653
+	- Acceptance signoff: Self-closed: its test failed before the fix and passes after.
+	- Verified: on b23, dena9 failed with the old reload_if_changed and passes with the fix. It passed in the Nix package build too.
+	- Swept: the start-up read already retries each tick through a time no file has. keep.rs's reset mark watch reads no file, so a failed read can't stick there.
+	- Commit: 2054b56
+
 - Settings window opens smaller than the General tab under the GTK style, so General scrolls both ways
 	- ID: 2026112018370950
 	- Type: Bug
@@ -8840,6 +8893,151 @@ Sorted per the notes in [Template](#template).
 	- Superseded by ID: 2026110709261106, which takes out the shcl 2 rewrite.
 	- Test case: None, since nothing was changed.
 	- Closed: 20261107-092134
+
+- CICD gap: Most pipeline tests run git under the box's own git config
+	- ID: 2026112913314639
+	- Type: Task
+	- Status: Closed
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261129-133146
+	- Opened by:
+	- Requirements: Every cicd/tests case that makes its own repo calls fGitAlone, as dfz1s and dfz63 do, so hooks, signing and the default branch name have no say.
+	- Progress log:
+		- The Nix check also waits on fixed sleeps for Xvfb and the panel. It should poll for each against a deadline.
+		- Every test in `cicd/tests/guards.bash` that makes a repo, by hand or through `fIdsTree`, now calls `fGitAlone` first, in a subshell: deqrc, df32x, df543, dfen5, dfen6, dezan, dezap, dfz1s and dfz63. `fGitAlone` refuses to run outside a subshell, so it can't reach the tests after it.
+		- Verified: with a global git config that sets a failing pre-commit hook, `init.defaultBranch`, `commit.gpgsign` with `gpg.program=false`, and `user.useConfigOnly`, guards.bash failed df32x, df543, dfen5 and dfen6 before the change, and passes every test after.
+		- Verified: dfzkw failed with `fGitAlone` taken out of dezan, and again with its subshell check taken out.
+		- `cicd/nix/check.bash` now polls for Xvfb's socket, up to 20 s, and for the panel's embed line, up to 30 s, then waits up to 10 s for the panel to quit, in place of its fixed sleeps. Unverified: the Nix step fails earlier, on 2026112919211071.
+		- Verified: 20261129, `cicd/cicd.bash --backlog-run-quick nix` passed on nov29 at 5814b8d: 9 test binaries passed, the panel loaded the plugin, PASS Nix package.
+	- Needs local test suite run?: No
+	- Estimated effort: Low
+	- Actual effort: Low
+	- Decisions: The tests' own `-c user.name` and `commit.gpgsign=false` flags are gone, since `fGitAlone` covers them.
+	- Branch: nov29-2026112913314639
+	- Test case: dfzkw (`own_repos_skip_box_git_config`), which checks that every test that makes a repo calls `fGitAlone`.
+		- Swept: every `git init`, `clone` and `fIdsTree` in `cicd/tests/guards.bash`, the only file under `cicd/tests/`. deqre and deqvn fake git rather than make a repo.
+	- Commit: b7906e4
+	- Closed reason: Done
+	- Acceptance signoff: Self-closed: dfzkw passes, and the nix run exercised the Xvfb and panel waits.
+	- Closed: 20261129-205509
+
+- Decide whether the blur radius rows stay test settings
+	- ID: 2026112913314626
+	- Type: Task
+	- Status: Closed
+	- Closed reason: Done
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261129-133146
+	- Opened by:
+	- Requirements: BLUR_TEST is on and blur_x defaults to 0.5, so every draw blurs, while the docs and labels still call it a test. Either drop the word test, or turn it off by default.
+	- Estimated effort: Low
+	- Actual effort: Low
+	- Decisions: The blur stays on at 0.5, since 2026111913545113 set that default and the shimmer fix relies on it. So the word test goes: the label is "Blur radius px", the tips, comments and `design.md` Drawing say blur settings, and the constant is `config::BLUR`. Setting ids and paths are unchanged, so saved files read as before. The constant still turns the rows and the blur off.
+	- Test case: none new, a rename and wording change. `config::tests::blur_rows_follow_build` (dfh8a) and `dialog::tests::blur_rows_follow_build` (dfh8b) still cover the constant.
+		- Swept: grep for `BLUR_TEST`, "Test blur" and "test setting" across the repo found no other site.
+	- Verified: the quick gate (format, build, lint, tests, Sanitizers) passed.
+	- Branch: nov29-2026112913314626
+	- Acceptance signoff: Self-closed: mechanical rename and wording.
+	- Closed: 20261129-201800
+
+- Settings window: refresh and search redo work that's fixed for the window's life
+	- ID: 2026112913314613
+	- Type: Task
+	- Status: Closed
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261129-133146
+	- Opened by:
+	- Requirements: Measure with denam first, then cache what doesn't change, and keep what moves the number.
+	- Progress log:
+		- Every refresh builds the graph rows twice, with a format and a search of the spec per id.
+		- Every keystroke in the search box rebuilds and refolds every findable name.
+		- Heading rows call the full row_state for one bool, and each dropdown sends all its options each refresh, though only the theme chooser's change.
+		- Fixed: the graph list ids, the color sections and the search list are built once and kept, until the spec is replaced. A search still checks which rows are shown and the graph order each time, and each name is folded and split into words once.
+		- Fixed: a heading row asks only whether it is shown. Only the theme chooser sends its options each refresh, and the other dropdowns are filled once, when built.
+		- Verified, release build, denam medians of 50, 3 runs each: a refresh went from 538-546 us (load 9 on 32 cores) to 480-483 us (load 16), and a slider step from 689-693 us to 627-638 us. The graph list and section order went from 34 us to 11 us, the 54 headings from 23 us to 7 us, and a search key from 564-580 us to 327-331 us.
+		- Verified: with every dropdown sending its options again, at load 16, a refresh was 495-508 us and the row states 235-259 us, against 480-483 us and 218-221 us, so that part stays.
+		- Most of what is left of a search key is the matching itself, by letters in order and by typos, over every name.
+	- Closed reason: Done
+	- Estimated effort: Low
+	- Actual effort: Low
+	- Branch: nov29-2026112913314613
+	- Test case: `search::tests::results_follow_the_graph_order` (dfzpc), which fails with the graph order taken when the search list is built. `search::tests::hidden_rows_not_found` (dfxsv) checks rows hidden after the list is built. `bridge::tests::time_refresh_and_slider` (denam) is the timing, and now times the graph list, the headings and a search key too.
+		- Swept: every `row_state` call in `refresh`, every `graph_rows` and `section_order` caller in `qt.cpp` (`buildList`, `refreshList`, `orderSections`), every `self.spec` assignment in `dialog.rs` (`respec` and Apply), every reader of `RowState.options`, and every `sections()` caller.
+	- Acceptance signoff: Self-closed: the quick gate passed, dfzpc failed with the order frozen, and denam was timed before and after.
+	- Closed: 20261129-204203
+	- Decisions:
+		- The graph rows are cached now, which 2026103016201603 chose not to do when the list was 0.15 ms of a 4.5 ms refresh. This item asks for it, and the list was 34 us of a 540 us refresh.
+		- The kept lists are dropped whenever the spec is replaced, as on a theme save or Apply, though only the theme options change then. The next refresh or search builds them again.
+		- Each name keeps its folded text, chars and word spans, since those are fixed too, and they cut a search key from about 390 us to 330 us.
+
+- knobs: smaller fixes from the code fixup
+	- ID: 2026112913314601
+	- Type: Task
+	- Status: Closed
+		- SilkTerm's copy of knobs still needs the same change, and its window's refresh should read through a `PresetCache`.
+	- Closed reason: Done
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261129-133146
+	- Opened by:
+	- Requirements: Each fix goes into SilkTerm's copy too, so the 2 stay byte-identical.
+	- Progress log:
+		- A from_program chooser keeps its value untrimmed, so one with a leading space never matches a preset.
+		- A spec with 2 settings of one id keeps the first and says nothing. It should be an error.
+		- Each value of a from_program group's member builds the whole preset, so a refresh costs the square of the members.
+		- A from_program pick is stored trimmed, and a blank one is refused.
+		- `Spec::finish` refuses a setting id used twice, and a group id used twice.
+		- `Env::preset_shared` gives a program preset behind an `Arc`, and `PresetCache` wraps an `Env` so each preset is built once. `fill_custom`, `lines` and `dump` read through one.
+		- Verified: dfzjq, dfzjr and dfzjs failed before the change, dfzjs with 20 builds for one preset, and pass after it. The quick gate passed.
+	- Decisions:
+		- knobs can't tell when the program's presets change, so it keeps no cache across calls. A caller's refresh wraps its `Env` in a `PresetCache` for that refresh. tukzmon has no from_program group, so its window needs no change.
+		- `Env::preset_shared` has a default that calls `Env::preset`, so an existing `Env` still builds.
+		- A group id used twice is refused too, since `Spec::group` would also keep only the first.
+	- Branch: nov29-2026112913314588
+	- Commit: 67027b6
+	- Test case: `tests::program_pick_trimmed` (dfzjq), `tests::one_id_twice_refused` (dfzjr) and `tests::program_preset_built_once` (dfzjs), in knobs.
+		- Swept: every `preset_of`, `preset_for` and `env.preset` call in knobs, and every `Env` impl in the repo, which are only knobs' tests.
+	- Acceptance signoff: Self-closed: each test failed before the change and passes after.
+	- Closed: 20261129-183600
+
+- CICD gap: Old build output in the target folders is never pruned
+	- ID: 2026112909315899
+	- Type: Task
+	- Status: Closed
+	- Closed reason: Done
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261129-093158
+	- Opened by: t00mietum
+	- Parent ID: 2026102416252898
+	- Requirements:
+		- At the end of a run, prune what an older toolchain or lockfile built, in each target folder the pipeline builds into. The warm cache for the current ones stays.
+		- The removal goes through a guard that names the one parent it may remove under.
+	- Note: `target/` was 7.6 GB on b23 on 20261129.
+	- Estimated effort: Avg
+	- Actual effort: Avg
+	- Progress log:
+		- Cleanup runs `cicd/utility/target-prune.bash` on the repo's own `target/`. It finds every cargo profile folder under it, the container's included, and removes a build unit when its toolchain isn't current there, when it's a registry crate at a version `Cargo.lock` no longer has, or when a unit it was built against is gone. An incremental folder goes when the rustc in its session header isn't current.
+		- A toolchain is current in a folder when it's the pinned one, built the folder's newest entry, or built anything there in the last 7 days. Cleanup learns the pinned one's values from an empty crate it builds in the run's temp folder.
+		- Its guard removes only a unit's own entry in `.fingerprint/`, `build/`, `deps/`, `examples/` or `incremental/` under the target folder it's given, and refuses a link or a path through one. A profile folder a cargo build has locked is left alone. `TUKZMON_TARGET_PRUNE=0` turns it off.
+		- Verified: on a copy of b23's `target/release`, it removed 223 of 440 units, about 366 MB, and the release build after it compiled nothing. On a copy of `target/debug` with the second toolchain's entries aged past 7 days, 2 runs removed 127 units and 56 incremental folders, about 2.4 GB, and `cargo build --workspace --all-targets` after it compiled nothing.
+		- Verified: `cicd.bash --backlog-run-quick format --no-container`, run from a copy of the repo, printed its line in Cleanup and pruned that copy's `target/`.
+		- Verified: dfzm4 failed with the lockfile rule taken out, with the incremental rule taken out, with the 7 days set to 0, and with the link check taken out.
+		- An early version without the 7-day rule ran on b23's live `target/` through the guards tests that start `cicd.bash` from the checkout, and took the pinned toolchain's units out of `target/debug`. It's cache only, and the next builds put it back. guards.bash now sets `TUKZMON_TARGET_PRUNE=0` for every test, and dfzm4 checks it.
+	- Decisions:
+		- 20261129: A toolchain that built something in a folder in the last 7 days counts as current, so a person's own cargo, such as Debian's 1.96.1 beside the pinned 1.96.0, keeps its cache.
+		- 20261129: A unit built against one that's gone goes too, since cargo would rebuild it anyway.
+		- 20261129: Only the repo's own `target/` is pruned. A `CARGO_TARGET_DIR` elsewhere may be shared with other projects, so it's left alone with a line saying so.
+		- 20261129: An incremental folder of the current toolchain stays even when the unit it served is gone, since its name doesn't say which unit that was.
+	- Branch: nov29-2026112913314639
+	- Test case: dfzm4 (`target_prune_keeps_current`)
+		- Swept: every target folder the pipeline builds into is under `target/`: the host's profiles, `target/clippy`, `target/container/target` and its cross and sanitizer folders. CodeQL, the repro check and the Nix step build in temp folders or a container store, which their runs remove.
+	- Acceptance signoff: Self-closed: its test failed before the fix and passes after, and a build after the prune compiled nothing.
+	- Closed: 20261129-192953
+	- Commit: b7906e4
 
 - Some settings tips are long and technical, and stack asides
 	- ID: 2026110710005015

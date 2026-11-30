@@ -27,11 +27,14 @@ projectName="tukzmon"
 source "${cicd}/utility/include/run-tmp.bash"
 fRunTmpMake || { echo "guards: couldn't make a temp folder under ${HOST_TEMP}/${projectName}" >&2; exit 1; }
 work="${runTmp}"
+## Some tests run cicd.bash from this checkout, and its cleanup would prune the live target folder.
+export TUKZMON_TARGET_PRUNE=0
 trap 'fSafeRm "${work}" || true' EXIT
 
 fWhy() { printf '    %s\n' "$*"; }
-## For a test's own repos, so the box's git config and identity have no say.
+## For a test's own repos, so the box's git config and identity have no say. Only in a subshell, so the rest of the tests keep the box's.
 fGitAlone() {
+	((BASH_SUBSHELL)) || { echo "fGitAlone: not in a subshell, so it would reach every test after this one" >&2; return 1; }
 	export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
 	unset GIT_CONFIG_COUNT GIT_DIR GIT_WORK_TREE
 }
@@ -116,6 +119,7 @@ fTest_file_lists_fail_with_git() {
 	mkdir -p -- "${t}/none" "${t}/repo"
 	(
 		## As cicd.bash has them, since sourcing it runs it.
+		fGitAlone || exit 1
 		eval "$(awk '/^(fTreeFiles|fSomeOf)\(\)/, /^}/' "${cicd}/cicd.bash")"
 		fEcho_Clean() { :; }
 		local -a got=()
@@ -283,9 +287,10 @@ fTest_hook_skip_value() {
 }
 
 ## Test ID: df32x
-fTest_hook_gates_the_commit() {
+fTest_hook_gates_the_commit() (
+	fGitAlone || exit 1
 	local t="${work}/pushed" r="${work}/pushed/repo" sha='' out='' rc=0 v=''
-	local -a g=(git -C "${r}" -c user.name=t -c user.email=t@t.invalid -c commit.gpgsign=false)
+	local -a g=(git -C "${r}")
 	mkdir -p -- "${r}/cicd/hooks" "${r}/cicd/utility/include" "${t}/tmp"
 	cp -- "${cicd}/hooks/pre-push" "${r}/cicd/hooks/"
 	cp -- "${cicd}/config.bash" "${r}/cicd/"
@@ -312,12 +317,13 @@ fTest_hook_gates_the_commit() {
 			((rc == 0)) || { fWhy "a commit that passes the gate was refused, on the checkout's edit: ${out}"; return 1; }
 		fi
 	done
-}
+)
 
 ## Test ID: df543
-fTest_hook_checks_docs() {
+fTest_hook_checks_docs() (
+	fGitAlone || exit 1
 	local t="${work}/docs" r="${work}/docs/repo" base='' sha='' f='' out='' c='' what='' want='' wantRc=0 gotRc=0
-	local -a g=(git -C "${r}" -c user.name=t -c user.email=t@t.invalid -c commit.gpgsign=false)
+	local -a g=(git -C "${r}")
 	mkdir -p -- "${r}/cicd/hooks" "${r}/cicd/utility/include" "${r}/project" "${r}/assets" "${t}/tmp" "${t}/bin"
 	cp -- "${cicd}/hooks/pre-push" "${r}/cicd/hooks/"
 	cp -- "${cicd}/config.bash" "${r}/cicd/"
@@ -348,12 +354,13 @@ fTest_hook_checks_docs() {
 		{ ((wantRc)) && ((gotRc)); } || { ((! wantRc)) && ((! gotRc)); } || { fWhy "${what}: exit ${gotRc}, not ${wantRc}: ${out}"; return 1; }
 	done
 	[[ "$("${g[@]}" worktree list --porcelain | grep -c '^worktree ')" == 1 ]] || { fWhy "left a worktree"; return 1; }
-}
+)
 
 ## Test ID: dfen5
-fTest_content_scrub() {
+fTest_content_scrub() (
+	fGitAlone || exit 1
 	local t="${work}/scrub" r="${work}/scrub/repo" ok=0
-	local -a g=(git -C "${r}" -c user.name=t -c user.email=t@t.invalid -c commit.gpgsign=false)
+	local -a g=(git -C "${r}")
 	mkdir -p -- "${r}" "${t}/private/hooks"
 	{ "${g[@]}" init -q && echo x > "${r}/a" && "${g[@]}" add a && "${g[@]}" commit -qm a; } || { fWhy "git setup failed"; return 1; }
 	"${g[@]}" worktree add -q --detach "${t}/linked" || { fWhy "worktree add failed"; return 1; }
@@ -387,12 +394,13 @@ fTest_content_scrub() {
 	) && ok=1
 	"${g[@]}" worktree remove --force "${t}/linked" || true
 	((ok))
-}
+)
 
 ## Test ID: dfen6
-fTest_hook_runs_content_scrub() {
+fTest_hook_runs_content_scrub() (
+	fGitAlone || exit 1
 	local t="${work}/hookscrub" r="${work}/hookscrub/repo" base='' sha='' out='' fails='' rc=0
-	local -a g=(git -C "${r}" -c user.name=t -c user.email=t@t.invalid -c commit.gpgsign=false)
+	local -a g=(git -C "${r}")
 	mkdir -p -- "${r}/cicd/hooks" "${r}/cicd/utility/include" "${t}/tmp" "${t}/bin" "${t}/private/hooks"
 	cp -- "${cicd}/hooks/pre-push" "${r}/cicd/hooks/"
 	cp -- "${cicd}/utility/include/run-tmp.bash" "${cicd}/utility/include/lint-markdown.bash" "${cicd}/utility/include/content-scrub.bash" "${r}/cicd/utility/include/"
@@ -422,7 +430,7 @@ fTest_hook_runs_content_scrub() {
 		else ((rc == 0)) || { fWhy "refused with CONTENT_SCRUB_FAILS=0 (${rc}): ${out}"; return 1; }; fi
 	done
 	[[ "$("${g[@]}" worktree list --porcelain | grep -c '^worktree ')" == 1 ]] || { fWhy "left a worktree"; return 1; }
-}
+)
 
 ## Test ID: dfeq1
 fTest_content_scrub_lint_log_clean() {
@@ -753,7 +761,8 @@ fIdsTree() {   ## fIdsTree DIR LIB_RS
 }
 
 ## Test ID: dezan
-fTest_bad_test_ids() {
+fTest_bad_test_ids() (
+	fGitAlone || exit 1
 	local t="${work}/ids-bad" out='' lib='' want=''
 	local -a cases=(
 		'mod tests {\n\t#[test]\n\tfn one() {}\n}\n|has no Test ID line'
@@ -775,10 +784,11 @@ fTest_bad_test_ids() {
 	git -C "${t}/good" add -- a/benches/b.rs
 	if out="$(bash "${t}/good/cicd/utility/test-ids.bash" check 2>&1)"; then fWhy "passed with a stray test: ${out}"; return 1; fi
 	[[ "${out}" == *"a/benches/b.rs:2: a test outside every src/"* ]] || { fWhy "the stray test: ${out}"; return 1; }
-}
+)
 
 ## Test ID: dezap
-fTest_backlog_test_case_rows() {
+fTest_backlog_test_case_rows() (
+	fGitAlone || exit 1
 	local t="${work}/ids-backlog" out='' row=''
 	fIdsTree "${t}" 'mod tests {\n\t// Test ID: dek00\n\t#[test]\n\tfn one() {}\n}\n'
 	## STATUS is Closed:REASON for a closed item
@@ -803,7 +813,7 @@ fTest_backlog_test_case_rows() {
 			[[ "${out}" == *"1005 names dek07, which no test has"* ]] || { fWhy "an unknown ID: ${out}"; return 1; }
 		fi
 	done
-}
+)
 
 ## Test ID: dezaq
 fTest_job_counts() {
@@ -1500,7 +1510,7 @@ fTest_sync_merges_diverged() {
 	local t="${work}/sync" ok=0
 	mkdir -p -- "${t}"
 	(
-		fGitAlone
+		fGitAlone || exit 1
 		eval "$(awk '/^fStepSync\(\)/, /^}/' "${cicd}/cicd.bash")"
 		fGitRemote() { git "$@"; }
 		fEcho_Clean() { printf '%s\n' "$*"; }
@@ -1531,7 +1541,7 @@ fTest_publish_takes_run_files() {
 	local t="${work}/publish" ok=0
 	mkdir -p -- "${t}"
 	(
-		fGitAlone
+		fGitAlone || exit 1
 		for fn in fStepSync fRunChanged fStepPublish; do eval "$(awk "/^${fn}\\(\\)/, /^}/" "${cicd}/cicd.bash")"; done
 		declare -A runChanged=()
 		fGitRemote() { git "$@"; }
@@ -1559,6 +1569,119 @@ fTest_publish_takes_run_files() {
 		[[ "$(git rev-parse HEAD)" == "${head}" && "${out}" == *"changed nothing"* && "${out}" == *"nothing to push"* ]] || { fWhy "an empty publish: ${out}"; exit 1; }
 	) && ok=1
 	((ok))
+}
+
+## Test ID: dfzk3
+fTest_arm64_box_skips_or_fails() {
+	local t="${work}/arm64-box" ok=0
+	mkdir -p -- "${t}/root/pkg" "${t}/here/utility" "${t}/tmp"
+	(
+		eval "$(awk '/^fStepArm64Box\(\)/, /^}/' "${cicd}/cicd.bash")"
+		fEcho_Clean() { printf '%s\n' "$*"; }
+		#  shellcheck disable=2034  ## 'appears unused.' The eval'd fStepArm64Box reads them.
+		local root="${t}/root" here="${t}/here" TMPDIR="${t}/tmp" PACKAGE_DIR=pkg projectName=tukzmon handsOff=0 \
+			ARM64_BOX=box ARM64_BOX_SSH=box ARM64_BOX_ROOT_SSH=root@box ARM64_BOX_WAIT=5 stepSkip='' rc=0 out='' c=''
+		printf '[workspace.package]\nversion = "1.2.3"\n' > "${root}/Cargo.toml"
+		: > "${root}/pkg/tukzmon-1.2.3-linux-arm64.deb"
+		## The check stands in for the box, exiting CHECK_RC once it wrote ran.
+		printf '#!/usr/bin/env bash\n: > "$2/ran"; exit "${CHECK_RC}"\n' > "${here}/utility/arm64-box.bash"
+		## The wrap runs the command unless WRAP_RC says it never got that far.
+		printf '#!/usr/bin/env bash\nwhile [[ "$1" != -- ]]; do shift; done; shift\n[[ -z "${WRAP_RC:-}" ]] || exit "${WRAP_RC}"\nexec "$@"\n' > "${t}/vm-state"
+		chmod +x "${here}/utility/arm64-box.bash" "${t}/vm-state"
+		## "VM_STATE|WRAP_RC|CHECK_RC|rc|skips"
+		for c in "|||0|1" "${t}/vm-state|1||0|1" "${t}/vm-state|3||0|1" "${t}/vm-state|2||1|0" "${t}/vm-state||3|0|1" "${t}/vm-state||1|1|0" "${t}/vm-state||0|0|0"; do
+			IFS='|' read -r VM_STATE WRAP_RC CHECK_RC want skips <<< "${c}"
+			export WRAP_RC CHECK_RC
+			[[ ! -e "${TMPDIR}/arm64-box/ran" ]] || rm -f -- "${TMPDIR}/arm64-box/ran"
+			stepSkip=''; rc=0
+			fStepArm64Box > "${t}/out.txt" 2>&1 || rc=$?
+			out="$(tr '\n' ' ' < "${t}/out.txt")"
+			[[ "${rc}" == "${want}" ]] || { fWhy "${c}: exit ${rc}, not ${want}: ${out}"; exit 1; }
+			if ((skips)); then [[ -n "${stepSkip}" ]] || { fWhy "${c}: no SKIP: ${out}"; exit 1; }
+			else [[ -z "${stepSkip}" ]] || { fWhy "${c}: a SKIP: ${stepSkip}"; exit 1; }; fi
+		done
+		## A hands-off run with no arm64 .deb fails, and any other skips.
+		rm -f -- "${root}/pkg/tukzmon-1.2.3-linux-arm64.deb"
+		#  shellcheck disable=2034  ## As above.
+		VM_STATE="${t}/vm-state"; WRAP_RC=''; CHECK_RC=0; stepSkip=''
+		fStepArm64Box > /dev/null 2>&1 && [[ -n "${stepSkip}" ]] || { fWhy "no .deb didn't skip"; exit 1; }
+		#  shellcheck disable=2034  ## As above.
+		handsOff=1; stepSkip=''
+		if fStepArm64Box > /dev/null 2>&1; then fWhy "no .deb passed a hands-off run"; exit 1; fi
+	) && ok=1
+	((ok))
+}
+
+## Test ID: dfzkw
+fTest_own_repos_skip_box_git_config() {
+	local bare=''
+	## Every test here that makes a repo, by hand or through fIdsTree, sets fGitAlone first.
+	bare="$(awk '
+		/^fTest_[A-Za-z0-9_]+\(\)/ { fn = $0; sub(/\(.*/, "", fn); makes = alone = 0; next }
+		fn == "" { next }
+		/^[})]$/ { if (makes && !alone) print fn; fn = ""; next }
+		/fGitAlone/ { alone = 1 }
+		/git (-C [^ ]+ )?(init|clone)|[}]" init|fIdsTree / { makes = 1 }' "${BASH_SOURCE[0]}")"
+	[[ -z "${bare}" ]] || { fWhy "makes a repo under the box's git config: ${bare//$'\n'/ }"; return 1; }
+	## Outside a subshell it would reach every test after it, so it refuses.
+	if bash -c "$(declare -f fGitAlone); fGitAlone; [[ \${GIT_CONFIG_GLOBAL:-} == /dev/null ]]" 2> /dev/null; then fWhy "ran outside a subshell"; return 1; fi
+	( fGitAlone && [[ "${GIT_CONFIG_GLOBAL}" == /dev/null && -n "${GIT_CONFIG_NOSYSTEM}" ]] ) || { fWhy "didn't set the git env in a subshell"; return 1; }
+}
+
+## Test ID: dfzm4
+fTest_target_prune_keeps_current() {
+	local t="${work}/prune" p="${work}/prune/target/debug" out='' rc=0 left=''
+	local -a kept=(aa-00000000000000a1 bb-00000000000000b5) gone=(aa-00000000000000a2 aa-00000000000000a3 bb-00000000000000b4 cc-00000000000000c6)
+	## fUnit PROFILE NAME-HASH RUSTC OWN_HEX DEPS [REGISTRY_DIR]
+	fUnit() {
+		local d="$1/.fingerprint/$2" crate="${2%-*}" h="${2##*-}"
+		mkdir -p -- "${d}" "$1/deps"
+		printf '%s' "$4" > "${d}/lib-${crate}"
+		printf '{"rustc":%s,"features":"[]","deps":[%s],"local":[]}' "$3" "$5" > "${d}/lib-${crate}.json"
+		: > "$1/deps/lib${crate}-${h}.rlib"
+		printf '%s/deps/lib%s-%s.rlib: %s\n' "$1" "${crate}" "${h}" "${6:+/x/registry/src/idx/$6/src/lib.rs}" > "$1/deps/${crate}-${h}.d"
+	}
+	printf '[[package]]\nname = "aa"\nversion = "1.0.0"\n\n[[package]]\nname = "bb"\nversion = "0.1.0"\n' > "${t}.lock"
+	## Kept: the current aa, and bb built on it. Gone: an older toolchain's aa, an aa the lockfile has moved past, and bb built on that one.
+	fUnit "${p}" aa-00000000000000a2 999 0200000000000000 '' aa-1.0.0
+	touch -d '10 days ago' "${p}/.fingerprint/aa-00000000000000a2/lib-aa.json"
+	fUnit "${p}" aa-00000000000000a1 111 0100000000000000 '' aa-1.0.0
+	fUnit "${p}" aa-00000000000000a3 111 0300000000000000 '' aa-0.9.0
+	fUnit "${p}" bb-00000000000000b4 111 0400000000000000 '[7,"aa",false,3]'
+	fUnit "${p}" bb-00000000000000b5 111 0500000000000000 '[7,"aa",false,1]'
+	## An older toolchain's unit whose rlib is a link out of the tree, which stays where it points.
+	fUnit "${p}" cc-00000000000000c6 999 0600000000000000 ''
+	echo keep > "${t}/outside"; ln -sf -- "${t}/outside" "${p}/deps/libcc-00000000000000c6.rlib"
+	## The old toolchain is past the 7 days, and isn't the newest unit's.
+	touch -d '10 days ago' "${p}/.fingerprint/cc-00000000000000c6/lib-cc.json"
+	## An incremental folder goes with its toolchain. One from a toolchain that built something lately stays, and so does one with no header.
+	fInc() {
+		local s="${p}/incremental/$1/s-x-$2"
+		mkdir -p -- "${s}"
+		printf "RSIC\\0\\0\\$(printf '%03o' "${#2}")%s" "$2" > "${s}/dep-graph.bin"
+		[[ -z "${3:-}" ]] || touch -d "$3" "${s}" "${s}/dep-graph.bin"
+	}
+	fInc aa-0oldinc0001 '0.9.0 (old 2025-01-01)' '10 days ago'
+	fInc aa-0lateinc001 '0.9.5 (late 2026-01-01)' '3 days ago'
+	fInc aa-0nowinc0001 '1.0.0 (now 2026-11-01)'
+	mkdir -p -- "${p}/incremental/aa-0noheader01/s-x-y"
+	## A folder a build has locked keeps its old unit.
+	fUnit "${t}/target/busy" aa-00000000000000a8 999 0800000000000000 '' aa-1.0.0
+	touch -d '10 days ago' "${t}/target/busy/.fingerprint/aa-00000000000000a8/lib-aa.json"
+	fUnit "${t}/target/busy" aa-00000000000000a9 111 0900000000000000 '' aa-1.0.0
+	: > "${t}/target/busy/.cargo-lock"
+	[[ "${TUKZMON_TARGET_PRUNE:-}" == 0 ]] || { fWhy "the cicd.bash runs these tests start would prune the live target folder"; return 1; }
+	if out="$(bash "${cicd}/utility/target-prune.bash" "${t}/target/../target" "${t}.lock" 2>&1)"; then fWhy "took a path with .."; return 1; fi
+	out="$(flock "${t}/target/busy/.cargo-lock" bash "${cicd}/utility/target-prune.bash" "${t}/target" "${t}.lock" 2>&1)" || rc=$?
+	((rc == 1)) && [[ "${out}" == *"refused, a link"* && "${out}" == *"Left 1 in folders a build has locked"* ]] || { fWhy "exit ${rc}: ${out}"; return 1; }
+	for left in "${kept[@]}"; do [[ -d "${p}/.fingerprint/${left}" && -e "${p}/deps/lib${left%-*}-${left##*-}.rlib" ]] || { fWhy "removed ${left}: ${out}"; return 1; }; done
+	for left in "${gone[@]}"; do [[ ! -e "${p}/.fingerprint/${left}" ]] || { fWhy "kept ${left}: ${out}"; return 1; }; done
+	[[ ! -e "${p}/incremental/aa-0oldinc0001" && -d "${p}/incremental/aa-0lateinc001" && -d "${p}/incremental/aa-0nowinc0001" && -d "${p}/incremental/aa-0noheader01" ]] || { fWhy "the incremental folders: $(cd "${p}/incremental" && echo *)"; return 1; }
+	for left in aa-00000000000000a2 aa-00000000000000a3 bb-00000000000000b4; do [[ ! -e "${p}/deps/lib${left%-*}-${left##*-}.rlib" && ! -e "${p}/deps/${left%-*}-${left##*-}.d" ]] || { fWhy "kept ${left}'s deps entries"; return 1; }; done
+	[[ "$(< "${t}/outside")" == keep && -d "${t}/target/busy/.fingerprint/aa-00000000000000a8" ]] || { fWhy "went past the link, or into a folder a build has locked"; return 1; }
+	## A rustc that's given is kept, even where it isn't the folder's newest.
+	out="$(bash "${cicd}/utility/target-prune.bash" --dry-run --rustc 999 "${t}/target" "${t}.lock" 2>&1)" || { fWhy "the dry run failed: ${out}"; return 1; }
+	[[ "${out}" != *aa-00000000000000a8* && -d "${t}/target/busy/.fingerprint/aa-00000000000000a8" ]] || { fWhy "a given rustc wasn't kept: ${out}"; return 1; }
 }
 
 failed=0
@@ -1618,3 +1741,5 @@ exit "${failed}"
 ##		- 2026-11-29: Remote sync merges a diverged upstream, and backs out one
 ##		  that conflicts. Publish commits only the files the run changed.
 ##		- 2026-11-29: The installer's plan names the release page.
+##		- 2026-11-29: The arm64 box step's SKIP and FAIL cases.
+##		- 2026-11-29: Every test that makes a repo runs git without the box's config.

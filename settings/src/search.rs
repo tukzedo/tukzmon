@@ -51,19 +51,40 @@ pub struct Hit {
 
 // Lowercased text, and the byte range of the original each of its bytes is
 // from, so a find in one marks the other.
+#[derive(Debug)]
 struct Folded {
 	text: String,
 	from: Vec<(usize, usize)>,
+	// the text's chars with their byte offsets, its letters alone, and the char spans of the whole text and each word
+	chars: Vec<(usize, char)>,
+	letters: Vec<char>,
+	spans: Vec<(usize, usize)>,
 }
 
 fn fold(text: &str) -> Folded {
-	let mut f = Folded { text: String::with_capacity(text.len()), from: Vec::with_capacity(text.len()) };
+	let mut f = Folded { text: String::with_capacity(text.len()), from: Vec::with_capacity(text.len()), chars: Vec::new(), letters: Vec::new(), spans: Vec::new() };
 	for (at, c) in text.char_indices() {
 		for low in c.to_lowercase() {
 			let was = f.text.len();
 			f.text.push(low);
 			let n = f.text.len() - was;
 			f.from.extend(std::iter::repeat_n((at, at + c.len_utf8()), n));
+		}
+	}
+	f.chars = f.text.char_indices().collect();
+	f.letters = f.chars.iter().map(|&(_, c)| c).collect();
+	let chars = &f.chars;
+	f.spans.push((0, chars.len()));
+	let mut k = 0;
+	while k < chars.len() {
+		let start = k;
+		while k < chars.len() && chars[k].1.is_alphanumeric() {
+			k += 1;
+		}
+		if k > start {
+			f.spans.push((start, k));
+		} else {
+			k += 1;
 		}
 	}
 	f
@@ -107,7 +128,7 @@ fn in_order(hay: &Folded, q: &str) -> Option<(usize, Vec<(usize, usize)>)> {
 	if want.len() < LOOSE_MIN {
 		return None;
 	}
-	let chars: Vec<(usize, char)> = hay.text.char_indices().collect();
+	let chars = &hay.chars;
 	let mut best: Option<(usize, Vec<usize>)> = None;
 	for start in (0..chars.len()).filter(|&s| chars[s].1 == want[0] && hay.word_start(chars[s].0)) {
 		let mut got = vec![start];
@@ -178,23 +199,9 @@ fn near(hay: &Folded, q: &str) -> Option<(usize, (usize, usize))> {
 		4..=7 => 1,
 		_ => 2,
 	};
-	let chars: Vec<(usize, char)> = hay.text.char_indices().collect();
-	let letters: Vec<char> = chars.iter().map(|&(_, c)| c).collect();
-	let mut spans = vec![(0, chars.len())];
-	let mut k = 0;
-	while k < chars.len() {
-		let start = k;
-		while k < chars.len() && chars[k].1.is_alphanumeric() {
-			k += 1;
-		}
-		if k > start {
-			spans.push((start, k));
-		} else {
-			k += 1;
-		}
-	}
+	let (chars, letters) = (&hay.chars, &hay.letters);
 	let mut best: Option<(usize, (usize, usize))> = None;
-	for (start, end) in spans {
+	for &(start, end) in &hay.spans {
 		let cut = if want.len() >= 6 { (start + want.len()).min(end) } else { end };
 		for end in [end, cut] {
 			if end <= start {
@@ -210,23 +217,38 @@ fn near(hay: &Folded, q: &str) -> Option<(usize, (usize, usize))> {
 	best
 }
 
-// A text something is found by, and the part of its path that shows it.
+// A text something is found by, folded once, and the part of its path that shows it.
+#[derive(Debug)]
 struct Name {
 	text: String,
+	folded: Folded,
 	part: usize,
 	alias: bool,
 }
 
+impl Name {
+	fn new(text: String, part: usize, alias: bool) -> Name {
+		Name { folded: fold(&text), text, part, alias }
+	}
+}
+
 // Something a search can list.
+#[derive(Debug)]
 struct Findable {
 	to: Target,
 	parts: Vec<String>,
 	names: Vec<Name>,
 	// tab, heading or row, which breaks a tie in that order
 	kind: u8,
-	// tab, section in the graph order, spec order
-	place: (usize, usize, usize),
+	// tab, then spec order, with the section's graph to place it by the graph order now
+	tab: usize,
+	at: usize,
+	section: Option<&'static str>,
 }
+
+/// Everything the search box can find, shown or not, which only a new spec changes. A row's shown state and the graph order are read at each search.
+#[derive(Debug)]
+pub struct Index(Vec<Findable>);
 
 fn tab_path(d: &Dialog, tab: usize) -> Vec<String> {
 	let tabs = &d.spec().tabs;
@@ -240,29 +262,29 @@ fn tab_path(d: &Dialog, tab: usize) -> Vec<String> {
 }
 
 fn aliases_at(id: &str, part: usize) -> impl Iterator<Item = Name> {
-	config::aliases(id).iter().map(move |a| Name { text: a.clone(), part, alias: true })
+	config::aliases(id).iter().map(move |a| Name::new(a.clone(), part, true))
 }
 
+/// Builds what [`find`] searches, for [`Dialog`] to keep.
 #[allow(clippy::too_many_lines, reason = "one walk over the spec, which reads best in one piece")]
-fn findables(d: &Dialog) -> Vec<Findable> {
+pub fn index(d: &Dialog) -> Index {
 	let spec = d.spec();
 	let rows = &spec.settings;
 	let sections = d.sections();
-	let order = d.section_order();
 	let repeats_tab = |i: usize| rows[i].control == Control::Heading && rows[i].label == spec.tabs[rows[i].tab].label;
 	let mut out = Vec::new();
 	for (t, tab) in spec.tabs.iter().enumerate() {
 		let parts = tab_path(d, t);
 		let last = parts.len() - 1;
-		let mut names = vec![Name { text: tab.label.clone(), part: last, alias: false }];
+		let mut names = vec![Name::new(tab.label.clone(), last, false)];
 		// a heading that only repeats the tab's title lends it its aliases
 		if let Some(i) = (0..rows.len()).find(|&i| rows[i].tab == t && repeats_tab(i)) {
 			names.extend(aliases_at(&rows[i].id, last));
 		}
-		out.push(Findable { to: Target::Tab(t), parts, names, kind: 0, place: (t, 0, 0) });
+		out.push(Findable { to: Target::Tab(t), parts, names, kind: 0, tab: t, at: 0, section: None });
 	}
 	for (i, s) in rows.iter().enumerate() {
-		if s.control == Control::None || s.label.is_empty() || s.id == dialog::ORDER || repeats_tab(i) || !d.shown(&s.id) {
+		if s.control == Control::None || s.label.is_empty() || s.id == dialog::ORDER || repeats_tab(i) {
 			continue;
 		}
 		let heading = s.control == Control::Heading;
@@ -286,18 +308,17 @@ fn findables(d: &Dialog) -> Vec<Findable> {
 			let lead = if config::same_line(&s.id) { lead } else { i };
 			if let Some(text) = config::line_label(&rows[lead].id) {
 				if lead == i {
-					names.push(Name { text: text.to_string(), part: parts.len(), alias: false });
+					names.push(Name::new(text.to_string(), parts.len(), false));
 				}
 				parts.push(text.to_string());
 			}
 		}
-		names.insert(0, Name { text: s.label.clone(), part: parts.len(), alias: false });
+		names.insert(0, Name::new(s.label.clone(), parts.len(), false));
 		names.extend(aliases_at(&s.id, parts.len()));
 		parts.push(s.label.clone());
-		let section = sections[i].map_or(0, |(g, _)| 1 + order.iter().position(|o| o == g).unwrap_or(order.len()));
-		out.push(Findable { to: Target::Row(i), parts, names, kind: if heading { 1 } else { 2 }, place: (s.tab, section, i) });
+		out.push(Findable { to: Target::Row(i), parts, names, kind: if heading { 1 } else { 2 }, tab: s.tab, at: i, section: sections[i].map(|(g, _)| g) });
 	}
-	out
+	Index(out)
 }
 
 type Rank = (Tier, u8, usize, u8, (usize, usize, usize));
@@ -308,20 +329,19 @@ type Found<'a> = (Tier, u8, usize, &'a Name, Vec<(usize, usize)>);
 
 // The best way `f` is found by `q`, if any.
 fn best_find<'a>(f: &'a Findable, q: &str) -> Option<Found<'a>> {
-	let folded: Vec<(&Name, Folded)> = f.names.iter().map(|n| (n, fold(&n.text))).collect();
-	let of = |alias: bool| folded.iter().filter(move |(n, _)| n.alias == alias);
+	let of = |alias: bool| f.names.iter().filter(move |n| n.alias == alias).map(|n| (n, &n.folded));
 	for alias in [false, true] {
-		if let Some((how, n, mark)) = of(alias).filter_map(|(n, t)| literal(t, q).map(|(how, mark)| (how, *n, mark))).min_by_key(|&(how, ..)| how) {
+		if let Some((how, n, mark)) = of(alias).filter_map(|(n, t)| literal(t, q).map(|(how, mark)| (how, n, mark))).min_by_key(|&(how, ..)| how) {
 			return Some((if alias { Tier::Alias } else { Tier::Label }, how, 0, n, vec![mark]));
 		}
 	}
 	for alias in [false, true] {
-		if let Some((rank, n, marks)) = of(alias).filter_map(|(n, t)| in_order(t, q).map(|(rank, m)| (rank, *n, m))).min_by_key(|&(rank, ..)| rank) {
+		if let Some((rank, n, marks)) = of(alias).filter_map(|(n, t)| in_order(t, q).map(|(rank, m)| (rank, n, m))).min_by_key(|&(rank, ..)| rank) {
 			return Some((Tier::Loose, u8::from(alias), rank, n, marks));
 		}
 	}
 	for alias in [false, true] {
-		if let Some((d, n, mark)) = of(alias).filter_map(|(n, t)| near(t, q).map(|(d, mark)| (d, *n, mark))).min_by_key(|&(d, ..)| d) {
+		if let Some((d, n, mark)) = of(alias).filter_map(|(n, t)| near(t, q).map(|(d, mark)| (d, n, mark))).min_by_key(|&(d, ..)| d) {
 			return Some((Tier::Loose, 2 + u8::from(alias), d, n, vec![mark]));
 		}
 	}
@@ -337,9 +357,15 @@ pub fn find(d: &Dialog, query: &str) -> Vec<Hit> {
 	if q.is_empty() {
 		return Vec::new();
 	}
+	let order = d.section_order();
+	let rows = &d.spec().settings;
 	let mut found: Vec<(Rank, Hit)> = Vec::new();
-	for f in findables(d) {
-		let Some((tier, how, extra, name, mut marks)) = best_find(&f, &q) else {
+	for f in &d.search_index().0 {
+		// rows that aren't shown aren't found
+		if matches!(f.to, Target::Row(i) if !d.shown(&rows[i].id)) {
+			continue;
+		}
+		let Some((tier, how, extra, name, mut marks)) = best_find(f, &q) else {
 			continue;
 		};
 		let mut parts = f.parts.clone();
@@ -353,7 +379,8 @@ pub fn find(d: &Dialog, query: &str) -> Vec<Hit> {
 				*m = (m.0 + from, m.1 + from);
 			}
 		}
-		found.push(((tier, how, extra, f.kind, f.place), Hit { to: f.to, tier, parts, marked: name.part, marks }));
+		let section = f.section.map_or(0, |g| 1 + order.iter().position(|o| o == g).unwrap_or(order.len()));
+		found.push(((tier, how, extra, f.kind, (f.tab, section, f.at)), Hit { to: f.to, tier, parts, marked: name.part, marks }));
 	}
 	found.sort_by_key(|a| a.0);
 	found.into_iter().map(|(_, hit)| hit).collect()
@@ -488,5 +515,30 @@ mod tests {
 		assert!(find(&d, "smt").iter().any(|h| h.tier == Tier::Loose));
 		// case and spacing don't matter
 		assert_eq!(ids(&d, "  BORDER   px "), ids(&d, "border px"));
+	}
+
+	// Test ID: dfzpc
+	#[test]
+	fn results_follow_the_graph_order() {
+		let mut d = open("order");
+		let graphs = |d: &Dialog| -> Vec<&'static str> {
+			let mut v: Vec<&'static str> = find(d, "background")
+				.iter()
+				.filter_map(|h| match h.to {
+					Target::Row(i) => d.sections()[i].map(|(g, _)| g),
+					Target::Tab(_) => None,
+				})
+				.collect();
+			v.dedup();
+			v
+		};
+		let before = graphs(&d);
+		assert!(before.len() > 2, "{before:?}");
+		// the index is built by now, and the order changes under it
+		assert!(d.move_graph(0, d.graph_rows().len() - 1));
+		let after = graphs(&d);
+		let want: Vec<String> = d.section_order().into_iter().filter(|g| before.contains(&g.as_str())).collect();
+		assert_eq!(after, want);
+		assert_ne!(after, before);
 	}
 }
