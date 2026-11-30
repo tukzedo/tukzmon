@@ -77,6 +77,15 @@ MARKDOWNLINT_DISABLE_FOR=(
 ## version, gitignored.
 PACKAGE_DIR="cicd/artifacts/packages"
 
+## The arm64 box step's test box, by its name in the host lock and the VM
+## state script, and its ssh targets for the test user and for root. The step
+## skips unless VM_STATE names the VM state script, and waits up to
+## ARM64_BOX_WAIT seconds for the box in the host lock.
+ARM64_BOX="vmDebARM64"
+ARM64_BOX_SSH="${ARM64_BOX}"
+ARM64_BOX_ROOT_SSH="root@${ARM64_BOX}"
+ARM64_BOX_WAIT=600
+
 ## The profiler runs the panel's tick in core/examples/profile.rs under
 ## pprof's sampler, since perf can't record on b23. Its flamegraphs go here as
 ## flame_<stamp>.svg, rotated and gitignored, and flame-report.py's summary of
@@ -182,3 +191,4 @@ CTR_NET_STEPS=(fStepAdvisories)
 ##		- 2026-11-17: The content scrub's path, and whether it fails.
 ##		- 2026-11-19: The content scrub's findings fail.
 ##		- 2026-11-19: The arm64 release build runs in the image.
+##		- 2026-11-29: The arm64 test box, its ssh targets and its wait.

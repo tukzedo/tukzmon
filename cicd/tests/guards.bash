@@ -1561,6 +1561,47 @@ fTest_publish_takes_run_files() {
 	((ok))
 }
 
+## Test ID: dfzk3
+fTest_arm64_box_skips_or_fails() {
+	local t="${work}/arm64-box" ok=0
+	mkdir -p -- "${t}/root/pkg" "${t}/here/utility" "${t}/tmp"
+	(
+		eval "$(awk '/^fStepArm64Box\(\)/, /^}/' "${cicd}/cicd.bash")"
+		fEcho_Clean() { printf '%s\n' "$*"; }
+		#  shellcheck disable=2034  ## 'appears unused.' The eval'd fStepArm64Box reads them.
+		local root="${t}/root" here="${t}/here" TMPDIR="${t}/tmp" PACKAGE_DIR=pkg projectName=tukzmon handsOff=0 \
+			ARM64_BOX=box ARM64_BOX_SSH=box ARM64_BOX_ROOT_SSH=root@box ARM64_BOX_WAIT=5 stepSkip='' rc=0 out='' c=''
+		printf '[workspace.package]\nversion = "1.2.3"\n' > "${root}/Cargo.toml"
+		: > "${root}/pkg/tukzmon-1.2.3-linux-arm64.deb"
+		## The check stands in for the box, exiting CHECK_RC once it wrote ran.
+		printf '#!/usr/bin/env bash\n: > "$2/ran"; exit "${CHECK_RC}"\n' > "${here}/utility/arm64-box.bash"
+		## The wrap runs the command unless WRAP_RC says it never got that far.
+		printf '#!/usr/bin/env bash\nwhile [[ "$1" != -- ]]; do shift; done; shift\n[[ -z "${WRAP_RC:-}" ]] || exit "${WRAP_RC}"\nexec "$@"\n' > "${t}/vm-state"
+		chmod +x "${here}/utility/arm64-box.bash" "${t}/vm-state"
+		## "VM_STATE|WRAP_RC|CHECK_RC|rc|skips"
+		for c in "|||0|1" "${t}/vm-state|1||0|1" "${t}/vm-state|3||0|1" "${t}/vm-state|2||1|0" "${t}/vm-state||3|0|1" "${t}/vm-state||1|1|0" "${t}/vm-state||0|0|0"; do
+			IFS='|' read -r VM_STATE WRAP_RC CHECK_RC want skips <<< "${c}"
+			export WRAP_RC CHECK_RC
+			[[ ! -e "${TMPDIR}/arm64-box/ran" ]] || rm -f -- "${TMPDIR}/arm64-box/ran"
+			stepSkip=''; rc=0
+			fStepArm64Box > "${t}/out.txt" 2>&1 || rc=$?
+			out="$(tr '\n' ' ' < "${t}/out.txt")"
+			[[ "${rc}" == "${want}" ]] || { fWhy "${c}: exit ${rc}, not ${want}: ${out}"; exit 1; }
+			if ((skips)); then [[ -n "${stepSkip}" ]] || { fWhy "${c}: no SKIP: ${out}"; exit 1; }
+			else [[ -z "${stepSkip}" ]] || { fWhy "${c}: a SKIP: ${stepSkip}"; exit 1; }; fi
+		done
+		## A hands-off run with no arm64 .deb fails, and any other skips.
+		rm -f -- "${root}/pkg/tukzmon-1.2.3-linux-arm64.deb"
+		#  shellcheck disable=2034  ## As above.
+		VM_STATE="${t}/vm-state"; WRAP_RC=''; CHECK_RC=0; stepSkip=''
+		fStepArm64Box > /dev/null 2>&1 && [[ -n "${stepSkip}" ]] || { fWhy "no .deb didn't skip"; exit 1; }
+		#  shellcheck disable=2034  ## As above.
+		handsOff=1; stepSkip=''
+		if fStepArm64Box > /dev/null 2>&1; then fWhy "no .deb passed a hands-off run"; exit 1; fi
+	) && ok=1
+	((ok))
+}
+
 failed=0
 while read -r id fn; do
 	if "${fn}"; then echo "PASS ${id} ${fn#fTest_}"; else echo "FAIL ${id} ${fn#fTest_}"; failed=1; fi
@@ -1618,3 +1659,4 @@ exit "${failed}"
 ##		- 2026-11-29: Remote sync merges a diverged upstream, and backs out one
 ##		  that conflicts. Publish commits only the files the run changed.
 ##		- 2026-11-29: The installer's plan names the release page.
+##		- 2026-11-29: The arm64 box step's SKIP and FAIL cases.

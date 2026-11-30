@@ -245,7 +245,8 @@ Sorted per the notes in [Template](#template).
 - CICD gap: The arm64 build is never tested on an arm64 box
 	- ID: 2026112909315898
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
+	- Closed reason: Done
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Avg
 	- Opened: 20261129-093158
@@ -258,6 +259,26 @@ Sorted per the notes in [Template](#template).
 		- A box that isn't there is a SKIP, and `--no-remote` turns the step off.
 		- It goes in the default run if it fits the 30 minute target, and in `--long` if it doesn't.
 	- Note: The same check was run by hand for 2026110310450006 on 20261119. Notes on it are in detail_backlog.md under this item's ID.
+	- Actual effort: Avg
+	- Progress log:
+		- An arm64 box step after Packages installs the arm64 `.deb` on the box named in `cicd/config.bash`, through `cicd/utility/arm64-box.bash`, under the wrap of the script `VM_STATE` names. The panel has to load the plugin and keep running, `tukzmon-settings --snapshot` has to save its pictures, and after the purge the box's package list has to match the one from before.
+		- It runs in the default run, `--long`, `--backlog-run-full` and `--merge-gate`, and with the new `arm64-box` area, which builds the packages too. `--no-remote` and `--quick` leave it off.
+		- A step can now end as a SKIP, on its step line and in a list at the end of the run. The step skips with no `VM_STATE`, a box that won't come up or answer ssh, or one held past `ARM64_BOX_WAIT`.
+		- Verified: `--backlog-run-quick arm64-box` with `VM_STATE` set passed on vmDebARM64, with the `.deb` built in that run. apt's install, which added 36 packages with the test tools, took 70 s, the panel loaded the module, the settings window saved 5 pictures, the purge put the package set back, and the VM went back to paused. The step took 4 minutes at load 24, so it stays in the default run.
+		- A TERM or Ctrl+C mid-run still purges what the install added. The box's apt runs on after its ssh is gone, so the purge waits for apt and dpkg there to end first.
+		- Verified: a TERM to the wrap during the apt install purged the 36 packages and put the package list back, and the VM went back to paused. The first try, before the wait, purged while apt still ran and left 35 packages, which were purged by hand.
+		- Verified: dfzk3 passes, and failed with the ssh SKIP taken out, and again with a wrap that never ran the check counted as a SKIP whatever its exit.
+	- Decisions:
+		- Only `VM_STATE` is read, not `HOST_LOCK` as well, since its wrap takes the host lock itself.
+		- A box held by someone else past `ARM64_BOX_WAIT` is a SKIP, as a missing one is, so it never stalls a run.
+		- A package set that differs after the purge fails the step, since the box has to end as it was found.
+		- A hands-off run with no arm64 `.deb` fails, as the arm64 build does there. Any other run skips.
+	- Branch: nov29-2026112909315898
+	- Test case: `arm64_box_skips_or_fails` (dfzk3), with stand-ins for the wrap and the box. The step itself is the real check.
+		- Swept: `--no-remote` had no other step behind it. Its old "Other hosts" off line is gone.
+	- Acceptance signoff: Self-closed: the step passed on vmDebARM64 and put the VM back as found.
+	- Closed: 20261129-190502
+	- Commit: 5a49498
 
 - CICD gap: Old build output in the target folders is never pruned
 	- ID: 2026112909315899

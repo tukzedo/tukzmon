@@ -48,50 +48,59 @@
 ##	  11. Packages        a .deb and an .rpm of the release build through nfpm,
 ##	                      for x86_64 and for arm64, with one sha256 sums file,
 ##	                      in cicd/artifacts/packages/
-##	  12. Sanitizers      a leak check that runs the tests under ASan and LSan
+##	  12. arm64 box       the arm64 .deb on the arm64 test box: apt installs
+##	                      it, xfce4-panel on a private Xvfb loads the plugin,
+##	                      and tukzmon-settings --snapshot opens its window.
+##	                      Then the packages the install added are purged,
+##	                      and the box's package list must match the one from
+##	                      before. It runs under VM_STATE's wrap, which takes
+##	                      the box in the host lock and puts a VM back as it
+##	                      found it. With no VM_STATE, or a box that doesn't
+##	                      answer, it's a SKIP. Not in --quick
+##	  13. Sanitizers      a leak check that runs the tests under ASan and LSan
 ##	                      on the nightly config.bash pins, std included, then
 ##	                      tukzmon-settings --snapshot, with its C++ under
 ##	                      ASan, LSan, and UBSan too
-##	  13. Soak            a slow leak check. core/tests/soak.rs runs the
+##	  14. Soak            a slow leak check. core/tests/soak.rs runs the
 ##	                      panel's work over days of skipped clock and reads the
 ##	                      heap at round N and 2N. Its report goes to
 ##	                      cicd/artifacts/soak/
-##	  14. Window soak     a long leak check. tukzmon-settings' window runs off
+##	  15. Window soak     a long leak check. tukzmon-settings' window runs off
 ##	                      screen under heaptrack, with its live graphs over days
 ##	                      of skipped clock, and the heap is read at round N and
 ##	                      2N. Its report goes to cicd/artifacts/soak/
-##	  15. CodeQL          a long leak check. CodeQL's security and quality
+##	  16. CodeQL          a long leak check. CodeQL's security and quality
 ##	                      queries run over the Rust and the C++, from a copy of
 ##	                      the tree with its crates vendored, and a build of
 ##	                      its own for the C++. A finding fails it unless
 ##	                      cicd/codeql.supp lets it by. The SARIF and a report
 ##	                      go to cicd/artifacts/codeql/
-##	  16. Miri            a leak check that takes hours, so the last of them. It
+##	  17. Miri            a leak check that takes hours, so the last of them. It
 ##	                      runs the tests under Miri on the same nightly, one
 ##	                      Miri per module. TUKZMON_MIRI_FILTER=<part of a name>
 ##	                      runs only those. A test that stops Miri fails, and a
 ##	                      new Miri runs the rest of its module. A module past
 ##	                      TUKZMON_MIRI_MINUTES fails. The log, with each
 ##	                      module's time, goes to cicd/artifacts/miri/
-##	  17. Nix package     the flake's package, with the workspace tests, in a
+##	  18. Nix package     the flake's package, with the workspace tests, in a
 ##	                      nixos/nix container, then nixpkgs' xfce4-panel loads
 ##	                      it from a NixOS system with the module, on Xvfb. Its
 ##	                      store is a docker volume kept between runs
-##	  18. Profiler        the panel's tick, core/examples/profile.rs, under
+##	  19. Profiler        the panel's tick, core/examples/profile.rs, under
 ##	                      pprof's sampler, on this box. The flamegraph goes to
 ##	                      cicd/artifacts/profiling/, with a report on its hot
 ##	                      spots from utility/flame-report.py
-##	  19. Demo            the README gif and a video, from
+##	  20. Demo            the README gif and a video, from
 ##	                      utility/demo/script.txt, on a private Xvfb. They go
 ##	                      to private/demo/ beside the repo, and the gif to
 ##	                      assets/demo.gif when it changed. It's a heavy step,
 ##	                      so it gets a quarter of the CPUs
-##	  20. Dogfood         utility/dev-install.bash, which installs the build
+##	  21. Dogfood         utility/dev-install.bash, which installs the build
 ##	                      under ~/.local and restarts the panel, then
 ##	                      cicd/utility/dogfood-sync.bash, which copies it to
 ##	                      the synced exec folder for dogfood_tukzmon on other
 ##	                      boxes
-##	  21. Publish         commit the tracked files this run changed, such as
+##	  22. Publish         commit the tracked files this run changed, such as
 ##	                      a format fix or assets/demo.gif, then sync again and
 ##	                      push. A file that was already edited before the step
 ##	                      that changed it is left out, since it may be someone
@@ -130,6 +139,8 @@
 ##	                         arm64   the arm64 release build, only when named
 ##	                         package the packages and the release builds they
 ##	                                 come from, only when named
+##	                         arm64-box  the arm64 box step and the packages
+##	                                 it installs, only when named
 ##	                         sanitizers  the Sanitizers leak check
 ##	                         miri    the Miri leak check, only when named
 ##	                         soak    the Soak leak check, only when named
@@ -147,7 +158,7 @@
 ##	                       None of those 3 syncs, dogfoods, installs, commits,
 ##	                       pushes, prompts, or rewrites a tracked file.
 ##	   --no-container      run every step on this box
-##	   --no-remote         skip other hosts. There are none yet
+##	   --no-remote         skip the arm64 box step
 ##	   --no-sync           skip the remote sync
 ##	   --no-demo           skip the demo
 ##	   --no-publish        skip the publish step
@@ -294,7 +305,7 @@ esac; done
 
 handsOff=0
 case "${mode}" in backlog-run-quick|backlog-run-full|merge-gate) handsOff=1 ;; esac
-allAreas=(format build lint test advisories release arm64 repro package profile nix)
+allAreas=(format build lint test advisories release arm64 repro package arm64-box profile nix)
 for entry in "${LEAK_CHECKS[@]}"; do entry="${entry%%|*}"; allAreas+=("${entry,,}"); done
 namedAreas="${#areas[@]}"
 if [[ "${mode}" == backlog-run-quick ]]; then
@@ -335,17 +346,23 @@ if [[ "${mode}" == backlog-run-quick ]] && [[ " ${areas[*]} " != *" advisories "
 else fPlan "Advisories" fStepAdvisories ""; fi
 fPlan "Tests" fStepTests test
 ## The packages are made from the release build, so naming package runs it too.
-if [[ "${mode}" == backlog-run-quick ]] && [[ " ${areas[*]} " != *" release "* && " ${areas[*]} " != *" package "* && " ${areas[*]} " != *" repro "* ]]; then offLines+=("Release build: --backlog-run-quick runs it only when the release, package, or repro area is named")
+## The arm64 box installs the arm64 package, so naming it runs the packages too.
+fAreaNamed() { [[ " ${areas[*]} " == *" $1 "* ]]; }
+if [[ "${mode}" == backlog-run-quick ]] && ! fAreaNamed release && ! fAreaNamed package && ! fAreaNamed repro && ! fAreaNamed arm64-box; then offLines+=("Release build: --backlog-run-quick runs it only when the release, package, repro, or arm64-box area is named")
 else fPlan "Release build" fStepRelease ""; fi
 ## Only the packages use it, so it runs where they do.
-if [[ "${mode}" == backlog-run-quick ]] && [[ " ${areas[*]} " != *" arm64 "* && " ${areas[*]} " != *" package "* ]]; then offLines+=("Release (arm64): --backlog-run-quick runs it only when the arm64 or package area is named")
+if [[ "${mode}" == backlog-run-quick ]] && ! fAreaNamed arm64 && ! fAreaNamed package && ! fAreaNamed arm64-box; then offLines+=("Release (arm64): --backlog-run-quick runs it only when the arm64, package, or arm64-box area is named")
 elif [[ "${mode}" == quick ]]; then offLines+=("Release (arm64): --quick")
 else fPlan "Release (arm64)" fStepReleaseArm64 ""; fi
 if [[ "${mode}" == backlog-run-quick ]] && [[ " ${areas[*]} " != *" repro "* ]]; then offLines+=("Reproducible: --backlog-run-quick runs it only when the repro area is named")
 else fPlan "Reproducible" fStepRepro ""; fi
-if [[ "${mode}" == backlog-run-quick ]] && [[ " ${areas[*]} " != *" package "* ]]; then offLines+=("Packages: --backlog-run-quick runs it only when the package area is named")
+if [[ "${mode}" == backlog-run-quick ]] && ! fAreaNamed package && ! fAreaNamed arm64-box; then offLines+=("Packages: --backlog-run-quick runs it only when the package or arm64-box area is named")
 elif [[ "${mode}" == quick ]]; then offLines+=("Packages: --quick")
 else fPlan "Packages" fStepPackage ""; fi
+if ((noRemote)); then offLines+=("arm64 box: --no-remote")
+elif [[ "${mode}" == backlog-run-quick ]] && ! fAreaNamed arm64-box; then offLines+=("arm64 box: --backlog-run-quick runs it only when the arm64-box area is named")
+elif [[ "${mode}" == quick ]]; then offLines+=("arm64 box: --quick")
+else fPlan "arm64 box" fStepArm64Box ""; fi
 ## A leak check's length in LEAK_CHECKS sets which runs include it. Prints
 ## why when it's off.
 fLeakWhyOff() {   ## fLeakWhyOff NAME LENGTH
@@ -385,9 +402,6 @@ elif ((! demoOn)); then offLines+=("Demo: --no-demo")
 else fPlan "Demo" fStepDemo ""; fi
 if ((handsOff)); then offLines+=("Dogfood: --${mode} never dogfoods")
 else fPlan "Dogfood" fStepDogfood ""; fi
-## Listed as off until those steps exist.
-if ((noRemote)); then offLines+=("Other hosts: --no-remote")
-else offLines+=("Other hosts: none, since tukzmon is Linux only for now"); fi
 if ((handsOff)); then offLines+=("Publish: --${mode} never publishes")
 elif ((! publishOn)); then offLines+=("Publish: --no-publish${cliMessage:+, so --message goes unused}")
 else fPlan "Publish" fStepPublish ""; fi
@@ -767,6 +781,37 @@ fStepPackage() {
 		[[ ! -f "${f}" ]] || grep -qF "  ${f##*/}" "${work}/tukzmon-${ver}-sha256sums.txt" || fEcho_Clean "WARNING: ${f##*/} is from an earlier run, and the sums don't list it"
 	done
 	fEcho_Clean "in ${PACKAGE_DIR}/"
+}
+
+## Installs the arm64 .deb on the arm64 test box, under VM_STATE's wrap, which
+## takes the box in the host lock and puts a VM back as it found it. The
+## check script writes ran first, so a wrap that never started it, such as for
+## a box that's off and won't boot, or held past ARM64_BOX_WAIT, is told apart
+## from a check that failed. Those, and a box that doesn't answer ssh, are a
+## SKIP, which stepSkip says why.
+fStepArm64Box() {
+	local ver='' deb='' out="${TMPDIR}/arm64-box" rc=0
+	if [[ -z "${VM_STATE:-}" || ! -x "${VM_STATE}" ]]; then
+		stepSkip="VM_STATE doesn't name the VM state script, which takes ${ARM64_BOX} for the step"; fEcho_Clean "SKIP: ${stepSkip}"; return 0
+	fi
+	ver="$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version *= *"\(.*\)"/\1/p' "${root}/Cargo.toml")"
+	deb="${root}/${PACKAGE_DIR}/tukzmon-${ver}-linux-arm64.deb"
+	if [[ -z "${ver}" || ! -f "${deb}" ]]; then
+		fEcho_Clean "no arm64 .deb at ${deb#"${root}/"}"
+		((! handsOff)) || return 1
+		stepSkip="no arm64 .deb, since there's no arm64 build"; fEcho_Clean "SKIP: ${stepSkip}"; return 0
+	fi
+	mkdir -p -- "${out}" || return 1
+	fEcho_Clean "${VM_STATE##*/} wrap ${ARM64_BOX} -- cicd/utility/arm64-box.bash ${deb#"${root}/"}"
+	"${VM_STATE}" wrap "${ARM64_BOX}" --wait "${ARM64_BOX_WAIT}" --why "${projectName}: the arm64 .deb on ${ARM64_BOX}" -- \
+		env ARM64_BOX_SSH="${ARM64_BOX_SSH}" ARM64_BOX_ROOT_SSH="${ARM64_BOX_ROOT_SSH}" nice -n 19 "${here}/utility/arm64-box.bash" "${deb}" "${out}" || rc=$?
+	if [[ ! -e "${out}/ran" ]]; then
+		## 1 is an up that gave up, and 3 a place still in line.
+		[[ "${rc}" == 1 || "${rc}" == 3 ]] || { fEcho_Clean "${VM_STATE##*/} wrap exited ${rc} without running the check"; return 1; }
+		stepSkip="${ARM64_BOX} wasn't there, or was held past ${ARM64_BOX_WAIT} s (wrap exited ${rc})"; fEcho_Clean "SKIP: ${stepSkip}"; return 0
+	fi
+	if [[ "${rc}" == 3 ]]; then stepSkip="${ARM64_BOX} doesn't answer ssh"; return 0; fi
+	return "${rc}"
 }
 
 ## Runs the tests under ASan and LSan on the pinned nightly, with std built
@@ -1627,7 +1672,9 @@ fi
 ((! publishOn)) || fEcho_Clean "Publish:	\"${publishMsg}\""
 fEcho_Clean
 
-stepCount="${#planNames[@]}"; lastNote=""
+## A step that sets stepSkip and returns 0 is a SKIP, such as a test box that
+## isn't there, and the end of the run lists it.
+stepCount="${#planNames[@]}"; lastNote=""; stepSkip=""; skipped=()
 for i in "${!planNames[@]}"; do
 	n=$((i + 1)); name="${planNames[i]}"
 	if [[ " ${HEAVY_STEPS[*]} " == *" ${planFns[i]} "* ]]; then fJobs heavy; else fJobs; fi
@@ -1637,9 +1684,15 @@ for i in "${!planNames[@]}"; do
 	stepRun=("${planFns[i]}")
 	if ((ctrOn)) && fInImage "${planFns[i]}"; then stepRun=(fCtrStep "${planFns[i]}"); fi
 	pubPaths=(); ((! publishOn)) || mapfile -t pubPaths < <(fPublishPaths "${planFns[i]}")
+	stepSkip=""
 	if fRunChanged "${pubPaths[@]}" -- "${stepRun[@]}"; then
 		fEcho_ResetBlankCounter
-		fEcho "$(fNow): Step ${n} of ${stepCount}; PASS ${name}"
+		if [[ -n "${stepSkip}" ]]; then
+			fEcho "$(fNow): Step ${n} of ${stepCount}; SKIP ${name}"
+			skipped+=("${name}: ${stepSkip}")
+		else
+			fEcho "$(fNow): Step ${n} of ${stepCount}; PASS ${name}"
+		fi
 		fEcho_Clean
 	else
 		fEcho_ResetBlankCounter
@@ -1653,6 +1706,7 @@ done
 runSaid=1
 fCleanup
 fSection "${projectName} CI/CD: done. ($(fMinSec $((SECONDS - started))))"
+for i in "${skipped[@]}"; do fEcho_Clean "SKIP ${i}"; done
 exit 0
 }
 
@@ -1713,3 +1767,5 @@ exit 0
 ##		  clean, and backs out one that doesn't.
 ##		- 2026-11-29: A Publish step ends the default run, --quick and --long, and
 ##		  commits only the files the run changed.
+##		- 2026-11-29: The arm64 box step installs the arm64 .deb on the arm64
+##		  test box, with the arm64-box area, and a step can end as a SKIP.
