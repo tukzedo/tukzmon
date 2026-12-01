@@ -126,9 +126,10 @@ MIRI_TARGETS=(
 	"tukzmon-settings --bins"
 )
 ## A module's tests that run longer than this under Miri fail. config::tests,
-## the longest, took 6 hours on 2026-11-05, and the whole step 6h 12m.
+## the longest, took 6 hours on 2026-11-05, and the whole step 6h 12m. On
+## 2026-12-01 render::tests ran past 8 hours, with dice and history near it.
 ## Whole minutes only, as with CICD_MAX_JOBS.
-MIRI_MINUTES=480
+MIRI_MINUTES=720
 [[ ! "${TUKZMON_MIRI_MINUTES:-}" =~ ^[1-9][0-9]{0,3}$ ]] || MIRI_MINUTES="${TUKZMON_MIRI_MINUTES}"
 ## The Miri step's log, rotated, with each module's time on its "## " lines.
 MIRI_DIR="cicd/artifacts/miri"
@@ -185,6 +186,7 @@ CTR_NET_STEPS=(fStepAdvisories)
 ##		- 2026-11-05: A time limit per Miri test, which TUKZMON_MIRI_MINUTES
 ##		  changes, then per module, at 480 minutes.
 ##		- 2026-11-06: assets/ is a docs path.
+##		- 2026-12-01: The Miri module limit is 720 minutes.
 ##		- 2026-11-10: The demo is a heavy step.
 ##		- 2026-11-10: CodeQL, a long leak check, with its suites and suppressions.
 ##		- 2026-11-10: The Reproducible step runs in the image.
