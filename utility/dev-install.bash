@@ -4,7 +4,7 @@
 
 ##	Purpose:
 ##		Builds tukzmon, installs it for this user, and restarts the panel so it
-##		loads the new build. XFCE 4.20 reads the .desktop file from
+##		loads the new build, when the library or the .desktop file changed. XFCE 4.20 reads the .desktop file from
 ##		~/.local/share/xfce4/panel/plugins and the library from the same path
 ##		under ~/.local/lib/<multiarch>, so no root is needed.
 ##	Syntax:
@@ -79,6 +79,10 @@ fPathMaps maps "${repo}" "${target}" || fDie "no path maps for the release build
 env "${maps[@]}" cargo build --release --locked -p tukzmon-xfce -p tukzmon-settings || fDie "the release build failed"
 
 mkdir -p "${shareDir}" "${libDir}"
+## The plugin looks up tukzmon-settings each time Properties opens, so only the library or the .desktop file needs a restart.
+changed=0
+cmp -s -- "${target}/release/libtukzmon.so" "${libDir}/libtukzmon.so"   || changed=1
+cmp -s -- "${repo}/xfce/tukzmon.desktop"     "${shareDir}/tukzmon.desktop" || changed=1
 ## copy then rename, so a running panel keeps the old file it has open
 fPut() {
 	local name="${1##*/}"
@@ -101,7 +105,8 @@ done
 if [[ -d "${old}" ]]; then fEcho "Old install, no longer used: ${old}"; fi
 
 if ((restart)) && pgrep -x -u "${UID}" xfce4-panel > /dev/null; then
-	xfce4-panel --restart
+	if ((changed)); then xfce4-panel --restart
+	else fEcho "The panel's library and .desktop file are unchanged, so the panel isn't restarted"; fi
 fi
 if ! grep -q 'tukzmon$' <<< "$(xfconf-query -c xfce4-panel -lv 2> /dev/null || true)"; then
 	fEcho "tukzmon isn't in a panel yet. Add it with the panel's right-click menu, Panel, Add New Items, tukzmon."
@@ -120,3 +125,5 @@ fi
 ##		  ldconfig in /usr/sbin, and builds with --locked.
 ##		- 2026-11-07: ## comments, as in the other scripts.
 ##		- 2026-11-10: The release build gets cicd's path maps.
+##		- 2026-12-02: Restarts the panel only when the library or the .desktop
+##		  file changed.

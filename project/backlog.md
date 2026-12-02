@@ -172,7 +172,8 @@ Sorted per the notes in [Template](#template).
 - Code review 20261201 item 7: Dogfood restarts the live panel even when the plugin didn't change, and there's no way to turn it off
 	- ID: 2026120116022507
 	- Type: Enhancement
-	- Status: Queued
+	- Status: Closed
+	- Closed reason: Done
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: High
 	- Opened: 20261201-160225
@@ -184,9 +185,18 @@ Sorted per the notes in [Template](#template).
 		- `dogfood_tukzmon.bash` follows the same rule for the restart.
 	- Progress log:
 		- 20261201: the `--long` run restarted b23's panel at 10:16, while `libtukzmon.so` was unchanged since 2026-11-30 07:21 and only `tukzmon-settings` was rebuilt.
+		- 20261202: `dev-install.bash` and `dogfood_tukzmon` compare the new library and `.desktop` file with the installed ones before copying, and restart the panel only when one differs. Otherwise they say the panel isn't restarted. `cicd.bash --no-dogfood` takes the Dogfood step out of the plan and lists it under Off.
+		- Verified: dg3mr, dg3ms and dg3mq each failed on the old scripts and pass now. The quick gate's format, lint and test areas passed.
 	- Decisions:
 		- 20261202: High, per the user.
+		- With `--no-dogfood` the release build runs in the image, as in the backlog runs, since nothing on this box installs it.
+		- A first install with no panel item yet still restarts the panel, since the panel only scans its plugin folders at start.
 	- Estimated effort: Low
+	- Test case: `dev_install_restarts_on_change` (dg3mr), `dogfood_restarts_on_change` (dg3ms) and `no_dogfood_flag` (dg3mq), in `cicd/tests/guards.bash`.
+		- Swept: `dev-install.bash` and `dogfood_tukzmon.bash` are the only scripts that restart the panel. `install.bash` restarts it after each install, which a person runs for a new release, so it was left alone.
+	- Branch: dec2-2026120116022507
+	- Acceptance signoff: Self-closed: intent clear, tests pass.
+	- Closed: 20261202-155900
 
 - Code review 20261201 item 8: Order Miri's modules by their last time, and split the longest, to cut the step by about 40%
 	- ID: 2026120116022508

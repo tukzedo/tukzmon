@@ -161,6 +161,7 @@
 ##	   --no-remote         skip the arm64 box step
 ##	   --no-sync           skip the remote sync
 ##	   --no-demo           skip the demo
+##	   --no-dogfood        skip the dogfood step
 ##	   --no-publish        skip the publish step
 ##	   --keep-temp         keep the run's temp folder and containers, and print
 ##	                       where they are
@@ -277,7 +278,7 @@ fGitRemote() { if command -v gitsby > /dev/null 2>&1; then gitsby raw git "$@"; 
 
 ## Each container step runs this script again in the image, with these.
 cliArgs=("$@")
-mode="default"; areas=(); aliasNote=""; quiet=0; keepTemp=0; listOnly=0; syncOn=1; demoOn=1; leakOpt=""; noRemote=0; noContainer=0; cliMessage=""; publishOn=1
+mode="default"; areas=(); aliasNote=""; quiet=0; keepTemp=0; listOnly=0; syncOn=1; demoOn=1; dogfoodOpt=1; leakOpt=""; noRemote=0; noContainer=0; cliMessage=""; publishOn=1
 fMode() { [[ "${mode}" == default || "${mode}" == "$1" ]] || fUsage "${mode/#/--} and --$1 are separate runs, so give one"; mode="$1"; }
 while (($#)); do case "$1" in
 	--quick)              fMode quick; shift ;;
@@ -297,6 +298,7 @@ while (($#)); do case "$1" in
 	--no-remote)          noRemote=1; shift ;;
 	--no-sync)            syncOn=0; shift ;;
 	--no-demo)            demoOn=0; shift ;;
+	--no-dogfood)         dogfoodOpt=0; shift ;;
 	--no-publish)         publishOn=0; shift ;;
 	--keep-temp)          keepTemp=1; shift ;;
 	--list)               listOnly=1; shift ;;
@@ -405,6 +407,7 @@ elif [[ "${mode}" == quick ]]; then offLines+=("Demo: --quick")
 elif ((! demoOn)); then offLines+=("Demo: --no-demo")
 else fPlan "Demo" fStepDemo ""; fi
 if ((handsOff)); then offLines+=("Dogfood: --${mode} never dogfoods")
+elif ((! dogfoodOpt)); then offLines+=("Dogfood: --no-dogfood")
 else fPlan "Dogfood" fStepDogfood ""; fi
 if ((handsOff)); then offLines+=("Publish: --${mode} never publishes")
 elif ((! publishOn)); then offLines+=("Publish: --no-publish${cliMessage:+, so --message goes unused}")
@@ -1795,3 +1798,4 @@ exit 0
 ##		- 2026-11-29: The arm64 box step installs the arm64 .deb on the arm64
 ##		  test box, with the arm64-box area, and a step can end as a SKIP.
 ##		- 2026-11-29: Cleanup prunes what an older toolchain or Cargo.lock built from the target folders.
+##		- 2026-12-02: --no-dogfood.

@@ -587,6 +587,89 @@ fTest_dev_install_cargo_choice() {
 	[[ "${out}" == *"building with 'rustc 1.95.0 (debian)' in place of the pinned ${pin}"* ]] || { fWhy "no warning off the pin: ${out}"; return 1; }
 }
 
+## Test ID: dg3mr
+fTest_dev_install_restarts_on_change() {
+	local t="${work}/dev-install-restart" out='' lib=''
+	lib="${t}/home/.local/lib/aarch64-linux-gnu/xfce4/panel/plugins"
+	mkdir -p -- "${t}/home" "${t}/bin" "${t}/target"
+	## A cargo that builds what ${t}/lib and ${t}/settings say, and a live panel that only logs.
+	printf '%s\n' '#!/bin/sh' 'case "$1" in' \
+		"metadata) printf '{\"target_directory\":\"%s\"}\\n' '${t}/target' ;;" \
+		"build) mkdir -p '${t}/target/release'; cp '${t}/lib' '${t}/target/release/libtukzmon.so'; cp '${t}/settings' '${t}/target/release/tukzmon-settings' ;;" \
+		'*) exit 1 ;;' 'esac' > "${t}/bin/cargo"
+	printf '%s\n' '#!/bin/sh' 'printf "\tlibxfce4panel-2.0.so.4 (libc6,AArch64) => /usr/lib/aarch64-linux-gnu/libxfce4panel-2.0.so.4\n"' > "${t}/bin/ldconfig"
+	printf '#!/bin/sh\n' > "${t}/bin/xfconf-query"
+	printf '#!/bin/sh\nexit 0\n' > "${t}/bin/pgrep"
+	printf '#!/bin/sh\necho "$*" >> "%s"\n' "${t}/restarts" > "${t}/bin/xfce4-panel"
+	chmod +x -- "${t}/bin/"*
+	fRun() { out="$(cd / && env -u XDG_DATA_HOME -u CARGO_TARGET_DIR HOME="${t}/home" PATH="${t}/bin:${PATH}" bash "${cicd}/../utility/dev-install.bash" "$@" 2>&1)"; }
+	fRestarts() { if [[ -e "${t}/restarts" ]]; then wc -l < "${t}/restarts"; else echo 0; fi; }
+	echo "lib 1" > "${t}/lib"; echo "settings 1" > "${t}/settings"
+	fRun || { fWhy "first install failed: ${out}"; return 1; }
+	(($(fRestarts) == 1)) || { fWhy "a first install restarted the panel $(fRestarts) times: ${out}"; return 1; }
+	fRun || { fWhy "same bytes failed: ${out}"; return 1; }
+	(($(fRestarts) == 1)) || { fWhy "the same bytes restarted the panel: ${out}"; return 1; }
+	## Only the settings program: installed, and no restart, since the plugin looks it up at each Properties.
+	echo "settings 2" > "${t}/settings"
+	fRun || { fWhy "a new settings program failed: ${out}"; return 1; }
+	cmp -s -- "${t}/settings" "${lib}/tukzmon-settings" || { fWhy "the new settings program wasn't installed: ${out}"; return 1; }
+	(($(fRestarts) == 1)) || { fWhy "a new settings program alone restarted the panel: ${out}"; return 1; }
+	[[ "${out}" == *"isn't restarted"* ]] || { fWhy "didn't say why it left the panel alone: ${out}"; return 1; }
+	echo "lib 2" > "${t}/lib"
+	fRun --no-restart || { fWhy "a new library with --no-restart failed: ${out}"; return 1; }
+	(($(fRestarts) == 1)) || { fWhy "--no-restart restarted the panel: ${out}"; return 1; }
+	echo "lib 3" > "${t}/lib"
+	fRun || { fWhy "a new library failed: ${out}"; return 1; }
+	(($(fRestarts) == 2)) || { fWhy "a new library didn't restart the panel: ${out}"; return 1; }
+	## A changed .desktop file, here one edited in place.
+	echo "edited" >> "${t}/home/.local/share/xfce4/panel/plugins/tukzmon.desktop"
+	fRun || { fWhy "a changed .desktop file failed: ${out}"; return 1; }
+	(($(fRestarts) == 3)) || { fWhy "a changed .desktop file didn't restart the panel: ${out}"; return 1; }
+}
+
+## Test ID: dg3ms
+fTest_dogfood_restarts_on_change() {
+	local t="${work}/dogfood-restart" out='' exec='' app='' lib=''
+	exec="${t}/home/synced/0-0/common/exec"; app="${exec}/app/linux/tukzmon"
+	lib="${t}/home/.local/lib/aarch64-linux-gnu/xfce4/panel/plugins"
+	mkdir -p -- "${exec}" "${t}/bin"
+	printf '%s\n' '#!/bin/sh' 'printf "\tlibxfce4panel-2.0.so.4 (libc6,AArch64) => /usr/lib/aarch64-linux-gnu/libxfce4panel-2.0.so.4\n"' > "${t}/bin/ldconfig"
+	printf '#!/bin/sh\n' > "${t}/bin/xfconf-query"
+	printf '#!/bin/sh\nexit 0\n' > "${t}/bin/pgrep"
+	printf '#!/bin/sh\necho "$*" >> "%s"\n' "${t}/restarts" > "${t}/bin/xfce4-panel"
+	chmod +x -- "${t}/bin/"*
+	fSync() { HOME="${t}/home" bash "${cicd}/utility/dogfood-sync.bash" "${t}/rel" > /dev/null 2>&1; }
+	fRun() { out="$(cd / && env -u XDG_DATA_HOME HOME="${t}/home" PATH="${t}/bin:${PATH}" bash "${exec}/util/linux/bash/dogfood_tukzmon" "$@" 2>&1)"; }
+	fRestarts() { if [[ -e "${t}/restarts" ]]; then wc -l < "${t}/restarts"; else echo 0; fi; }
+	fDogfoodRelease "${t}/rel" b1
+	fSync || { fWhy "dogfood-sync of b1 failed"; return 1; }
+	fRun || { fWhy "b1 failed: ${out}"; return 1; }
+	(($(fRestarts) == 1)) || { fWhy "b1 restarted the panel $(fRestarts) times: ${out}"; return 1; }
+	## A new settings program with the same library: installed, and no restart.
+	printf '#!/bin/sh\necho "tukzmon-settings v0.0.0 build b2 (2026-12-02)"\n' > "${t}/rel/tukzmon-settings"
+	fSync || { fWhy "dogfood-sync of b2 failed"; return 1; }
+	fRun || { fWhy "b2 failed: ${out}"; return 1; }
+	cmp -s -- "${t}/rel/tukzmon-settings" "${lib}/tukzmon-settings" || { fWhy "b2's settings program wasn't installed: ${out}"; return 1; }
+	(($(fRestarts) == 1)) || { fWhy "a new settings program alone restarted the panel: ${out}"; return 1; }
+	[[ "${out}" == *"isn't restarted"* ]] || { fWhy "didn't say why it left the panel alone: ${out}"; return 1; }
+	fDogfoodRelease "${t}/rel" b3
+	fSync || { fWhy "dogfood-sync of b3 failed"; return 1; }
+	fRun || { fWhy "b3 failed: ${out}"; return 1; }
+	(($(fRestarts) == 2)) || { fWhy "a new library didn't restart the panel: ${out}"; return 1; }
+	cmp -s -- "${app}/libtukzmon.so" "${lib}/libtukzmon.so" || { fWhy "b3's library wasn't installed: ${out}"; return 1; }
+}
+
+## Test ID: dg3mq
+fTest_no_dogfood_flag() {
+	local out='' rc=0
+	out="$(env -u TUKZMON_IN_IMAGE bash "${cicd}/cicd.bash" --no-dogfood -m x --list 2>&1)" || rc=$?
+	((rc == 0)) || { fWhy "exit ${rc}: ${out}"; return 1; }
+	[[ "${out}" == *"Dogfood: --no-dogfood"* ]] || { fWhy "didn't list Dogfood as off: ${out}"; return 1; }
+	[[ "$(sed -n '/^Steps:/,/^Off:/p' <<< "${out}")" != *Dogfood* ]] || { fWhy "still plans Dogfood: ${out}"; return 1; }
+	out="$(env -u TUKZMON_IN_IMAGE bash "${cicd}/cicd.bash" --help 2>&1)" || { fWhy "--help failed"; return 1; }
+	[[ "${out}" == *"--no-dogfood"* ]] || { fWhy "--help doesn't name --no-dogfood"; return 1; }
+}
+
 ## Test ID: df50f
 fTest_release_path_maps() {
 	local ok=0
@@ -1743,3 +1826,5 @@ exit "${failed}"
 ##		- 2026-11-29: The installer's plan names the release page.
 ##		- 2026-11-29: The arm64 box step's SKIP and FAIL cases.
 ##		- 2026-11-29: Every test that makes a repo runs git without the box's config.
+##		- 2026-12-02: The panel restarts only for a new library or .desktop file,
+##		  and --no-dogfood.
