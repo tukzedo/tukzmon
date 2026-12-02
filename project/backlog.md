@@ -129,6 +129,503 @@ Sorted per the notes in [Template](#template).
 	- Decisions:
 		- 20261125: the 33 tests stay as they are until then. They run natively and skip only under Miri, so commenting them out would only drop their native runs.
 
+- Code review 20261201 item 1: After a theme color is changed and put back, then applied, the next theme color change in that window is never saved
+	- ID: 2026120116022501
+	- Type: Bug
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: High
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Related IDs: 2026103115231817, 2026110709074404, 2026110709074408
+	- Origin: the stale mark is from `f89e55e` (2026-10-23), in knobs `Model::write` and `Model::reset`. The loss is from `5351443` (2026-11-01), the fix for 2026103115231817, in `Dialog::apply`. Round 20261107 read `apply` and didn't see it. It's a gap in 2026110709074408, whose fix covered only the `own` store, and the fourth fault in how Apply merges. Confirmed.
+	- Steps to reproduce:
+		- Open the window on Default. Change CPU User, click its revert arrow, and press Apply.
+		- Change CPU Nice, or press Randomize, and press Apply or OK.
+		- Ticking Border or Background off and on, or picking a color equal to the theme's own, before the first Apply does the same.
+	- Incorrect behavior: the second change isn't written. The rows snap back to plain Default, and with OK the panel never gets the colors. Trying again fails the same way until the window is closed and reopened. After a change and its revert, Apply stays on with nothing to apply. With 2 windows, a reverted color in one drops the other's applied "*" colors at its Apply.
+	- Expected behavior: every "*" change is saved, and a color put back to the theme's value counts as no change, as design.md's Apply table says.
+	- Reproduced: Yes, 20261201, with scratch tests on the window's model, on Default and on Fire. A random sequence of theme edits lost changes on 6 of 60 seeds.
+	- Possible cause: knobs keeps `changed_on[theme]` after the theme's last "*" change goes, but saves no `kept` block for it. `apply` copies that mark into `saved`, so at the next Apply `carry` sees no difference and keeps the file's copy, which has no mark, and knobs then drops the new changes.
+	- Sweep: knobs `write` (the `same` branch), `reset` (the preset branch) and `load_docs`, and `carry` and `saved` in `Dialog::apply`. SilkTerm's knobs copy has the same 3 knobs sites.
+	- Estimated effort: Avg
+
+- Code review 20261201 item 2: The Publish step commits and pushes Cargo.lock edits the run didn't make, without their Cargo.toml
+	- ID: 2026120116022502
+	- Type: Bug
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Avg
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Related IDs: 2026112911490359
+	- Origin: `8b1c952` (2026-11-29), new code no round has seen. It breaks 2026112911490359's requirement, "never another session's edits". Confirmed.
+	- Steps to reproduce: leave an uncommitted `Cargo.toml` edit and start a default run, whose build rewrites `Cargo.lock`. Or edit `Cargo.lock` from another session while a `--long` run is in Miri.
+	- Incorrect behavior: Publish commits and pushes `Cargo.lock` alone. The pushed lockfile doesn't match the pushed manifest, so every `--locked` build fails on it. A file Format fixed early in a `--long` run is committed with whatever was typed into it in the hours since.
+	- Expected behavior: only bytes the run wrote are committed, and a lockfile only with its manifest.
+	- Reproduced: Yes, 20261201, both cases, on a copy of the repo with the step's functions.
+	- Possible cause: `fPublishPaths` gives `Cargo.lock` to every step by its default arm, including Miri, Nix, the arm64 box, Profiler and Dogfood, which never write it. A file counts as the run's when it matched HEAD before the step and differs after, and the commit takes the working tree as it is at Publish.
+	- Sweep: the default arm reaches 15 step functions.
+	- Estimated effort: Avg
+
+- Code review 20261201 item 3: Remote sync unstages whatever was staged
+	- ID: 2026120116022503
+	- Type: Bug
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Avg
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Origin: `ff4610a` (2026-10-25), with the merge path from `41dcb8c` (2026-11-29). Round 20261107 decided only against the empty-stash race, so this is new ground. Confirmed.
+	- Steps to reproduce: stage an edit, then start a run while upstream is ahead.
+	- Incorrect behavior: the staged edit comes back unstaged. Nothing is lost, but the next commit of only what's staged commits something else.
+	- Expected behavior: the index is as it was.
+	- Reproduced: Yes, 20261201, on a scratch repo.
+	- Possible cause: `git stash pop` without `--index` in `fStepSync`, which runs in every run that's behind upstream, and again inside Publish.
+	- Sweep: no other stash in the pipeline, by grep.
+	- Estimated effort: Low
+
+- Code review 20261201 item 4: The arm64 box step installs an old arm64 package when this run built none
+	- ID: 2026120116022504
+	- Type: Bug
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Avg
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Related IDs: 2026112909315898
+	- Origin: `47fe3c9` (2026-11-29), new code. Confirmed.
+	- Steps to reproduce: run with `--no-container`, or with docker down or the image failing, on a box with no arm64 cross compiler, such as b23.
+	- Incorrect behavior: the arm64 release build and packages skip with a warning, then the box step installs whatever arm64 `.deb` is left in `cicd/artifacts/packages` and passes.
+	- Expected behavior: a SKIP when this run made no arm64 package.
+	- Reproduced: Yes, 20261201. With a 5-day-old `.deb` in place, the step passed and installed it.
+	- Possible cause: the step takes the newest matching file in the package folder, not the one this run's sums file lists.
+	- Sweep: no other reader of `PACKAGE_DIR`, by grep.
+	- Estimated effort: Low
+
+- Code review 20261201 item 5: The direct install says "Installed" on a box where the plugin can't load, and names its own files as missing libraries
+	- ID: 2026120116022505
+	- Type: Bug
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Avg
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Related IDs: 2026110310450005
+	- Origin: `da69d45` (2026-11-10). No round has read `install.bash` before. Confirmed.
+	- Steps to reproduce: run a user install on a box whose glibc is older than the build needs. Today's build needs glibc 2.39, so Debian 12 or Ubuntu 22.04.
+	- Incorrect behavior: nothing checks glibc or the panel version. It writes the 3 files, restarts the panel and says "Installed". Its note lists the unpacked settings program and `libtukzmon.so` as libraries that aren't installed. The panel then can't load the plugin. A system install is refused by the package's depends, so only the user install does this.
+	- Expected behavior: it refuses before the plan, with a plain reason, when glibc or the panel is too old, as README's "needs XFCE 4.20" implies.
+	- Reproduced: Yes, 20261201, with a stand-in `ldd` printing glibc 2.36's error.
+	- Possible cause: the missing-library check takes every ldd line with "not found", including the "version `GLIBC_2.39' not found" lines.
+	- Sweep: `dev-install.bash` builds on the box, so it can't hit this. `dogfood_tukzmon.bash` reaches only the user's own boxes.
+	- Estimated effort: Low
+
+- Code review 20261201 item 6: A click in a number box that has the focus selects all of it, after its arrows or the search box's clear button were used
+	- ID: 2026120116022506
+	- Type: Bug
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Avg
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Origin: `7ab688b` (2026-11-28), new since the last round. Confirmed.
+	- Steps to reproduce: with the focus elsewhere, click a number box's up arrow, such as Width px, then click in its text before a digit. Or click the search box's clear button, type, then click in the text.
+	- Incorrect behavior: the whole value is selected, so the next key replaces it.
+	- Expected behavior: per design.md, a click in a box that has the focus already places the caret.
+	- Reproduced: Yes, 20261201, in the window's code under the offscreen platform. A tab into the box, then the same click, placed the caret.
+	- Possible cause: `SelectOnClick` arms on a focus-in by mouse and disarms only on a press in the line edit. The arrow press goes to the spin box and the clear press to a child button, so it stays armed until the next click in the text.
+	- Sweep: every number box and the picker's 5 boxes for the arrows, and the search box for the clear button. The hex and text boxes have no children.
+	- Estimated effort: Low
+
+- Code review 20261201 item 7: Dogfood restarts the live panel even when the plugin didn't change, and there's no way to turn it off
+	- ID: 2026120116022507
+	- Type: Enhancement
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Avg
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Origin: `f89e55e` (2026-10-23) and `69dae71` (2026-10-30). Not filed before. Confirmed: 2 installs of the same bytes gave 2 restarts.
+	- Requirements:
+		- `dev-install.bash` restarts the panel only when `libtukzmon.so` or `tukzmon.desktop` differs from the installed copy. The plugin finds `tukzmon-settings` again each time Properties opens, so a new one alone needs no restart.
+		- `cicd.bash` takes `--no-dogfood`, like `--no-demo` and `--no-publish`.
+		- `dogfood_tukzmon.bash` follows the same rule for the restart.
+	- Progress log:
+		- 20261201: the `--long` run restarted b23's panel at 10:16, while `libtukzmon.so` was unchanged since 2026-11-30 07:21 and only `tukzmon-settings` was rebuilt.
+	- Estimated effort: Low
+
+- Code review 20261201 item 8: Order Miri's modules by their last time, and split the longest, to cut the step by about 40%
+	- ID: 2026120116022508
+	- Type: Enhancement
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Avg
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Origin: `34329c6` (2026-11-05) and `4a7f217` (2026-10-25). Today's run needed the module limit raised from 480 to 720 minutes (`9e60ff3`).
+	- Requirements:
+		- Start the modules longest first, by the last Miri log's times, rather than by test count. dice has 13 tests and runs 457 minutes, but starts about 72 minutes in, since 11 modules go before it.
+		- Split a module that took over 4 hours into more than one Miri. That keeps 2026-11-05's reason for one Miri per module, the spec parse each one pays, for the rest.
+		- Log each module's CPU time on its `## ` line beside the wall time, since box load sets the wall time under nice 19 and idle I/O.
+	- Progress log:
+		- 20261201: from today's module times, the 8-slot schedule as run takes 528 minutes, longest first takes 456, and longest first with the 3 longest each split in 3 takes about 315. After about 220 minutes only 3 of the 8 slots are busy, so more jobs wouldn't help.
+	- Decisions:
+		- render, dice and history have no `unsafe` of their own. Dropping them from Miri would also save time, but that's a call for the user, not part of this item.
+	- Estimated effort: Avg
+
+- Code review 20261201 item 9: 13 width tips on the Graphs tab show `it\'s` with the backslash
+	- ID: 2026120116022509
+	- Type: Bug
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Origin: `35a956e` (2026-11-17). New. Confirmed.
+	- Steps to reproduce: hover a width box on the Graphs tab.
+	- Incorrect behavior: `On a vertical panel it\'s how tall.`
+	- Expected behavior: "it's".
+	- Reproduced: Yes, 20261201, from the tips the spec gives the window.
+	- Possible cause: in a double-quoted shcl string, `\'` keeps its backslash.
+	- Sweep: only these 13 rows, by grep of every `.shcl` file. A spec test that refuses a backslash in labels and tips, beside `no_comma_splits` (debhh), would keep it from coming back.
+	- Estimated effort: Low
+
+- Code review 20261201 item 10: Blur radius values above 2 at scale 2 all draw the same, so the radius isn't in logical pixels
+	- ID: 2026120116022510
+	- Type: Bug
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Related IDs: 2026111913545113
+	- Origin: `832d2ab` (2026-11-19). It breaks 2026111913545113's decision, "The radius is in logical pixels, like Border px, so a scale 2 screen blurs twice as far", which design.md also has. Confirmed.
+	- Steps to reproduce: draw at scale 2 with Blur radius 2, 3 and 4.
+	- Incorrect behavior: all 3 give the same pixels. At scale 3, every value from about 1.34 up is the same.
+	- Expected behavior: each value in the 0 to 4 range blurs further than the one below it, at any scale.
+	- Reproduced: Yes, 20261201, with a scratch render test.
+	- Possible cause: `MOST_BLUR` caps the radius after it's multiplied by the scale (`render.rs`, `blur_taps`).
+	- Sweep: no other cap applies after the scale, by grep for `scale` in border, hover line and tiles.
+	- Estimated effort: Low
+
+- Code review 20261201 item 11: "Highest" in the tips can name a value up to an hour older than the max age
+	- ID: 2026120116022511
+	- Type: Bug
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Related IDs: 2026111623513500
+	- Origin: `f36d6de` (2026-11-17). It falls short of 2026111623513500, "The highest is over the history kept, so it goes back to the max age", which design.md also says. Confirmed.
+	- Steps to reproduce: set Max age to 10 minutes, have a spike 50 minutes ago in the same clock hour, and let a save trim.
+	- Incorrect behavior: the tip gives 0.9 while the most in the kept history is 0.1, and that survives a restart.
+	- Expected behavior: the highest covers only the history kept.
+	- Reproduced: Yes, 20261201, with a scratch history test.
+	- Possible cause: `History::highest` reads only the coarsest tier, and trim keeps the hour bucket that spans the cut, with its older samples in its max.
+	- Sweep: the coarsest tier is read only here and as `tier_for`'s fallback.
+	- Estimated effort: Low
+
+- Code review 20261201 item 12: A clock set far forward while the panel runs fills the hour tier with every skipped hour, and the memory stays until a restart
+	- ID: 2026120116022512
+	- Type: Bug
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Related IDs: 2026103115231801
+	- Origin: `f89e55e` (2026-10-23), the unbounded hour tier, reached through `9d05f13` (2026-11-01), where graph time follows a clock set forward. A gap in 2026103115231801's fix, which capped only the finite tiers. Confirmed.
+	- Steps to reproduce: set the clock forward to 2100 while the panel runs.
+	- Incorrect behavior: one 3-series graph's history grows from 1.8 KB to 36 MB, memory rises by about 42 MB, and that read stalls 24 ms. The trim shrinks the saved history, but the memory stays, about 300 MB for 7 graphs.
+	- Expected behavior: memory stays bounded, since all that time is past the max age.
+	- Reproduced: Yes, 20261201, with a scratch test that shifts the wall clock.
+	- Possible cause: the hour tier's cap is `i64::MAX`, so `Tier::add` never takes its clear path and pushes every bucket in the gap. A `VecDeque` keeps its capacity after the trim.
+	- Sweep: only the last tier has no cap. `History::add` has one caller outside tests, `Graph::sample`.
+	- Estimated effort: Low
+
+- Code review 20261201 item 13: A graph shown again takes its history from the file, not from the copy kept in memory
+	- ID: 2026120116022513
+	- Type: Bug
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Origin: `9b0535f` (2026-10-30) kept hidden graphs' sections in memory but left `0bc1224`'s re-show path reading the file. Not seen before. Confirmed.
+	- Steps to reproduce: with Keep across restarts on, hide a graph while saves are failing, such as on a full disk, then show it again.
+	- Incorrect behavior: the graph comes back empty, or with the older copy in the file. The next save writes that over the section that was kept in memory.
+	- Expected behavior: the graph gets back the history it had.
+	- Reproduced: Yes, 20261201, with a scratch test standing in a missing file for the failed save.
+	- Possible cause: `Graphs::set_look` adopts added graphs from `keep::read` and ignores `self.kept`.
+	- Sweep: `Graphs::load` and `Graph::adopt` are the other restore paths, and both mean to read the file.
+	- Estimated effort: Low
+
+- Code review 20261201 item 14: After the theme's revert arrow or Delete theme, the live graphs draw Custom's colors while the rows show Default's
+	- ID: 2026120116022514
+	- Type: Bug
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Origin: `Look::from_model` reads no theme line plus Custom colors as Custom (`2dfcf39`, 2026-10-24). The window reaches that state through `Dialog::reset` (`f89e55e`) and `delete_theme` (`6a78316`). Not seen before. Confirmed.
+	- Steps to reproduce: pick Custom, set System to `#c50114`, pick Fire, then click the Name revert arrow. Or pick Custom, change a color, Save as, then Delete.
+	- Incorrect behavior: the dropdown and rows say Default, but the graph list's live graphs draw Custom's colors. After Apply, everything is Default.
+	- Expected behavior: the live graphs show what Apply will save.
+	- Reproduced: Yes, 20261201, with scratch tests on the window's model.
+	- Possible cause: resetting the theme drops the stored pick while Custom's colors stay in the own store. `apply` names the theme again, but `reset` and `delete_theme` don't.
+	- Sweep: `reset` and `delete_theme` are the only paths that drop the theme pick. `pick_close` restores a whole snapshot.
+	- Estimated effort: Low
+
+- Code review 20261201 item 15: Theme names and paths in message boxes are read as rich text
+	- ID: 2026120116022515
+	- Type: Bug
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Origin: `askDelete` from `6a78316` (2026-10-24), `failed` from `b68d4ab` (2026-11-09), and `say_unreadable`. Not seen before. Confirmed.
+	- Steps to reproduce: Save as a theme named `<u>Mine</u>`, then press Delete.
+	- Incorrect behavior: the question shows "Mine" underlined. A name such as `<img src=x.png>` becomes an image tag and the name is gone from the text.
+	- Expected behavior: per the style guide's Message boxes rule, the box names the thing as it was typed.
+	- Reproduced: Yes, 20261201, in the window's code under the offscreen platform.
+	- Possible cause: QMessageBox's text format is auto, so a tag before the first line break makes it rich text. Theme names refuse only control characters.
+	- Sweep: `askDelete`, `failed` and `say_unreadable` in `qt.cpp`. Row tips come from the spec only.
+	- Estimated effort: Low
+
+- Code review 20261201 item 16: A greyed color chip's tip says "Pick a color." rather than why it's greyed
+	- ID: 2026120116022516
+	- Type: Bug
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Related IDs: 2026103115015700
+	- Origin: `daa7210` (2026-11-28) gave greyed rows a why-tip in `dialog.rs` only. The chip's fixed tip is from `f89e55e` (2026-10-23). Not a repeat of 2026103115015700. Confirmed.
+	- Steps to reproduce: untick "One border for every graph" on Outline, then hover the Border, Top or Bottom chip.
+	- Incorrect behavior: the chip says "Pick a color.", while its hex box says "Turn on One border for every graph to use this."
+	- Expected behavior: per design.md, a greyed row's tip starts with why.
+	- Reproduced: Yes, 20261201, in the window's code under the offscreen platform, with `border_all` and `back_all` off.
+	- Possible cause: `refresh()` never updates the chip's tip.
+	- Sweep: the chip is the only control in a row with a fixed tip.
+	- Estimated effort: Low
+
+- Code review 20261201 item 17: style-guide_ux.md disagrees with the window on its keys
+	- ID: 2026120116022517
+	- Type: Bug
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Origin: `4774e27` (2026-11-28, Alt+C and Alt+O) and `e8fa552` (2026-11-28, search) changed the window and design.md but not the guide. Confirmed.
+	- Steps to reproduce: compare the guide's Buttons and Keyboard sections with design.md's Settings window section.
+	- Incorrect behavior: the guide says only Apply has an accelerator, and that Esc is Cancel even from inside a field. Its Keyboard section leaves out Ctrl+F and the search box's Up, Down, Enter and Esc.
+	- Expected behavior: the guide matches design.md, which has Alt+C, Alt+A and Alt+O, and the first Esc emptying the search box. The guide says a disagreement between it and the window is a bug.
+	- Reproduced: Yes, 20261201. The footer keys test passes with Alt+C and Alt+O.
+	- Sweep: grep for `Alt+` and `Esc` in the guide finds only those lines.
+	- Estimated effort: Low
+
+- Code review 20261201 item 18: The settings window's place file can go in the panel's current folder when HOME is empty or XDG_STATE_HOME is relative
+	- ID: 2026120116022518
+	- Type: Bug
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Origin: `7f33404` (2026-11-29). That fix kept the file out of the current folder when neither variable is set, but not when one is empty or relative. A gap in an earlier fix. Confirmed.
+	- Steps to reproduce: start the window with `HOME=""` and no `XDG_STATE_HOME`, or with `XDG_STATE_HOME=rel/state`.
+	- Incorrect behavior: the path is relative, `.local/state/tukzmon/settings-window.shcl` or `rel/state/tukzmon/...`.
+	- Expected behavior: per the doc comment, nothing is written to the folder the panel started in. The XDG base directory spec says a relative value is ignored.
+	- Reproduced: Yes, 20261201, with a scratch test of `default_file` in each environment.
+	- Possible cause: `reopen.rs` checks only that the variables are set.
+	- Sweep: `keep.rs` and `config.rs` take relative values too, but fall back to the current folder on purpose.
+	- Estimated effort: Low
+
+- Code review 20261201 item 19: The direct install leaves its temp folder behind with a relative TMPDIR, and can't unpack an rpm then
+	- ID: 2026120116022519
+	- Type: Bug
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Related IDs: 2026110310450005
+	- Origin: `da69d45` (2026-11-10). Not seen before. Confirmed.
+	- Steps to reproduce: `TMPDIR=reltmp bash install.bash --yes`.
+	- Incorrect behavior: with a .deb it installs but leaves `reltmp/tukzmon-install.XXXXXX` with the package and the unpacked tree. With an rpm it fails with "couldn't extract", and the folder stays.
+	- Expected behavior: it installs, and removes its temp folder.
+	- Reproduced: Yes, 20261201, with a fake HOME and stand-in tools, once with a .deb and once with an rpm.
+	- Possible cause: the cleanup guard matches only an absolute path, and the rpm branch changes folder before it opens the relative package path.
+	- Sweep: `mktemp` is called once in `install.bash`.
+	- Estimated effort: Low
+
+- Code review 20261201 item 20: `curl | bash` with no terminal reads its answer from the script itself, and exits 0 having done nothing
+	- ID: 2026120116022520
+	- Type: Bug
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Related IDs: 2026110310450005
+	- Origin: the code is from `da69d45` (2026-11-10). The comment it breaks, "2 when there's nobody to ask ... with curl | bash the script itself is on stdin", is from `c51cec0` (2026-11-29). SilkTerm's `install.bash` has the same fault. Confirmed.
+	- Steps to reproduce: `cat install.bash | setsid -w bash`, with no `--yes`.
+	- Incorrect behavior: the question reads the blank line after `fi` from the script. It prints "Stopped. Nothing was touched." and exits 0, which a script reads as success.
+	- Expected behavior: it says there's no terminal to ask on and to run it with `--yes`, and exits 1, as `< /dev/null` already does (df4xb).
+	- Reproduced: Yes, 20261201, with a fake HOME and stand-in tools.
+	- Possible cause: the stdin fallback can't tell a script read from stdin from a person's answer.
+	- Sweep: the one question in `install.bash`. SilkTerm's copy belongs in its own backlog.
+	- Estimated effort: Low
+
+- Code review 20261201 item 21: After `git gc`, every build reruns the settings build script and recompiles qt.cpp
+	- ID: 2026120116022521
+	- Type: Bug
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Origin: `7ab490d` (2026-10-25). Earlier rounds read the build script and missed it. Confirmed.
+	- Steps to reproduce: run `git pack-refs --all`, or start in a fresh repo with no packed refs, then run `cargo build -p tukzmon-settings` twice with no edits.
+	- Incorrect behavior: cargo says the branch ref or `packed-refs` is missing, reruns the build script and recompiles `qt.cpp`, 10 to 12 s on every build, clippy and test call, until a commit writes a loose ref again.
+	- Expected behavior: a build with nothing changed does no work.
+	- Reproduced: Yes, 20261201, in a scratch repo.
+	- Possible cause: `settings/build.rs` prints `rerun-if-changed` for git paths that may not exist, and cargo treats a missing path as always stale.
+	- Sweep: `xfce/build.rs` has no git paths. `packed-refs` appears only in `settings/build.rs`.
+	- Estimated effort: Low
+
+- Code review 20261201 item 22: Test dfh2z fails when another run of the same test binary overlaps it
+	- ID: 2026120116022522
+	- Type: Bug
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Origin: `ca4e6ee` (2026-11-19). Confirmed.
+	- Steps to reproduce: start 6 copies of the core test binary at once, each running only `remote::tests::stand_in_rustdesk_cm_seen`.
+	- Incorrect behavior: 14 of 18 runs failed at its `assert!(!after)`. A run alone passes.
+	- Expected behavior: it passes whatever else the user runs.
+	- Reproduced: Yes, 20261201.
+	- Possible cause: the stand-in's children run on a fixed display, :76, and the walk finds the other runs' children too, since builds of one commit share the binary's name.
+	- Sweep: df3p7 can pass on another run's child on :77, which hides a failure but never causes one. dfjwg follows only its own children.
+	- Estimated effort: Low
+
+- Code review 20261201 item 23: The arm64 box's check that its packages are back as found compares names only
+	- ID: 2026120116022523
+	- Type: Bug
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Related IDs: 2026112909315898
+	- Origin: `47fe3c9` (2026-11-29). Confirmed that `dpkg-query -W` lists packages left with only their config files (4782 against 4557 installed on b23). Plausible on vmDebARM64, whose package state wasn't checked.
+	- Steps to reproduce: on the box, leave a package removed but not purged, or one the install would upgrade, and run the step.
+	- Incorrect behavior: a package that comes back installed from config-only, or a dependency the install upgraded, still reads "ok". The purge list also takes anything else installed on the box meanwhile.
+	- Expected behavior: the box ends with the same packages, versions and states it started with, or the step says it doesn't.
+	- Possible cause: `arm64-box.bash` lists names only, not status, architecture and version.
+	- Estimated effort: Low
+
+- Code review 20261201 item 24: target-prune can't see the folders cargo's newer build layout makes
+	- ID: 2026120116022524
+	- Type: Bug
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Related IDs: 2026112909315899
+	- Origin: `5ce37ee` (2026-11-29). Confirmed.
+	- Steps to reproduce: list what target-prune walks in today's `target/`.
+	- Incorrect behavior: the nightly keeps its units under `build/<pkg>/<hash>/fingerprint`, with no `.fingerprint` folder, so `container/target/asan` (1.1 GB), `container/target/miri` and `target/miri` are never looked at. A nightly bump leaves the old units for good, and once stable moves to this layout the prune removes nothing, with no warning.
+	- Expected behavior: units from an older toolchain are removed in either layout, or the prune warns about a folder it can't read.
+	- Reproduced: Yes, 20261201, with a dry run over the real tree's folder list.
+	- Possible cause: the find in `target-prune.bash` looks only for `.fingerprint`.
+	- Estimated effort: Low
+
+- Code review 20261201 item 25: The test ID check skips an ID written in backticks on a Test case row
+	- ID: 2026120116022525
+	- Type: Bug
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Origin: `f18b3d7` (2026-11-10). Confirmed.
+	- Steps to reproduce: add 2 items whose Test case row names an unknown ID, one as `` `zzzzz` `` and one bare, and run `test-ids.bash`.
+	- Incorrect behavior: only the bare one is reported.
+	- Expected behavior: both are.
+	- Reproduced: Yes, 20261201.
+	- Possible cause: the check drops every backticked span before it looks for IDs.
+	- Estimated effort: Low
+
+- Code review 20261201 item 26: The GPU graph keeps an Intel GPU from going to sleep
+	- ID: 2026120116022526
+	- Type: Enhancement
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Related IDs: 2026110709074426
+	- Origin: `025daed` (2026-11-09). The AMD fix for 2026110709074426, `cc56d5a`, came a day later and swept only the AMD reads. Plausible: the read of a suspended card was shown with a stand-in sysfs, and the wake was read in the kernel source, not seen on hardware.
+	- Requirements:
+		- An Intel card that's asleep reads as 0 without touching its counter, and an idle one gets the same rest the AMD path gives, as design.md says for NVIDIA and AMD.
+	- Progress log:
+		- 20261201: i915's `rc6_residency_ms` and xe's `idle_residency_ms` both wake the device on read and restart its autosuspend timer, in kernel 6.12. A read each second keeps the GPU awake.
+	- Estimated effort: Low
+
+- Code review 20261201 item 27: Remote session watching takes 6 to 12 ms a look on the panel's thread when a VNC or RDP port is in use by another user
+	- ID: 2026120116022527
+	- Type: Enhancement
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Origin: `419d793` (2026-11-09) and `5e793db` (2026-11-20). Confirmed by timing a release build at load 24.
+	- Requirements:
+		- A link on ports 5900-5999 or 3389 whose socket belongs to another user doesn't start a walk of the user's processes, since the sharers that hold sockets run as the user. NoMachine and RustDesk links stay as they are.
+		- The TCP tables are read only while the once-a-minute walk has found a socket-holding sharer or NoMachine's monitor.
+	- Progress log:
+		- 20261201: with Looking Glass's SPICE link up on 5999, a look took 6 to 12 ms, against 0.45 ms without. The TCP counters moved on 12 of 12 looks 5 s apart, so both tables were read every time, about 5.3 ms. This is correct by design.md, since a VM console's viewer doesn't count. Only the cost is the issue.
+	- Estimated effort: Low
+
+- Code review 20261201 item 28: Randomize can roll I/O wait and System less than 10 apart
+	- ID: 2026120116022528
+	- Type: Enhancement
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Origin: the Randomize rework since `46895ad`. Confirmed: 89 of 20,000 seeds, the worst 8.46 CIEDE2000 (seed 12676).
+	- Requirements:
+		- The alarm and warn colors Randomize rolls are 10 or more apart, as the one-color built-ins keep them. design.md calls these the ones to watch.
+	- Estimated effort: Low
+
+- Code review 20261201 item 29: No test catches a guarded control taking the focus from the wheel
+	- ID: 2026120116022529
+	- Type: Enhancement
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Origin: `6d21264` (2026-11-28). Confirmed. The behavior is right today: none of the 75 guarded controls, or their parents, take the focus from the wheel.
+	- Requirements:
+		- A test fails if a guarded control, or a parent of what's under the pointer, takes the focus from the wheel, as design.md says it doesn't.
+	- Progress log:
+		- 20261201: dfxv3 sends its wheel event with `sendEvent`, which Qt doesn't treat as spontaneous, and Qt gives the focus on a wheel only for spontaneous events. So the test can't fail on a focus change. Checking each control's focus policy would.
+	- Estimated effort: Low
+
 - Pre-next-cut: Don't error on a config file with values that no longer exist
 	- ID: 2026102913122701
 	- Type: Bug
