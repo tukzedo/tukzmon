@@ -1335,6 +1335,9 @@ impl Model {
 		}
 		if self.preset_for(s, env).is_some() {
 			self.values.changes.remove(id);
+			if let Some(g) = &s.group {
+				self.unmark_if_unchanged(g);
+			}
 			return;
 		}
 		self.values.own.remove(id);
@@ -1422,6 +1425,7 @@ impl Model {
 				}
 				if same {
 					self.values.changes.remove(id);
+					self.unmark_if_unchanged(g);
 				} else {
 					self.values.changes.insert(s.id.clone(), v);
 				}
@@ -1462,6 +1466,14 @@ impl Model {
 			self.values.changes.remove(m);
 		}
 		self.values.changed_on.remove(group);
+	}
+
+	// The mark goes with the group's last change. A save writes no mark without a change, so one kept here would differ from the file, and a merge that compares stores would take the file's copy for no change (2026120116022501). Any member counts, since a temporary preset hides changes that are still kept.
+	fn unmark_if_unchanged(&mut self, group: &str) {
+		let members = self.spec.group(group).map_or(&[][..], |g| g.members.as_slice());
+		if !members.iter().any(|m| self.values.changes.contains_key(m)) {
+			self.values.changed_on.remove(group);
+		}
 	}
 
 	/// Fill a group's own set from what's showing, if it has none yet. Run
@@ -1586,14 +1598,19 @@ impl Model {
 			if m.stored_choice(&g.id, &NoEnv) != on || gone {
 				continue;
 			}
+			let mut read = false;
 			for id in &g.members {
 				let s = spec.at(id);
 				let p = format!("{base}.values.{}", s.path);
 				if let Some(v) = take(config, &p, s).and_then(|v| spec.valid(s, &v).ok()) {
 					m.values.changes.insert(id.clone(), v);
+					read = true;
 				}
 			}
-			m.values.changed_on.insert(g.id.clone(), on);
+			// marked only with a change, as unmark_if_unchanged keeps it
+			if read {
+				m.values.changed_on.insert(g.id.clone(), on);
+			}
 		}
 		m
 	}

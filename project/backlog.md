@@ -132,7 +132,8 @@ Sorted per the notes in [Template](#template).
 - Code review 20261201 item 1: After a theme color is changed and put back, then applied, the next theme color change in that window is never saved
 	- ID: 2026120116022501
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
+	- Closed reason: Done
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: High
 	- Opened: 20261201-160225
@@ -146,9 +147,27 @@ Sorted per the notes in [Template](#template).
 	- Incorrect behavior: the second change isn't written. The rows snap back to plain Default, and with OK the panel never gets the colors. Trying again fails the same way until the window is closed and reopened. After a change and its revert, Apply stays on with nothing to apply. With 2 windows, a reverted color in one drops the other's applied "*" colors at its Apply.
 	- Expected behavior: every "*" change is saved, and a color put back to the theme's value counts as no change, as design.md's Apply table says.
 	- Reproduced: Yes, 20261201, with scratch tests on the window's model, on Default and on Fire. A random sequence of theme edits lost changes on 6 of 60 seeds.
+		- 20261202: dg3kb, dg3kc and dg3kd fail at `c1df358` and pass now.
 	- Possible cause: knobs keeps `changed_on[theme]` after the theme's last "*" change goes, but saves no `kept` block for it. `apply` copies that mark into `saved`, so at the next Apply `carry` sees no difference and keeps the file's copy, which has no mark, and knobs then drops the new changes.
+	- Actual cause: as above. Also, a window that had applied a "*" color and then put it back took the theme's mark out of the file at Apply, so another window's "*" colors on the same theme were dropped. That one remained with the knobs half fixed. And when another window put back this window's applied "*" color, this window's next "*" color was dropped, since its mark looked unchanged and wasn't copied.
 	- Sweep: knobs `write` (the `same` branch), `reset` (the preset branch) and `load_docs`, and `carry` and `saved` in `Dialog::apply`. SilkTerm's knobs copy has the same 3 knobs sites.
 	- Estimated effort: Avg
+	- Actual effort: Avg
+	- Progress log:
+		- knobs drops a group's "*" mark with its last change, at the revert arrow and when a value is set back to the preset's own. A load marks a group only when it read a change.
+		- Apply sets the theme's mark whenever this window changed a "*" color on it, and drops a mark that's left with no change.
+		- `design.md` Settings window says a theme color put back is no change, and the Apply table has a row for it.
+		- Verified: dg3k9 and dg3ka fail without the knobs change and pass with it. dg3kc fails with the mark copied the old way, in each of its 3 cases. dg3kd passed 300 seeds. The quick gate's format, build, clippy and tests passed.
+	- Decisions:
+		- The mark goes when no member of the group has a change, rather than none on the pick in force, so a reset under a temporary preset keeps the changes it hides.
+		- Apply doesn't read the written file back into the window, as the review's fix note suggested. No case was found where that differs, over 400 seeds. dg3kd checks that the window's stores after Apply equal the file read back, so a case that would need it fails there.
+		- SilkTerm's knobs copy is left for SilkTerm, per the round's note.
+	- Actual fix: `Model::unmark_if_unchanged` in `knobs/src/lib.rs`, called by `write` and `reset`, and `load_docs` marks only when it read a value. `carry_marks` in `settings/src/dialog.rs` replaces `carry` for `changed_on`.
+	- Branch: dec2-2026120116022501
+	- Test case: knobs `tests::star_mark_goes_with_last_change` (dg3k9) and `star_marks_round_trip` (dg3ka), and `dialog::tests::theme_change_after_revert_saved` (dg3kb), `revert_keeps_other_windows_star` (dg3kc) and `theme_edits_apply_as_shown` (dg3kd).
+		- Swept: knobs `write`'s `same` branch, `reset`'s preset branch and `load_docs`, now fixed. `drop_changes`, a pick, and `Dialog::drop_theme_changes` already took the mark out with the changes. In `Dialog::apply`, `carry_theme` copies the window's mark with its changes, and `saved` comes from `fresh`, which dg3kd checks. Nothing else in core, settings or xfce writes `changes` or `changed_on`. SilkTerm's knobs copy has the same 3 sites, still unfixed.
+	- Acceptance signoff: Self-closed 20261202: the review's steps fail before the fix and pass after, and the sweep is answered.
+	- Closed: 20261202-153139
 
 - Code review 20261201 item 7: Dogfood restarts the live panel even when the plugin didn't change, and there's no way to turn it off
 	- ID: 2026120116022507
@@ -368,7 +387,8 @@ Sorted per the notes in [Template](#template).
 - Code review 20261201 item 14: After the theme's revert arrow or Delete theme, the live graphs draw Custom's colors while the rows show Default's
 	- ID: 2026120116022514
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
+	- Closed reason: Done
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Low
 	- Opened: 20261201-160225
@@ -378,9 +398,23 @@ Sorted per the notes in [Template](#template).
 	- Incorrect behavior: the dropdown and rows say Default, but the graph list's live graphs draw Custom's colors. After Apply, everything is Default.
 	- Expected behavior: the live graphs show what Apply will save.
 	- Reproduced: Yes, 20261201, with scratch tests on the window's model.
+		- 20261202: dg3kf fails at `c1df358`, and with either of the 2 calls taken out, and passes now.
 	- Possible cause: resetting the theme drops the stored pick while Custom's colors stay in the own store. `apply` names the theme again, but `reset` and `delete_theme` don't.
+	- Actual cause: as above.
 	- Sweep: `reset` and `delete_theme` are the only paths that drop the theme pick. `pick_close` restores a whole snapshot.
 	- Estimated effort: Low
+	- Actual effort: Low
+	- Progress log:
+		- The theme's revert arrow and Delete name the theme they leave, as Apply does, so the graphs draw the colors the rows show.
+		- Verified: dg3kf fails before and passes after, and dg3kd checks the graphs against the file read back over random theme edits.
+	- Decisions:
+		- `Dialog::reset` names the theme after any reset, since it does nothing while a theme is named.
+	- Actual fix: `config::name_the_theme` after the reset in `Dialog::reset` and `delete_theme`.
+	- Branch: dec2-2026120116022501
+	- Test case: `dialog::tests::theme_reset_draws_what_rows_show` (dg3kf), and `theme_edits_apply_as_shown` (dg3kd).
+		- Swept: `model.reset` and `own.remove` in `settings/src` are called only from `Dialog::reset` and `delete_theme`. `bridge.rs` resets through `Dialog::reset`.
+	- Acceptance signoff: Self-closed 20261202: the review's steps fail before the fix and pass after.
+	- Closed: 20261202-153139
 
 - Code review 20261201 item 15: Theme names and paths in message boxes are read as rich text
 	- ID: 2026120116022515

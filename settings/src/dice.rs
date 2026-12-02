@@ -91,8 +91,8 @@ const TRIES: usize = 256;
 // draw reads apart (df34z).
 const REROLLS: usize = 64;
 
-// splitmix64, so a seed always rolls the same theme
-struct Roll(u64);
+/// splitmix64, so a seed always rolls the same theme.
+pub(crate) struct Roll(pub(crate) u64);
 
 impl Roll {
 	fn next(&mut self) -> u64 {
@@ -111,7 +111,8 @@ impl Roll {
 		lo + (hi - lo) * self.unit()
 	}
 
-	fn below(&mut self, n: usize) -> usize {
+	/// 0 to `n` - 1.
+	pub(crate) fn below(&mut self, n: usize) -> usize {
 		((self.unit() * n as f64) as usize).min(n - 1)
 	}
 }

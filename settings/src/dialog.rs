@@ -191,6 +191,21 @@ fn carry<V: Clone + PartialEq>(was: &BTreeMap<String, V>, now: &BTreeMap<String,
 	}
 }
 
+// The preset a group's changes were made on goes onto `to` when this window made a change on it, since the file may have lost its mark to another window meanwhile. Taking one out follows from the changes, since another window's "*" changes on the same preset may still be in the file, and a mark left with no change is dropped, as knobs does (2026120116022501).
+fn carry_marks(was: &knobs::Values, now: &knobs::Values, to: &mut knobs::Values, spec: &Spec) {
+	for g in &spec.groups {
+		let changed_here = g.members.iter().any(|m| was.changes.get(m) != now.changes.get(m));
+		if let Some(on) = now.changed_on.get(&g.id)
+			&& (changed_here || was.changed_on.get(&g.id) != Some(on))
+		{
+			to.changed_on.insert(g.id.clone(), on.clone());
+		}
+		if !g.members.iter().any(|m| to.changes.contains_key(m)) {
+			to.changed_on.remove(&g.id);
+		}
+	}
+}
+
 // The theme pick and its changes go together. When the file picks a different
 // theme than this window, and this window changed either, the window's pick and
 // changes are copied whole, or its changes would end up on the file's pick
@@ -522,6 +537,8 @@ impl Dialog {
 		};
 		self.themes.remove(i);
 		self.model.reset(THEME, &NoEnv);
+		// named, or the Custom colors kept in the file would read as Custom (2026120116022514)
+		config::name_the_theme(&mut self.model);
 		self.respec();
 	}
 
@@ -680,6 +697,8 @@ impl Dialog {
 	pub fn reset(&mut self, id: &str) {
 		if self.spec.get(id).is_some() {
 			self.model.reset(id, &NoEnv);
+			// with no theme named, the graphs would read the Custom colors kept in the file as Custom (2026120116022514)
+			config::name_the_theme(&mut self.model);
 		}
 	}
 
@@ -852,7 +871,7 @@ impl Dialog {
 		let (was, now, to) = (&self.saved.values, &self.model.values, &mut fresh.values);
 		carry(&was.own, &now.own, &mut to.own);
 		carry(&was.changes, &now.changes, &mut to.changes);
-		carry(&was.changed_on, &now.changed_on, &mut to.changed_on);
+		carry_marks(was, now, to, &spec);
 		carry(&was.state, &now.state, &mut to.state);
 		carry_theme(&self.saved, &self.model, &file_pick, &mut fresh);
 		config::name_the_theme(&mut fresh);
@@ -2315,5 +2334,215 @@ mod tests {
 		let dlg = Dialog::open(path).unwrap();
 		assert_eq!(dlg.state("nice").text, "#ff66cc");
 		assert_eq!(dlg.state("theme").choice, "Default *");
+	}
+
+	// A theme color changed and put back is no change, so the next change on
+	// that theme is saved, by one window or another (2026120116022501).
+	// Test ID: dg3kb
+	#[test]
+	#[cfg_attr(miri, ignore = "the save fsyncs its folder, which Miri can't")]
+	fn theme_change_after_revert_saved() {
+		type GoBack = fn(&mut Dialog);
+		let d = scratch("revert_then_change");
+		// each way a color goes back to the theme's own, on Default and on Fire
+		let back: [(&str, GoBack); 4] = [
+			("revert arrow", |dlg| {
+				assert!(dlg.set_text("user", "#123456"));
+				dlg.reset("user");
+			}),
+			("typed back", |dlg| {
+				let was = dlg.state("user").text;
+				assert!(dlg.set_text("user", &was));
+			}),
+			("box off and on", |dlg| {
+				let on = dlg.model.value("border_all", &NoEnv).as_bool();
+				assert!(dlg.set("border_all", &Value::Bool(!on)));
+				assert!(dlg.set("border_all", &Value::Bool(on)));
+			}),
+			("applied, then the revert arrow", |dlg| {
+				assert!(dlg.set_text("user", "#123456"));
+				dlg.apply().unwrap();
+				dlg.reset("user");
+			}),
+		];
+		for theme in ["default", "fire"] {
+			for (how, go_back) in &back {
+				let path = d.0.join(format!("{theme}_{}.shcl", how.replace(' ', "_")));
+				let mut dlg = Dialog::open(path.clone()).unwrap();
+				assert!(dlg.set_text(THEME, theme));
+				dlg.apply().unwrap();
+				go_back(&mut dlg);
+				// a change already applied and put back is one to save
+				assert_eq!(dlg.dirty(), how.starts_with("applied"), "{theme}, {how}: whether Apply has anything to save");
+				dlg.apply().unwrap();
+				assert!(dlg.set_text("nice", "#abcdef"));
+				dlg.apply().unwrap();
+				let again = Dialog::open(path.clone()).unwrap();
+				assert_eq!(again.state("nice").text, "#abcdef", "{theme}, {how}:\n{}", std::fs::read_to_string(&path).unwrap());
+				assert!(again.state("theme").choice.ends_with(" *"), "{theme}, {how}");
+				// Randomize after it is saved too
+				dlg.randomize_from(5);
+				let rolled = dlg.state("user").text;
+				dlg.apply().unwrap();
+				assert_eq!(Dialog::open(path).unwrap().state("user").text, rolled, "{theme}, {how}, Randomize");
+			}
+		}
+	}
+
+	// A color put back in one window leaves the "*" colors another window
+	// saved meanwhile (2026120116022501).
+	// Test ID: dg3kc
+	#[test]
+	#[cfg_attr(miri, ignore = "the save fsyncs its folder, which Miri can't")]
+	fn revert_keeps_other_windows_star() {
+		let d = scratch("revert_other");
+		// the other window picks a theme and changes a color on it
+		let path = d.0.join("pick.shcl");
+		let mut a = Dialog::open(path.clone()).unwrap();
+		let mut b = Dialog::open(path.clone()).unwrap();
+		assert!(a.set_text(THEME, "primary"));
+		assert!(a.set_text("user", "#abcdef"));
+		a.apply().unwrap();
+		assert!(b.set_text("nice", "#123456"));
+		b.reset("nice");
+		assert!(b.set_text("width", "300"));
+		b.apply().unwrap();
+		let again = Dialog::open(path).unwrap();
+		assert_eq!((again.state("theme").choice.as_str(), again.state("user").text.as_str(), again.state("width").text.as_str()), ("Primary *", "#abcdef", "300"));
+		// both change colors on one theme, and one puts its change back
+		let path = d.0.join("same.shcl");
+		let mut a = Dialog::open(path.clone()).unwrap();
+		assert!(a.set_text("user", "#abcdef"));
+		a.apply().unwrap();
+		let mut b = Dialog::open(path.clone()).unwrap();
+		assert!(b.set_text("nice", "#123456"));
+		b.apply().unwrap();
+		a.reset("user");
+		a.apply().unwrap();
+		let again = Dialog::open(path.clone()).unwrap();
+		let default = Dialog::open(d.0.join("none.shcl")).unwrap();
+		assert_eq!(again.state("nice").text, "#123456", "{}", std::fs::read_to_string(&path).unwrap());
+		assert_eq!(again.state("user").text, default.state("user").text);
+		// the other puts back this window's applied change, then this one changes another
+		let path = d.0.join("other_reverts.shcl");
+		let mut a = Dialog::open(path.clone()).unwrap();
+		assert!(a.set_text("user", "#abcdef"));
+		a.apply().unwrap();
+		let mut b = Dialog::open(path.clone()).unwrap();
+		b.reset("user");
+		b.apply().unwrap();
+		assert!(a.set_text("nice", "#123456"));
+		a.apply().unwrap();
+		let again = Dialog::open(path.clone()).unwrap();
+		assert_eq!((again.state("nice").text.as_str(), again.state("user").text.as_str()), ("#123456", default.state("user").text.as_str()), "{}", std::fs::read_to_string(&path).unwrap());
+	}
+
+	// Over random theme edits, Apply saves what the window showed: the
+	// window, the file read back, and a second Apply all agree
+	// (2026120116022501).
+	// Test ID: dg3kd
+	#[test]
+	#[cfg_attr(miri, ignore = "the save fsyncs its folder, which Miri can't")]
+	fn theme_edits_apply_as_shown() {
+		let d = scratch("theme_edits");
+		let rows = |dlg: &Dialog| -> Vec<(String, String, String)> {
+			let mut ids = theme_members(&dlg.model).to_vec();
+			ids.extend([THEME, "width"].map(String::from));
+			ids.into_iter()
+				.map(|id| {
+					let st = dlg.state(&id);
+					(id, st.text, st.choice)
+				})
+				.collect()
+		};
+		for seed in 0..24 {
+			let mut dice = crate::dice::Roll(seed);
+			let path = d.0.join(format!("s{seed}.shcl"));
+			let mut dlg = Dialog::open(path.clone()).unwrap();
+			let mut log = Vec::new();
+			for _ in 0..30 {
+				let members = theme_members(&dlg.model).to_vec();
+				let id = &members[dice.below(members.len())];
+				match dice.below(11) {
+					0 | 1 => {
+						let c = format!("#{:06x}", dice.below(0x100_0000));
+						log.push(format!("set {id} {c}"));
+						dlg.set_text(id, &c);
+					}
+					2 | 3 => {
+						log.push(format!("reset {id}"));
+						dlg.reset(id);
+					}
+					4 => {
+						let options: Vec<String> = dlg.spec.get(THEME).unwrap().options.iter().map(|(k, _)| k.clone()).collect();
+						let k = &options[dice.below(options.len())];
+						log.push(format!("pick {k}"));
+						dlg.set_text(THEME, k);
+					}
+					5 => {
+						let v = dlg.state(id).text;
+						log.push(format!("same {id}"));
+						dlg.set_text(id, &v);
+					}
+					6 => {
+						let v = !dlg.model.value("border_all", &NoEnv).as_bool();
+						log.push(format!("border {v}"));
+						dlg.set("border_all", &Value::Bool(v));
+					}
+					7 => {
+						log.push("roll".into());
+						dlg.randomize_from(dice.below(1000) as u64);
+					}
+					8 => {
+						log.push("reset theme".into());
+						dlg.reset(THEME);
+					}
+					_ => {
+						let shown = rows(&dlg);
+						let look = dlg.look();
+						dlg.apply().unwrap();
+						log.push("apply".into());
+						let file = std::fs::read_to_string(&path).unwrap();
+						let again = Dialog::open(path.clone()).unwrap();
+						let at = || format!("seed {seed}, after {log:?}\n{file}");
+						assert_eq!(rows(&dlg), shown, "the window after Apply, {}", at());
+						assert_eq!(rows(&again), shown, "the file read back, {}", at());
+						assert!(dlg.look() == look && again.look() == look, "the graphs, {}", at());
+						assert!(!dlg.dirty() && !again.dirty(), "{}", at());
+						// what the next Apply compares against is what the file gives
+						assert_eq!(dlg.saved.values, again.saved.values, "the stores, {}", at());
+					}
+				}
+			}
+		}
+	}
+
+	// After the theme's revert arrow or Delete, the graphs draw what the rows
+	// show, the colors Apply saves (2026120116022514).
+	// Test ID: dg3kf
+	#[test]
+	#[cfg_attr(miri, ignore = "the save fsyncs its folder, which Miri can't")]
+	fn theme_reset_draws_what_rows_show() {
+		let d = scratch("theme_reset_look");
+		let drawn = |dlg: &Dialog| dlg.look()[Which::Cpu].colors[..4].iter().map(|c| format!("#{:02x}{:02x}{:02x}", c.0, c.1, c.2)).collect::<Vec<_>>();
+		let rows = |dlg: &Dialog| ["iowait", "system", "user", "nice"].map(|id| dlg.state(id).text).to_vec();
+		let path = d.0.join("revert.shcl");
+		let mut dlg = Dialog::open(path.clone()).unwrap();
+		assert!(dlg.set_text(THEME, "custom"));
+		assert!(dlg.set_text("system", "#c50114"));
+		assert!(dlg.set_text(THEME, "fire"));
+		dlg.reset(THEME);
+		assert_eq!(dlg.state(THEME).choice, "Default");
+		assert_eq!(drawn(&dlg), rows(&dlg), "the Name revert arrow");
+		let look = dlg.look();
+		dlg.apply().unwrap();
+		assert_eq!(Dialog::open(path).unwrap().look(), look, "what Apply saved");
+		let mut dlg = Dialog::open(d.0.join("delete.shcl")).unwrap();
+		assert!(dlg.set_text(THEME, "custom"));
+		assert!(dlg.set_text("user", "#123456"));
+		dlg.save_theme_as("Mine").unwrap();
+		dlg.delete_theme();
+		assert_eq!(dlg.state(THEME).choice, "Default");
+		assert_eq!(drawn(&dlg), rows(&dlg), "Delete");
 	}
 }
