@@ -150,6 +150,45 @@ Sorted per the notes in [Template](#template).
 	- Sweep: knobs `write` (the `same` branch), `reset` (the preset branch) and `load_docs`, and `carry` and `saved` in `Dialog::apply`. SilkTerm's knobs copy has the same 3 knobs sites.
 	- Estimated effort: Avg
 
+- Code review 20261201 item 7: Dogfood restarts the live panel even when the plugin didn't change, and there's no way to turn it off
+	- ID: 2026120116022507
+	- Type: Enhancement
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: High
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Origin: `f89e55e` (2026-10-23) and `69dae71` (2026-10-30). Not filed before. Confirmed: 2 installs of the same bytes gave 2 restarts.
+	- Requirements:
+		- `dev-install.bash` restarts the panel only when `libtukzmon.so` or `tukzmon.desktop` differs from the installed copy. The plugin finds `tukzmon-settings` again each time Properties opens, so a new one alone needs no restart.
+		- `cicd.bash` takes `--no-dogfood`, like `--no-demo` and `--no-publish`.
+		- `dogfood_tukzmon.bash` follows the same rule for the restart.
+	- Progress log:
+		- 20261201: the `--long` run restarted b23's panel at 10:16, while `libtukzmon.so` was unchanged since 2026-11-30 07:21 and only `tukzmon-settings` was rebuilt.
+	- Decisions:
+		- 20261202: High, per the user.
+	- Estimated effort: Low
+
+- Code review 20261201 item 8: Order Miri's modules by their last time, and split the longest, to cut the step by about 40%
+	- ID: 2026120116022508
+	- Type: Enhancement
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: High
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Origin: `34329c6` (2026-11-05) and `4a7f217` (2026-10-25). Today's run needed the module limit raised from 480 to 720 minutes (`9e60ff3`).
+	- Requirements:
+		- Start the modules longest first, by the last Miri log's times, rather than by test count. dice has 13 tests and runs 457 minutes, but starts about 72 minutes in, since 11 modules go before it.
+		- Split a module that took over 4 hours into more than one Miri. That keeps 2026-11-05's reason for one Miri per module, the spec parse each one pays, for the rest.
+		- Log each module's CPU time on its `## ` line beside the wall time, since box load sets the wall time under nice 19 and idle I/O.
+	- Progress log:
+		- 20261201: from today's module times, the 8-slot schedule as run takes 528 minutes, longest first takes 456, and longest first with the 3 longest each split in 3 takes about 315. After about 220 minutes only 3 of the 8 slots are busy, so more jobs wouldn't help.
+	- Decisions:
+		- 20261202: High, per the user.
+		- render, dice and history have no `unsafe` of their own. Dropping them from Miri would also save time, but that's a call for the user, not part of this item.
+	- Estimated effort: Avg
+
 - Code review 20261201 item 2: The Publish step commits and pushes Cargo.lock edits the run didn't make, without their Cargo.toml
 	- ID: 2026120116022502
 	- Type: Bug
@@ -237,42 +276,6 @@ Sorted per the notes in [Template](#template).
 	- Possible cause: `SelectOnClick` arms on a focus-in by mouse and disarms only on a press in the line edit. The arrow press goes to the spin box and the clear press to a child button, so it stays armed until the next click in the text.
 	- Sweep: every number box and the picker's 5 boxes for the arrows, and the search box for the clear button. The hex and text boxes have no children.
 	- Estimated effort: Low
-
-- Code review 20261201 item 7: Dogfood restarts the live panel even when the plugin didn't change, and there's no way to turn it off
-	- ID: 2026120116022507
-	- Type: Enhancement
-	- Status: Queued
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Avg
-	- Opened: 20261201-160225
-	- Opened by: t00mietum
-	- Origin: `f89e55e` (2026-10-23) and `69dae71` (2026-10-30). Not filed before. Confirmed: 2 installs of the same bytes gave 2 restarts.
-	- Requirements:
-		- `dev-install.bash` restarts the panel only when `libtukzmon.so` or `tukzmon.desktop` differs from the installed copy. The plugin finds `tukzmon-settings` again each time Properties opens, so a new one alone needs no restart.
-		- `cicd.bash` takes `--no-dogfood`, like `--no-demo` and `--no-publish`.
-		- `dogfood_tukzmon.bash` follows the same rule for the restart.
-	- Progress log:
-		- 20261201: the `--long` run restarted b23's panel at 10:16, while `libtukzmon.so` was unchanged since 2026-11-30 07:21 and only `tukzmon-settings` was rebuilt.
-	- Estimated effort: Low
-
-- Code review 20261201 item 8: Order Miri's modules by their last time, and split the longest, to cut the step by about 40%
-	- ID: 2026120116022508
-	- Type: Enhancement
-	- Status: Queued
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Avg
-	- Opened: 20261201-160225
-	- Opened by: t00mietum
-	- Origin: `34329c6` (2026-11-05) and `4a7f217` (2026-10-25). Today's run needed the module limit raised from 480 to 720 minutes (`9e60ff3`).
-	- Requirements:
-		- Start the modules longest first, by the last Miri log's times, rather than by test count. dice has 13 tests and runs 457 minutes, but starts about 72 minutes in, since 11 modules go before it.
-		- Split a module that took over 4 hours into more than one Miri. That keeps 2026-11-05's reason for one Miri per module, the spec parse each one pays, for the rest.
-		- Log each module's CPU time on its `## ` line beside the wall time, since box load sets the wall time under nice 19 and idle I/O.
-	- Progress log:
-		- 20261201: from today's module times, the 8-slot schedule as run takes 528 minutes, longest first takes 456, and longest first with the 3 longest each split in 3 takes about 315. After about 220 minutes only 3 of the 8 slots are busy, so more jobs wouldn't help.
-	- Decisions:
-		- render, dice and history have no `unsafe` of their own. Dropping them from Miri would also save time, but that's a call for the user, not part of this item.
-	- Estimated effort: Avg
 
 - Code review 20261201 item 9: 13 width tips on the Graphs tab show `it\'s` with the backslash
 	- ID: 2026120116022509
