@@ -200,7 +200,7 @@ Sorted per the notes in [Template](#template).
 	- Requirements:
 		- Start the modules longest first, by the last Miri log's times, rather than by test count. dice has 13 tests and runs 457 minutes, but starts about 72 minutes in, since 11 modules go before it.
 		- Split a module that took over 4 hours into more than one Miri. That keeps 2026-11-05's reason for one Miri per module, the spec parse each one pays, for the rest.
-		- Log each module's CPU time on its `## ` line beside the wall time, since box load sets the wall time under nice 19 and idle I/O.
+		- Log each module's CPU time on its heading line beside the wall time, since box load sets the wall time under nice 19 and idle I/O.
 	- Progress log:
 		- 20261201: from today's module times, the 8-slot schedule as run takes 528 minutes, longest first takes 456, and longest first with the 3 longest each split in 3 takes about 315. After about 220 minutes only 3 of the 8 slots are busy, so more jobs wouldn't help.
 	- Decisions:
@@ -257,7 +257,7 @@ Sorted per the notes in [Template](#template).
 	- Incorrect behavior: the arm64 release build and packages skip with a warning, then the box step installs whatever arm64 `.deb` is left in `cicd/artifacts/packages` and passes.
 	- Expected behavior: a SKIP when this run made no arm64 package.
 	- Reproduced: Yes, 20261201. With a 5-day-old `.deb` in place, the step passed and installed it.
-	- Possible cause: the step takes the newest matching file in the package folder, not the one this run's sums file lists.
+	- Possible cause: the step takes the newest matching file in the package folder. This run's sums file may list another.
 	- Sweep: no other reader of `PACKAGE_DIR`, by grep.
 	- Estimated effort: Low
 
@@ -484,7 +484,7 @@ Sorted per the notes in [Template](#template).
 	- Sweep: `keep.rs` and `config.rs` take relative values too, but fall back to the current folder on purpose.
 	- Estimated effort: Low
 
-- Code review 20261201 item 19: The direct install leaves its temp folder behind with a relative TMPDIR, and can't unpack an rpm then
+- Code review 20261201 item 19: The direct install leaves its temp folder behind with a relative TMPDIR, and can't extract an rpm then
 	- ID: 2026120116022519
 	- Type: Bug
 	- Status: Queued
@@ -629,7 +629,7 @@ Sorted per the notes in [Template](#template).
 	- Opened by: t00mietum
 	- Origin: `419d793` (2026-11-09) and `5e793db` (2026-11-20). Confirmed by timing a release build at load 24.
 	- Requirements:
-		- A link on ports 5900-5999 or 3389 whose socket belongs to another user doesn't start a walk of the user's processes, since the sharers that hold sockets run as the user. NoMachine and RustDesk links stay as they are.
+		- A link on ports 5900-5999 or 3389 whose socket belongs to another user doesn't start a walk of the user's processes, since the sharers that own those sockets run as the user. NoMachine and RustDesk links stay as they are.
 		- The TCP tables are read only while the once-a-minute walk has found a socket-holding sharer or NoMachine's monitor.
 	- Progress log:
 		- 20261201: with Looking Glass's SPICE link up on 5999, a look took 6 to 12 ms, against 0.45 ms without. The TCP counters moved on 12 of 12 looks 5 s apart, so both tables were read every time, about 5.3 ms. This is correct by design.md, since a VM console's viewer doesn't count. Only the cost is the issue.
