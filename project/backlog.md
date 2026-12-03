@@ -198,8 +198,9 @@ Sorted per the notes in [Template](#template).
 - Design docs: reset icon and label placement in the settings window, once it passes UAT
 	- ID: 2026112016263003
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
 		- 20261203: all 3 prereqs are Closed, so it's back in the queue. SilkTerm's and nemo-anywhere's docs go to their own rounds.
+	- Closed reason: Done
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Low
 	- Opened: 20261120-162628
@@ -208,6 +209,14 @@ Sorted per the notes in [Template](#template).
 	- Requirements:
 		- Once the changes are in place and pass UAT, update the design doc accordingly, as well as Silkterm's and Nemo Anywhere's.
 	- Estimated effort: Low
+	- Actual effort: Low
+	- Decisions:
+		- Departs from the wording: only tukzmon's docs are updated, since a round never edits a sister project. SilkTerm's and nemo-anywhere's design docs need the same text, for their own copies of the layout.
+	- Actual fix: `design.md` Settings window has the arrow's place for short controls, the theme's Name line, `line_label`, and Max age's line. `style-guide_ux.md` Rows has the same.
+	- Branch: dec3-2026112016263003
+	- Test case: none. Docs only.
+	- Acceptance signoff: Self-closed: the text matches the closed items, and 2026112016262966 passed UAT on 20261127.
+	- Closed: 20261203-080300
 
 - Run the save tests under Miri again once shcl skips its folder fsync there
 	- ID: 2026112510392174
@@ -332,7 +341,8 @@ Sorted per the notes in [Template](#template).
 - The shared toolkit isn't in design.md's code layout, and design.md still says the knobs copy can drift from SilkTerm's
 	- ID: 2026120305112605
 	- Type: Task
-	- Status: Queued
+	- Status: Closed
+	- Closed reason: Done
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Low
 	- Opened: 20261203-051126
@@ -343,6 +353,12 @@ Sorted per the notes in [Template](#template).
 		- Reword the knobs line there. A knobs fix is made in the shared copy first and then copied to SilkTerm and tukzmon, as `knobs/Cargo.toml` says.
 		- Fix the comment in the root `rustfmt.toml`, which says knobs has the same width. `knobs/rustfmt.toml` sets 320 now, against 65535 at the root.
 	- Estimated effort: Low
+	- Actual effort: Low
+	- Actual fix: `design.md` Code layout has the toolkit line and the reworded knobs line. The root `rustfmt.toml` comment says knobs and toolkit set 320.
+	- Branch: dec3-2026112016263003
+	- Test case: none. Docs and a comment.
+	- Acceptance signoff: Self-closed: mechanical doc fix.
+	- Closed: 20261203-080300
 
 - Pre-next-cut: Don't error on a config file with values that no longer exist
 	- ID: 2026102913122701

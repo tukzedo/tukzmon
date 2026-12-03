@@ -59,7 +59,8 @@ These are the rules for the settings window. They were taken from how it already
 
 - A row that only matters while a switch is on goes under that switch, and it's indented 16 px per level.
 	- The switch comes first.
-	- A short row that belongs with the row above it may go to that row's right, on the same line, through `same_line: true`, such as the hours and minutes beside Max age in days.
+	- A short row that belongs with the row above it may go to that row's right, on the same line, through `same_line: true`, such as Hours and Minutes beside Days.
+		- The line's name goes in the label column through `line_label`, as "Max age in", and each row's own label is a capitalized word by its box, as Days, Hours, and Minutes.
 	- While the switch is off, its rows are grayed. Their revert arrows stay live.
 
 - A row that only makes sense in one mode, such as the Gradient colors, is hidden rather than grayed while another mode is picked.
@@ -67,6 +68,8 @@ These are the rules for the settings window. They were taken from how it already
 ## Rows
 
 - A row is a label, a control, and a revert arrow, left to right.
+	- A control that doesn't span the width, such as a checkbox, dropdown, number box, or color, has its arrow right after it, and not at the right edge. A slider or text box keeps the arrow at the right edge.
+	- On a line of several boxes, each box has its own arrow right after it.
 
 - The labels in a group line up. All number boxes share one width, so sliders end in one column.
 
