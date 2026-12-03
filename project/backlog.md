@@ -51,6 +51,8 @@ Sorted per the notes in [Template](#template).
 		- Verified: dg3pd failed on the old script, which installed and named `/x/.../tukzmon-settings:` as a library, and passes now.
 		- Verified: in a Debian 10 container with glibc 2.28, the real ldd on the real build gave "needs glibc 2.39 or later, and this system has 2.28", and nothing was installed. In a Debian 13 container it installed, and the note named only libraries.
 		- Verified: the quick gate's lint and test areas passed.
+		- Verified 20261203: dg3pd passed in the round's quick gate on dec3.
+	- Stand-in: none (20261203). Only the wording of the refusals is left, and that turns on taste.
 	- Swept: `ldd` is called once, in `install.bash`. `dev-install.bash` and `dogfood_tukzmon.bash` don't run ldd.
 	- Test case: `installer_refuses_what_cant_load` (dg3pd), in `cicd/tests/guards.bash`.
 	- Branch: dec2-2026120116022505
@@ -74,11 +76,14 @@ Sorted per the notes in [Template](#template).
 		- 20261202: a VNC or RDP link reads all of this user's processes only when its socket is this user's (`Link::calls`). The TCP tables, and `/proc/net/snmp`, are read only while the last full read found a sharer that has its peer's socket open, or NoMachine's monitor (`Probe::tables`). The full read now comes before the tables are read, since what it finds says whether they are.
 		- 20261202: not timed on the real case, since no link on a VNC or RDP port was up on b23. With no such sharer running, a look reads neither table, so the 5.3 ms is gone. With an x11vnc up and waiting, a VM's link still reads the tables when the counters move, but no longer reads the processes.
 		- Verified 20261202: dg3te failed with the uid check taken out, and dg3tf and dfjwf failed with the tables read on every look. Both pass now, and the quick gate passed.
+		- Verified 20261203: on b23, with a root-owned link held open to the VM's SPICE port 5999, 48 looks of a release build took a median 7.7 ms of CPU, against 13.6 ms on the code before `c84a492`. The old code opened about 21300 files under `/proc/<pid>/`, the new one about 6060, the same as with no link up. dg3te, dg3tf and dfjwf passed in the round's quick gate on dec3.
+		- 20261203: on b23 both tables are still read on most looks, at about 6 ms of CPU, link or not, since NoMachine's monitor runs there with no client connected. That cost is filed as its own item, 2026120309035756.
 	- Estimated effort: Low
 	- Actual effort: Low
 	- Decisions:
 		- A sharer started after the last full read is seen within a minute, as the second requirement implies. Before, a link on its port found it at once.
 		- When the processes can't be told apart by user, as when `/proc/self` can't be read, a look says Local, as the full read already did.
+	- Stand-in: none (20261203). Only accepting the Against line is left, which is the user's call.
 	- Against: 2026111719090679's "The 21118 and 21117 links stay, as a reason to read the processes at once". They still do while the tables are read, which is only with a VNC or RDP sharer or NoMachine's monitor up. Following RustDesk between full reads covers a RustDesk found before.
 	- Actual fix: `Link` keeps the socket's uid from `/proc/net/tcp`, and `Probe::look` reads the tables only while `Probe::tables` is set by the last walk.
 	- Branch: dec2-2026120116022527
@@ -109,6 +114,7 @@ Sorted per the notes in [Template](#template).
 		- A filtered run's log starts with a `## filter:` line, and the order leaves it out.
 		- Verified: on 2026-12-01's log, the plan splits render, dice and history in 2 each and puts them first, then config. By the earlier simulation that's about 322 minutes on 8 slots, against 528.
 		- Verified: dg3n0 and dg3n1 failed on the old scripts and pass. dg3n0 failed with the CPU time ignored, with the filtered log read, with the crate left out of the key, and with the oldest log first. dexn3, dfsfv and df39n still pass, under mawk too. The quick gate's lint and test areas passed.
+		- Verified 20261203: dg3n0, dg3n1, dexn3 and df39n passed in the round's quick gate on dec3. The Miri step wasn't run, since it took 528 minutes on 2026-12-01 and doesn't fit a round.
 	- Decisions:
 		- 20261202: High, per the user.
 		- render, dice and history have no `unsafe` of their own. Dropping them from Miri would also save time, but that's a call for the user, not part of this item.
@@ -195,20 +201,6 @@ Sorted per the notes in [Template](#template).
 		- Its install table gives the `.deb`'s library folder as `/usr/lib/<multiarch>/...`, or names both, since arm64's is `aarch64-linux-gnu`.
 	- Estimated effort: Low
 
-- Design docs: reset icon and label placement in the settings window, once it passes UAT
-	- ID: 2026112016263003
-	- Type: Task
-	- Status: Stalled
-		- Held for 2026112016262892, 2026112016262929, and 2026112016262966 to be in place and pass UAT.
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Low
-	- Opened: 20261120-162628
-	- Opened by: t00mietum
-	- Prereq IDs: 2026112016262892, 2026112016262929, 2026112016262966
-	- Requirements:
-		- Once the changes are in place and pass UAT, update the design doc accordingly, as well as Silkterm's and Nemo Anywhere's.
-	- Estimated effort: Low
-
 - Run the save tests under Miri again once shcl skips its folder fsync there
 	- ID: 2026112510392174
 	- Type: Task
@@ -229,97 +221,28 @@ Sorted per the notes in [Template](#template).
 	- Decisions:
 		- 20261125: the 33 tests stay as they are until then. They run natively and skip only under Miri, so commenting them out would only drop their native runs.
 
-- A settings build without Qt fails clippy with 90 errors for dead code
-	- ID: 2026120305112599
+- CodeQL fails on rust/cleartext-logging at a test assert in core/src/remote.rs
+	- ID: 2026120308564395
 	- Type: Bug
 	- Status: Queued
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Low
-	- Opened: 20261203-051125
-	- Opened by: t00mietum
-	- Origin: It was found during the shared toolkit change on branch `toolkit-sync`. `dev` at `1a1183f` fails with the same set, so the change didn't cause it. Confirmed.
-	- Steps to reproduce: Run `cargo clippy -p tukzmon-settings --no-default-features --all-targets -- -D warnings`.
-	- Incorrect behavior: Clippy fails with 87 errors for dead code in the binary and 3 in its tests. By file, `dice.rs` has 31, `dialog.rs` and `search.rs` have 22 each, `pick.rs` has 8, and `reopen.rs` has 7.
-	- Expected behavior: A build without Qt passes clippy with warnings as errors.
-	- Reproduced: Yes, on branch `toolkit-sync` and on `dev` at `1a1183f`.
-	- Possible cause: Code that's only called by the Qt window isn't gated on the `qt` feature.
-	- Note: The pipeline doesn't build settings without Qt, so the gates don't fail on it.
-	- Estimated effort: Low
-
-- A failing settings dialog test leaves nothing in its scratch folder to look at
-	- ID: 2026120305112601
-	- Type: Bug
-	- Status: Queued
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Low
-	- Opened: 20261203-051126
-	- Opened by: t00mietum
-	- Origin: It was found during the shared toolkit change on branch `toolkit-sync`. It was the same on `dev` at `1a1183f`, so the change didn't cause it. Confirmed.
-	- Steps to reproduce: Make a test in `settings/src/dialog.rs` fail after it writes into its `scratch` folder, and then look for that folder after the run.
-	- Incorrect behavior: The folder is gone, because `Dir`'s `Drop` deletes it while the test unwinds. The dialog tests are the only settings tests that use the run's folder, so the run's folder is left with only its marks and is removed at exit as well.
-	- Expected behavior: A failing test's scratch folder stays, and so does the run's folder, as core's do after a failure.
-	- Possible cause: `Dir::drop` calls `remove_dir_all` whether or not the thread is panicking. A fix would skip the delete when `std::thread::panicking()` is true.
-	- Note: This is a nit, since a passing run isn't affected.
-	- Estimated effort: Low
-
-- Code review 20261201 item 28: Randomize can roll I/O wait and System less than 10 apart
-	- ID: 2026120116022528
-	- Type: Enhancement
-	- Status: Queued
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Low
-	- Opened: 20261201-160225
-	- Opened by: t00mietum
-	- Origin: the Randomize rework since `46895ad`. Confirmed: 89 of 20,000 seeds, the worst 8.46 CIEDE2000 (seed 12676).
-	- Requirements:
-		- The alarm and warn colors Randomize rolls are 10 or more apart, as the one-color built-ins keep them. design.md calls these the ones to watch.
-	- Estimated effort: Low
-
-- Code review 20261201 item 29: No test catches a guarded control taking the focus from the wheel
-	- ID: 2026120116022529
-	- Type: Enhancement
-	- Status: Queued
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Low
-	- Opened: 20261201-160225
-	- Opened by: t00mietum
-	- Origin: `6d21264` (2026-11-28). Confirmed. The behavior is right today: none of the 75 guarded controls, or their parents, take the focus from the wheel.
-	- Requirements:
-		- A test fails if a guarded control, or a parent of what's under the pointer, takes the focus from the wheel, as design.md says it doesn't.
+	- Priority|Severity: Medium
+	- Opened: 20261203-085643
+	- Opened by:
+	- Steps to reproduce: `cicd/cicd.bash --backlog-run-quick codeql` on dev at d99ab58 or later.
 	- Progress log:
-		- 20261201: dfxv3 sends its wheel event with `sendEvent`, which Qt doesn't treat as spontaneous, and Qt gives the focus on a wheel only for spontaneous events. So the test can't fail on a focus change. Checking each control's focus policy would.
-	- Estimated effort: Low
+		- 20261203: the dec3 round's CodeQL run failed with `core/src/remote.rs:846: rust/cleartext-logging: This operation writes [uid](1) to a log file.` at `assert_eq!(got, want, "{text:?}");`. remote.rs is unchanged since c6f6d05 (round dec2), and the 12-01 --long run at 19eb409 passed CodeQL, so dec2's remote watch change likely made the flow. It's a test assert, so it may only need a codeql.supp line with why, if judged wrong. It fails the --long run and the merge gate to main.
 
-- Test defyn doesn't read the shared toolkit's source, though the panel plugin now runs some of it
-	- ID: 2026120305112603
+- Remote session watching reads both TCP tables on most looks, about 6 ms of CPU each 5 s, on a box where NoMachine's node runs with no client
+	- ID: 2026120309035756
 	- Type: Enhancement
 	- Status: Queued
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Low
-	- Opened: 20261203-051126
+	- Opened: 20261203-090357
 	- Opened by: t00mietum
-	- Origin: The shared toolkit change on branch `toolkit-sync`. It hasn't had a review before this one. Confirmed by the folder list in the test.
-	- Requirements:
-		- Make defyn read `toolkit/src` as well as `xfce/src`, `core/src`, and `knobs/src`. The test is `loads_survive_failed_print` in `xfce/src/lib.rs`.
-		- The plugin calls `toolkit::out::write_err`, and core's `start_from` calls `toolkit::replace::replace_file`. So a print macro added to either one would panic on a failed write inside the panel's process, and defyn wouldn't fail.
-		- Let the `println!` in `toolkit/src/buildnum.rs` pass, since `rerun_on_head` is only called by build scripts.
-	- Note: The 2 toolkit functions that are called in the panel's process today don't have any print macro.
-	- Estimated effort: Low
-
-- The shared toolkit isn't in design.md's code layout, and design.md still says the knobs copy can drift from SilkTerm's
-	- ID: 2026120305112605
-	- Type: Task
-	- Status: Queued
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Low
-	- Opened: 20261203-051126
-	- Opened by: t00mietum
-	- Origin: The shared toolkit change on branch `toolkit-sync`. It hasn't had a review before this one. Confirmed by reading design.md and `rustfmt.toml`.
-	- Requirements:
-		- Add the `toolkit` crate to Code layout in design.md, with its MIT license and copyright, as the knobs line has them.
-		- Reword the knobs line there. A knobs fix is made in the shared copy first and then copied to SilkTerm and tukzmon, as `knobs/Cargo.toml` says.
-		- Fix the comment in the root `rustfmt.toml`, which says knobs has the same width. `knobs/rustfmt.toml` sets 320 now, against 65535 at the root.
-	- Estimated effort: Low
+	- Related IDs: 2026120116022527
+	- Requirements: find whether NoMachine's monitor can be told from a connected session without reading the TCP tables, such as by a NoMachine process that runs only while a client is connected, and read the tables only then.
+	- Note: measured 20261203 on b23 with a release build. 48 looks took a median 6 ms of CPU with no VNC or RDP link up, and `/proc/net/tcp` and `tcp6` were opened 50 times between them. NoMachine's `nxrunner.bin --monitor` runs there with no client, so `Probe::tables` stays set.
 
 - Pre-next-cut: Don't error on a config file with values that no longer exist
 	- ID: 2026102913122701
@@ -7557,6 +7480,62 @@ Sorted per the notes in [Template](#template).
 	- Test case: None, since it's a recording. The gif and the video were checked frame by frame.
 	- Closed: 20261106-182817
 
+- A settings build without Qt fails clippy with 90 errors for dead code
+	- ID: 2026120305112599
+	- Type: Bug
+	- Status: Closed
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261203-051125
+	- Opened by: t00mietum
+	- Origin: It was found during the shared toolkit change on branch `toolkit-sync`. `dev` at `1a1183f` fails with the same set, so the change didn't cause it. Confirmed.
+	- Steps to reproduce: Run `cargo clippy -p tukzmon-settings --no-default-features --all-targets -- -D warnings`.
+	- Incorrect behavior: Clippy fails with 87 errors for dead code in the binary and 3 in its tests. By file, `dice.rs` has 31, `dialog.rs` and `search.rs` have 22 each, `pick.rs` has 8, and `reopen.rs` has 7.
+	- Expected behavior: A build without Qt passes clippy with warnings as errors.
+	- Reproduced: Yes, on branch `toolkit-sync` and on `dev` at `1a1183f`.
+	- Possible cause: Code that's only called by the Qt window isn't gated on the `qt` feature.
+	- Note: The pipeline doesn't build settings without Qt, so the gates don't fail on it.
+	- Estimated effort: Low
+	- Closed reason: Done
+	- Actual cause: Most of dialog.rs, dice.rs, pick.rs, reopen.rs and search.rs is reached only from the Qt bridge. Without the qt feature nothing calls it outside the tests, so clippy's dead_code fires.
+	- Actual fix: In settings/src/main.rs, those 5 modules allow dead_code only when the qt feature is off.
+	- Actual effort: Low
+	- Verified: The steps to reproduce failed with 87 errors in the binary and 3 in its tests before the fix, and pass after. The 79 tests without Qt pass. The quick gate's format, build, lint and tests passed.
+	- Decisions: The allow goes on the module lines rather than a cfg on each item, so the model's tests still build and run without Qt. The qt build, which the pipeline lints, still flags real dead code.
+	- Swept: core, xfce and knobs have no qt feature. bridge and live are already left out without Qt.
+	- Test case: none. The check is the clippy run itself, and the pipeline doesn't build settings without Qt, since that would add a whole build to every run.
+	- Branch: dec3-2026120305112599
+	- Commit: 2647185
+	- Acceptance signoff: Self-closed: the clippy run fails before and passes after.
+	- Closed: 20261203-075719
+
+- A failing settings dialog test leaves nothing in its scratch folder to look at
+	- ID: 2026120305112601
+	- Type: Bug
+	- Status: Closed
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261203-051126
+	- Opened by: t00mietum
+	- Origin: It was found during the shared toolkit change on branch `toolkit-sync`. It was the same on `dev` at `1a1183f`, so the change didn't cause it. Confirmed.
+	- Steps to reproduce: Make a test in `settings/src/dialog.rs` fail after it writes into its `scratch` folder, and then look for that folder after the run.
+	- Incorrect behavior: The folder is gone, because `Dir`'s `Drop` deletes it while the test unwinds. The dialog tests are the only settings tests that use the run's folder, so the run's folder is left with only its marks and is removed at exit as well.
+	- Expected behavior: A failing test's scratch folder stays, and so does the run's folder, as core's do after a failure.
+	- Possible cause: `Dir::drop` calls `remove_dir_all` whether or not the thread is panicking. A fix would skip the delete when `std::thread::panicking()` is true.
+	- Note: This is a nit, since a passing run isn't affected.
+	- Estimated effort: Low
+	- Closed reason: Done
+	- Actual cause: As the possible cause says. Dir::drop removed the folder while a failing test unwound.
+	- Actual fix: Dir::drop in the dialog tests leaves the folder when the thread is panicking.
+	- Actual effort: Low
+	- Verified: dg4jp fails without the panicking check, with the scratch folder gone, and passes with it. The quick gate's format, build, lint and tests passed.
+	- Swept: The other settings tests that write files, in reopen.rs and bridge.rs, use the temp dir rather than the run's folder. Most remove it at their end, so a failed assert leaves it. `failure_box_wording` removes it before its asserts, which check the boxes' text rather than files. No other Drop in core, settings or knobs removes a test folder. xfce's private bus test removes only its bus config.
+	- Test case: dialog::tests::failed_test_keeps_its_scratch (dg4jp)
+	- Branch: dec3-2026120305112599
+	- Commit: 2647185
+	- Acceptance signoff: Self-closed: dg4jp fails before and passes after.
+	- Closed: 20261203-075719
+
 - Test dg3n1 fails on a loaded box, since its stand-in spins for 2 s of wall time rather than CPU time
 	- ID: 2026120218205495
 	- Type: Bug
@@ -9868,6 +9847,135 @@ Sorted per the notes in [Template](#template).
 	- Superseded by ID: 2026110709261106, which takes out the shcl 2 rewrite.
 	- Test case: None, since nothing was changed.
 	- Closed: 20261107-092134
+
+- Design docs: reset icon and label placement in the settings window, once it passes UAT
+	- ID: 2026112016263003
+	- Type: Task
+	- Status: Closed
+		- 20261203: all 3 prereqs are Closed, so it's back in the queue. SilkTerm's and nemo-anywhere's docs go to their own rounds.
+	- Closed reason: Done
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261120-162628
+	- Opened by: t00mietum
+	- Prereq IDs: 2026112016262892, 2026112016262929, 2026112016262966
+	- Requirements:
+		- Once the changes are in place and pass UAT, update the design doc accordingly, as well as Silkterm's and Nemo Anywhere's.
+	- Estimated effort: Low
+	- Actual effort: Low
+	- Decisions:
+		- Departs from the wording: only tukzmon's docs are updated, since a round never edits a sister project. SilkTerm's and nemo-anywhere's design docs need the same text, for their own copies of the layout.
+	- Actual fix: `design.md` Settings window has the arrow's place for short controls, the theme's Name line, `line_label`, and Max age's line. `style-guide_ux.md` Rows has the same.
+	- Branch: dec3-2026112016263003
+	- Test case: none. Docs only.
+	- Acceptance signoff: Self-closed: the text matches the closed items, and 2026112016262966 passed UAT on 20261127.
+	- Closed: 20261203-080300
+
+- Code review 20261201 item 28: Randomize can roll I/O wait and System less than 10 apart
+	- ID: 2026120116022528
+	- Type: Enhancement
+	- Status: Closed
+	- Closed reason: Done
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Origin: the Randomize rework since `46895ad`. Confirmed: 89 of 20,000 seeds, the worst 8.46 CIEDE2000 (seed 12676).
+	- Requirements:
+		- The alarm and warn colors Randomize rolls are 10 or more apart, as the one-color built-ins keep them. design.md calls these the ones to watch.
+	- Estimated effort: Low
+	- Actual effort: Low
+	- Reproduced: seed 66 rolled I/O wait and system 9.8 apart.
+	- Actual cause: nothing checked I/O wait against system. Pale red and pale orange can meet.
+	- Actual fix: a roll whose I/O wait and system are under 10 apart draws its saturation, brightness and alarms again, the same way as a roll whose leads can't read apart. The check comes before the hue draws, so every seed that passed rolls as before.
+	- Verified: every seed from 0 to 19,999 rolls the 2 apart.
+	- Decisions:
+		- Draw the whole base again rather than only the alarms. It's bounded by the existing redraw limit and seed 0, so it can't loop.
+		- dejbr checks the 2 apart in all 9 built-ins now. Each already passes, at 11.1 or more.
+	- Sweep: battery's on battery and critical, and temperature's critical, which take the same 2 colors. The built-ins.
+	- Swept: decdt checks the battery and temperature take CPU's alarm and warn, so dg4k3 covers them. dejbr covers the built-ins.
+	- Test case: `dice::tests::roll_alarms_read_apart` (dg4k3), over 2000 seeds and seed 12676. It fails before the fix at seed 66 and passes after. dejbr's new check fails with Primary's system set near its I/O wait.
+	- Branch: dec3-2026120116022528
+	- Commit: 39baaea
+	- Acceptance signoff: Self-closed: dg4k3 fails before and passes after.
+	- Closed: 20261203-082000
+
+- Code review 20261201 item 29: No test catches a guarded control taking the focus from the wheel
+	- ID: 2026120116022529
+	- Type: Enhancement
+	- Status: Closed
+	- Closed reason: Done
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Origin: `6d21264` (2026-11-28). Confirmed. The behavior is right today: none of the 75 guarded controls, or their parents, take the focus from the wheel.
+	- Requirements:
+		- A test fails if a guarded control, or a parent of what's under the pointer, takes the focus from the wheel, as design.md says it doesn't.
+	- Progress log:
+		- 20261201: dfxv3 sends its wheel event with `sendEvent`, which Qt doesn't treat as spontaneous, and Qt gives the focus on a wheel only for spontaneous events. So the test can't fail on a focus change. Checking each control's focus policy would.
+		- 20261203: the `wheel_focus` hook in `settings/src/qt.cpp` wheels every guarded control, tab by tab, with the tab list focused. It marks the event spontaneous through QEvent's `QSpontaneKeyEvent` friend, as QtTest does, and hands it to `QApplication::notify` at what's under the pointer. So Qt's own focus walk runs, over the control and its parents.
+		- Verified: dg4ky failed with `guard` not setting the focus policy (every number box and dropdown took the focus), and with each guarded control's parent set to wheel focus. It passes with neither.
+	- Decisions:
+		- The test runs Qt's real focus walk on a spontaneous event rather than checking each control's focus policy, so a parent, a focus proxy, or a Qt change is judged as Qt judges it.
+		- The expected list comes from the spec's rows: every slider twice, for its number box, and every number box and dropdown once. So a control left unguarded fails too.
+	- Estimated effort: Low
+	- Actual effort: Low
+	- Branch: dec3-2026120116022529
+	- Commit: `0f3fe77`
+	- Test case: `bridge::tests::wheel_keeps_focus` (dg4ky).
+		- Swept: every `WheelToPage::guard` call (number boxes, sliders, dropdowns), all 75 controls, each shown on some tab. The color picker's boxes aren't guarded, by design.md.
+	- Acceptance signoff: Self-closed: its test fails with the focus policy taken out, and passes.
+	- Closed: 20261203-083320
+
+- Test defyn doesn't read the shared toolkit's source, though the panel plugin now runs some of it
+	- ID: 2026120305112603
+	- Type: Enhancement
+	- Status: Closed
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261203-051126
+	- Opened by: t00mietum
+	- Origin: The shared toolkit change on branch `toolkit-sync`. It hasn't had a review before this one. Confirmed by the folder list in the test.
+	- Requirements:
+		- Make defyn read `toolkit/src` as well as `xfce/src`, `core/src`, and `knobs/src`. The test is `loads_survive_failed_print` in `xfce/src/lib.rs`.
+		- The plugin calls `toolkit::out::write_err`, and core's `start_from` calls `toolkit::replace::replace_file`. So a print macro added to either one would panic on a failed write inside the panel's process, and defyn wouldn't fail.
+		- Let the `println!` in `toolkit/src/buildnum.rs` pass, since `rerun_on_head` is only called by build scripts.
+	- Note: The 2 toolkit functions that are called in the panel's process today don't have any print macro.
+	- Estimated effort: Low
+	- Closed reason: Done
+	- Actual fix: defyn reads toolkit/src too. The one println! in toolkit/src/buildnum.rs that prints a cargo: line passes, and any other print macro in that file still fails.
+	- Actual effort: Low
+	- Verified: defyn passes. With an eprintln! added to toolkit/src/out.rs it fails and names that line. The quick gate's format, build, lint and tests passed.
+	- Decisions: The exception matches only a println! of a cargo: line in buildnum.rs, rather than skipping the file, so a new print in that file still fails.
+	- Swept: toolkit/src has no subfolders, and its only print macro is the one in buildnum.rs. The plugin's in-tree crates, by the Cargo.toml path lines, are core, knobs and toolkit, and defyn now reads all of them.
+	- Test case: tests::loads_survive_failed_print (defyn)
+	- Branch: dec3-2026120305112603
+	- Commit: 231e473
+	- Acceptance signoff: Self-closed: the test fails with a print macro in toolkit and passes without.
+	- Closed: 20261203-084053
+
+- The shared toolkit isn't in design.md's code layout, and design.md still says the knobs copy can drift from SilkTerm's
+	- ID: 2026120305112605
+	- Type: Task
+	- Status: Closed
+	- Closed reason: Done
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261203-051126
+	- Opened by: t00mietum
+	- Origin: The shared toolkit change on branch `toolkit-sync`. It hasn't had a review before this one. Confirmed by reading design.md and `rustfmt.toml`.
+	- Requirements:
+		- Add the `toolkit` crate to Code layout in design.md, with its MIT license and copyright, as the knobs line has them.
+		- Reword the knobs line there. A knobs fix is made in the shared copy first and then copied to SilkTerm and tukzmon, as `knobs/Cargo.toml` says.
+		- Fix the comment in the root `rustfmt.toml`, which says knobs has the same width. `knobs/rustfmt.toml` sets 320 now, against 65535 at the root.
+	- Estimated effort: Low
+	- Actual effort: Low
+	- Actual fix: `design.md` Code layout has the toolkit line and the reworded knobs line. The root `rustfmt.toml` comment says knobs and toolkit set 320.
+	- Branch: dec3-2026112016263003
+	- Test case: none. Docs and a comment.
+	- Acceptance signoff: Self-closed: mechanical doc fix.
+	- Closed: 20261203-080300
 
 - Code review 20261201 item 26: The GPU graph keeps an Intel GPU from going to sleep
 	- ID: 2026120116022526

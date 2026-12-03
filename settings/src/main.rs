@@ -13,14 +13,20 @@ use std::io;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+// Without Qt these keep their tests but lose the window that calls them. The qt build still catches real dead code.
 #[cfg(feature = "qt")]
 mod bridge;
+#[cfg_attr(not(feature = "qt"), allow(dead_code, reason = "most of it is for the Qt window"))]
 mod dialog;
+#[cfg_attr(not(feature = "qt"), allow(dead_code, reason = "only the Qt window rolls colors"))]
 mod dice;
 #[cfg(feature = "qt")]
 mod live;
+#[cfg_attr(not(feature = "qt"), allow(dead_code, reason = "only the Qt window has a picker"))]
 mod pick;
+#[cfg_attr(not(feature = "qt"), allow(dead_code, reason = "only the Qt window keeps its place"))]
 mod reopen;
+#[cfg_attr(not(feature = "qt"), allow(dead_code, reason = "only the Qt window searches"))]
 mod search;
 
 /// For `--help`.

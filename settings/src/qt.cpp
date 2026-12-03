@@ -84,6 +84,14 @@
 #include <memory>
 #include <vector>
 
+// QEvent's friend, as QtTest and QtWebEngine use it, so a test hook's wheel counts as the user's. Qt gives the focus on a wheel only for those.
+QT_BEGIN_NAMESPACE
+class QSpontaneKeyEvent {
+public:
+	static void setSpontaneous(QEvent *e) { e->setSpontaneous(); }
+};
+QT_END_NAMESPACE
+
 namespace tukzmon {
 namespace {
 
@@ -216,6 +224,7 @@ public:
 		// or the wheel would put the focus there first
 		w->setFocusPolicy(Qt::StrongFocus);
 		w->installEventFilter(this);
+		guarded.emplace_back(w);
 		// what's under the pointer in a number box
 		if (auto *edit = qobject_cast<QAbstractSpinBox *>(w) ? w->findChild<QLineEdit *>() : nullptr)
 			edit->installEventFilter(this);
@@ -232,6 +241,9 @@ protected:
 			}
 		return true;
 	}
+
+public:
+	std::vector<QPointer<QWidget>> guarded;
 };
 
 // Qt shows a plain text tip as one line however long, so every tip in the
@@ -1391,6 +1403,7 @@ public:
 	void select(int i) { tabList->setCurrentRow(i); }
 	QLineEdit *searchBox() const { return search; }
 	QListWidget *pageList() const { return tabList; }
+	const std::vector<QPointer<QWidget>> &wheelGuarded() const { return wheel->guarded; }
 	QListWidget *resultList() const { return results; }
 	bool searching() const { return area->currentIndex() == 1; }
 	bool noMatchShown() const { return noMatch->isVisible(); }
@@ -4218,6 +4231,50 @@ rust::Vec<rust::String> wheel_steps(Dialog &d) {
 		roll("number", spin->findChild<QLineEdit *>(), focused);
 		if (combo)
 			roll("dropdown", combo, focused);
+	}
+	return out;
+}
+
+// Each guarded control, wheeled as the user would with the tab list focused, per control "name kept", or what took the focus.
+rust::Vec<rust::String> wheel_focus(Dialog &d) {
+	const App app("offscreen");
+	Window w(d);
+	openSized(w);
+	w.show();
+	w.activateWindow();
+	tukzmon::App::processEvents();
+	std::map<const QWidget *, std::string> seen;
+	for (int i = 0; i < w.tabCount(); i++) {
+		w.select(i);
+		tukzmon::App::processEvents();
+		for (const QPointer<QWidget> &c : w.wheelGuarded()) {
+			if (!c || seen.contains(c) || !c->isVisible())
+				continue;
+			for (QWidget *p = c->parentWidget(); p; p = p->parentWidget())
+				if (auto *s = qobject_cast<QScrollArea *>(p)) {
+					s->ensureWidgetVisible(c);
+					break;
+				}
+			w.pageList()->setFocus(Qt::OtherFocusReason);
+			tukzmon::App::processEvents();
+			const QPoint at = c->mapTo(&w, c->rect().center());
+			QWidget *under = w.childAt(at);
+			std::string &got = seen[c];
+			if (!under || (under != c && !c->isAncestorOf(under))) {
+				got = "covered";
+				continue;
+			}
+			QWheelEvent e(QPointF(under->mapFrom(&w, at)), QPointF(w.mapToGlobal(at)), QPoint(), QPoint(0, -120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+			QSpontaneKeyEvent::setSpontaneous(&e);
+			QApplication::instance()->notify(under, &e);
+			tukzmon::App::processEvents();
+			got = w.focusWidget() == w.pageList() ? "kept" : "to " + w.stopName(w.focusWidget());
+		}
+	}
+	rust::Vec<rust::String> out;
+	for (const QPointer<QWidget> &c : w.wheelGuarded()) {
+		const auto it = seen.find(c);
+		out.push_back(rust::String(w.stopName(c) + " " + (it == seen.end() ? "never shown" : it->second)));
 	}
 	return out;
 }

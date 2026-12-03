@@ -1,4 +1,4 @@
 hard_tabs = true
 tab_spaces = 4
-# No line limit, the same as knobs.
+# No line limit. knobs and toolkit set their own width, 320, so they format the same in any repo.
 max_width = 65535

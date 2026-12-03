@@ -961,6 +961,10 @@ mod tests {
 	struct Dir(PathBuf);
 	impl Drop for Dir {
 		fn drop(&mut self) {
+			// A failing test's files are the record of what it wrote, and they keep the run's folder too.
+			if std::thread::panicking() {
+				return;
+			}
 			// The folder is this test's own, inside the run's folder, so a test may write any name in it.
 			let _ = std::fs::remove_dir_all(&self.0);
 		}
@@ -1030,6 +1034,23 @@ mod tests {
 		let base = crate::test_dir(&format!("dialog_{name}"));
 		std::fs::create_dir_all(&base).unwrap();
 		Dir(base)
+	}
+
+	// Test ID: dg4jp
+	#[test]
+	#[cfg_attr(miri, ignore = "it writes a file, which Miri can't")]
+	fn failed_test_keeps_its_scratch() {
+		let mut kept = PathBuf::new();
+		let caught = toolkit::testdir::catch_expected_panic(std::panic::AssertUnwindSafe(|| {
+			let d = scratch("kept_on_panic");
+			kept.clone_from(&d.0);
+			std::fs::write(d.0.join("t.shcl"), "x").unwrap();
+			panic!("a failing test");
+		}));
+		assert!(caught.is_err());
+		assert!(kept.join("t.shcl").exists(), "{} is gone", kept.display());
+		drop(Dir(kept.clone()));
+		assert!(!kept.exists(), "{} is left after a pass", kept.display());
 	}
 
 	// Out since 2026-10-28: Reset history acts at once rather than at Apply,
