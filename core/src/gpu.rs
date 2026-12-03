@@ -462,37 +462,69 @@ impl Amd {
 // GT's own count at the first. xe has the third.
 const INTEL_ASLEEP: [&str; 3] = ["gt/gt0/rc6_residency_ms", "power/rc6_residency_ms", "device/tile0/gt0/gtidle/idle_residency_ms"];
 
+// Under this awake share an Intel card counts as idle for its rest. Unlike
+// NVML's or amdgpu's busy share it's never quite 0, since each read wakes the
+// card for a moment.
+const INTEL_IDLE_UNDER: f32 = 0.02;
+
 /// An Intel card's time in RC6, which is the sleep state its graphics core
 /// enters as soon as it has nothing to run. The real busy share needs perf
 /// counters and root, so busy here is the share of time the card was awake.
 /// That reads a little higher than the engines' own busy time
-/// (2026110920595600).
+/// (2026110920595600). i915 and xe wake the card to read the count, and each
+/// read puts off its next sleep, so it rests the way amdgpu does
+/// (2026120116022526).
 #[derive(Debug)]
 struct Intel {
 	asleep_ms: Kept,
 	was: Option<(u64, Instant)>,
+	power: Power,
+	idle_since: Option<Instant>,
+	// asleep or resting at the last read, so the next one primes as 0
+	paused: bool,
 }
 
 impl Intel {
-	fn new(file: String) -> Self {
-		Intel { asleep_ms: Kept::new(file), was: None }
+	fn new(card: &str, file: String) -> Self {
+		Intel { asleep_ms: Kept::new(file), was: None, power: Power::new(&format!("{card}/device")), idle_since: None, paused: false }
 	}
 
 	/// The first call only primes the reader.
 	fn busy_at(&mut self, buf: &mut String, now: Instant) -> Option<f32> {
+		let sleepy = self.power.may_sleep(buf);
+		if sleepy {
+			let asleep = self.power.asleep(buf);
+			if asleep {
+				REST_UNTIL.set(None);
+				self.idle_since = None;
+			}
+			if asleep || resting() {
+				// the count isn't read meanwhile, so the next read starts over
+				// rather than spreading this stretch over the next sample
+				(self.was, self.paused) = (None, true);
+				return Some(0.0);
+			}
+		}
 		let asleep: u64 = self.asleep_ms.read(buf)?.trim().parse().ok()?;
-		let (was_asleep, then) = self.was.replace((asleep, now))?;
+		let Some((was_asleep, then)) = self.was.replace((asleep, now)) else {
+			// no gap after a stretch that read 0
+			return std::mem::take(&mut self.paused).then_some(0.0);
+		};
 		// the count went down, as after a driver reload, so this read primes
 		let slept = asleep.checked_sub(was_asleep)?;
 		let awake_for = now.duration_since(then).as_secs_f64() * 1000.0;
-		(awake_for > 0.0).then(|| (1.0 - slept as f64 / awake_for).clamp(0.0, 1.0) as f32)
+		let busy = (awake_for > 0.0).then(|| (1.0 - slept as f64 / awake_for).clamp(0.0, 1.0) as f32)?;
+		if sleepy {
+			rest_after_idle(&mut self.idle_since, Some(if busy < INTEL_IDLE_UNDER { 0.0 } else { busy }), self.power.rest);
+		}
+		Some(busy)
 	}
 }
 
 impl Card {
 	fn find() -> Option<Card> {
 		let drm = drm();
-		Nvidia::find(&pci()).map(Card::Nvidia).or_else(|| amd_in(&drm).map(|dir| Card::Amd(Amd::new(&dir)))).or_else(|| intel_in(&drm).map(|file| Card::Intel(Intel::new(file))))
+		Nvidia::find(&pci()).map(Card::Nvidia).or_else(|| amd_in(&drm).map(|dir| Card::Amd(Amd::new(&dir)))).or_else(|| intel_in(&drm).map(|(card, file)| Card::Intel(Intel::new(&card, file))))
 	}
 
 	/// Whether a source that only primes on its first read has done so.
@@ -530,16 +562,17 @@ fn amd_in(drm: &str) -> Option<String> {
 	cards_in(drm).into_iter().map(|card| format!("{card}/device")).find(|dir| std::path::Path::new(&format!("{dir}/gpu_busy_percent")).exists())
 }
 
-/// The first Intel card under `drm` with RC6 on, by the file that counts
-/// its time asleep. With RC6 off that count stays put, and the card would
-/// read as always busy.
-fn intel_in(drm: &str) -> Option<String> {
+/// The first Intel card under `drm` with RC6 on, as its folder and the file
+/// that counts its time asleep. With RC6 off that count stays put, and the
+/// card would read as always busy.
+fn intel_in(drm: &str) -> Option<(String, String)> {
 	cards_in(drm).into_iter().find_map(|card| {
 		let rc6 = std::fs::read_to_string(format!("{card}/power/rc6_enable"));
 		if rc6.is_ok_and(|s| s.trim() == "0") {
 			return None;
 		}
-		INTEL_ASLEEP.iter().map(|file| format!("{card}/{file}")).find(|file| std::path::Path::new(file).exists())
+		let file = INTEL_ASLEEP.iter().map(|file| format!("{card}/{file}")).find(|file| std::path::Path::new(file).exists())?;
+		Some((card, file))
 	})
 }
 
@@ -664,6 +697,60 @@ mod tests {
 		IDLE_FOR_AT.set(None);
 	}
 
+	// Test ID: dg3t4
+	#[test]
+	fn sleeping_intel_card_left_alone() {
+		let t = Tree::new("gpu_intel_power", &[("card0/gt/gt0/rc6_residency_ms", "1000\n"), ("card0/device/power/control", "auto\n"), ("card0/device/power/runtime_status", "suspended\n")]);
+		let set = |file: &str, text: &str| std::fs::write(t.at(&format!("card0/{file}")), text).unwrap();
+		let (card, file) = intel_in(&t.at("")).unwrap();
+		let mut intel = Intel::new(&card, file);
+		let mut buf = String::new();
+		let t0 = Instant::now();
+		let mut busy = |ms: u64| intel.busy_at(&mut buf, t0 + Duration::from_millis(ms));
+		// junk would read as a gap, so the count wasn't read
+		set("gt/gt0/rc6_residency_ms", "junk\n");
+		assert_eq!(busy(0), Some(0.0), "asleep");
+
+		set("device/power/runtime_status", "active\n");
+		set("gt/gt0/rc6_residency_ms", "1000\n");
+		assert_eq!(busy(1000), Some(0.0), "primes with no gap after a sleep");
+		set("gt/gt0/rc6_residency_ms", "1750\n");
+		assert_eq!(busy(2000), Some(0.25));
+		assert_eq!(REST_UNTIL.get(), None);
+
+		// idle long enough, though the reads keep it a little awake, so it
+		// rests and reads 0 while still up
+		IDLE_FOR_AT.set(Some(Duration::ZERO));
+		set("gt/gt0/rc6_residency_ms", "2740\n");
+		assert!(busy(3000).is_some_and(|b| b > 0.0 && b < INTEL_IDLE_UNDER));
+		assert!(REST_UNTIL.get().is_some());
+		set("gt/gt0/rc6_residency_ms", "junk\n");
+		assert_eq!(busy(4000), Some(0.0), "resting");
+
+		// asleep ends the rest, so work that wakes it reads from the next sample
+		set("device/power/runtime_status", "suspended\n");
+		assert_eq!(busy(5000), Some(0.0));
+		assert_eq!(REST_UNTIL.get(), None);
+		set("device/power/runtime_status", "active\n");
+		set("gt/gt0/rc6_residency_ms", "5000\n");
+		assert_eq!(busy(6000), Some(0.0));
+		set("gt/gt0/rc6_residency_ms", "5500\n");
+		assert_eq!(busy(7000), Some(0.5));
+		assert_eq!(REST_UNTIL.get(), None, "busy doesn't rest");
+
+		// runtime power management off, so it's read as before
+		set("device/power/control", "on\n");
+		set("device/power/runtime_status", "suspended\n");
+		set("gt/gt0/rc6_residency_ms", "6000\n");
+		assert_eq!(busy(8000), Some(0.5));
+		set("gt/gt0/rc6_residency_ms", "7000\n");
+		assert_eq!(busy(9000), Some(0.0));
+		assert_eq!(REST_UNTIL.get(), None);
+
+		REST_UNTIL.set(None);
+		IDLE_FOR_AT.set(None);
+	}
+
 	// Test ID: dekm9
 	#[test]
 	fn amdgpu_first_card() {
@@ -686,7 +773,7 @@ mod tests {
 	fn intel_busy_from_rc6() {
 		let t = Tree::new("gpu_intel_rc6", &[("rc6_residency_ms", "1000\n")]);
 		let set = |ms: &str| std::fs::write(t.at("rc6_residency_ms"), ms).unwrap();
-		let mut intel = Intel::new(t.at("rc6_residency_ms"));
+		let mut intel = Intel::new(&t.at(""), t.at("rc6_residency_ms"));
 		let mut buf = String::new();
 		let t0 = Instant::now();
 		let at = |ms: u64| t0 + Duration::from_millis(ms);
@@ -713,13 +800,14 @@ mod tests {
 	#[cfg(not(miri))]
 	fn intel_gpu_graph_only() {
 		let t = Tree::new("gpu_intel", &[("card0-eDP-1/power/rc6_residency_ms", "5\n"), ("card0/power/rc6_enable", "0\n"), ("card0/power/rc6_residency_ms", "0\n"), ("card1/device/", ""), ("card2/power/rc6_enable", "1\n"), ("card2/power/rc6_residency_ms", "100\n"), ("card2/gt/gt0/rc6_residency_ms", "200\n"), ("card3/device/tile0/gt0/gtidle/idle_residency_ms", "300\n"), ("renderD128/", "")]);
-		let found = intel_in(&t.at("")).unwrap();
+		let (card, found) = intel_in(&t.at("")).unwrap();
+		assert!(card.ends_with("/card2"), "{card}");
 		assert!(found.ends_with("/card2/gt/gt0/rc6_residency_ms"), "{found}");
 		let legacy = Tree::new("gpu_intel_legacy", &[("card0/power/rc6_residency_ms", "1\n")]);
-		let found = intel_in(&legacy.at("")).unwrap();
+		let (_, found) = intel_in(&legacy.at("")).unwrap();
 		assert!(found.ends_with("/card0/power/rc6_residency_ms"), "{found}");
 		let xe = Tree::new("gpu_intel_xe", &[("card0/device/tile0/gt0/gtidle/idle_residency_ms", "3\n")]);
-		let found = intel_in(&xe.at("")).unwrap();
+		let (_, found) = intel_in(&xe.at("")).unwrap();
 		assert!(found.ends_with("/gtidle/idle_residency_ms"), "{found}");
 		let off = Tree::new("gpu_intel_off", &[("card0/power/rc6_enable", "0\n"), ("card0/power/rc6_residency_ms", "0\n")]);
 		assert_eq!(intel_in(&off.at("")), None);
@@ -975,7 +1063,7 @@ mod tests {
 			assert!(in_range(got), "{got:?}");
 			let got_vram = vram.read();
 			assert!(in_range(got_vram), "{got_vram:?}");
-			let mut intel = Intel::new(t.at("rc6"));
+			let mut intel = Intel::new(&t.at("dev"), t.at("rc6"));
 			let mut buf = String::new();
 			let t0 = Instant::now();
 			intel.busy_at(&mut buf, t0);

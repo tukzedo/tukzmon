@@ -977,7 +977,8 @@ Sorted per the notes in [Template](#template).
 - Code review 20261201 item 26: The GPU graph keeps an Intel GPU from going to sleep
 	- ID: 2026120116022526
 	- Type: Enhancement
-	- Status: Queued
+	- Status: Closed
+	- Closed reason: Done
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Low
 	- Opened: 20261201-160225
@@ -988,7 +989,24 @@ Sorted per the notes in [Template](#template).
 		- An Intel card that's asleep reads as 0 without touching its counter, and an idle one gets the same rest the AMD path gives, as design.md says for NVIDIA and AMD.
 	- Progress log:
 		- 20261201: i915's `rc6_residency_ms` and xe's `idle_residency_ms` both wake the device on read and restart its autosuspend timer, in kernel 6.12. A read each second keeps the GPU awake.
+		- An Intel card's power files come from its `device` folder, the PCI device's own. Where `power/control` is `auto`, the GPU graph reads 0 without reading the RC6 count while `power/runtime_status` is `suspended`.
+		- It gets the AMD path's idle rest. After 5 s idle, the count isn't read for the autosuspend delay plus 5 s, or until the card sleeps.
+		- The first read after a sleep or a rest primes the count again and reads 0, so the graph has no gap.
+		- `design.md` Data sources on Linux, GPU, has it.
+		- Verified: dg3t4 passed, and failed with the asleep check taken out, with the idle rest taken out, with the 2% idle line taken out, and with the gap after a sleep put back. The gpu tests and the quick gate passed.
+		- Unverified on a real Intel card, since no box here has one.
 	- Estimated effort: Low
+	- Actual effort: Low
+	- Decisions:
+		- An Intel card counts as idle under 2% awake, rather than at 0 as NVIDIA and AMD do. The share is time out of RC6, and each read wakes the card for a moment, so an idle card never reads 0. 2% is a guess, not measured on a real card.
+		- The rest is the one `REST_UNTIL` the other paths share, through `rest_after_idle`.
+		- The count isn't read during a sleep or a rest, and the next read starts over, rather than spreading that stretch over one sample.
+	- Actual fix: `Intel::busy_at` checks `Power` before reading the RC6 count, and rests after `IDLE_FOR` under 2% awake. `intel_in` now gives the card's folder too.
+	- Branch: dec2-2026120116022526
+	- Test case: `gpu::tests::sleeping_intel_card_left_alone` (dg3t4), with stand-in sysfs files. It fails with the asleep check, the idle rest or the idle line taken out.
+		- Swept: every `Card::Intel` read, `intel_in` and its callers (`Card::find`, df3kx), `Intel::new` in df3kw and the fuzz test df4gx, and `design.md` for "Intel" and "amdgpu card that's asleep". Intel has no GPU memory read, so only the GPU graph reads it.
+	- Acceptance signoff: Self-closed 20261202: dg3t4's stand-in files stand in for an Intel card, as the issue asked.
+	- Closed: 20261202-185025
 
 - Code review 20261201 item 27: Remote session watching takes 6 to 12 ms a look on the panel's thread when a VNC or RDP port is in use by another user
 	- ID: 2026120116022527
