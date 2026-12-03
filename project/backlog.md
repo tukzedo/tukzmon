@@ -1011,7 +1011,8 @@ Sorted per the notes in [Template](#template).
 - Code review 20261201 item 27: Remote session watching takes 6 to 12 ms a look on the panel's thread when a VNC or RDP port is in use by another user
 	- ID: 2026120116022527
 	- Type: Enhancement
-	- Status: Queued
+	- Status: Waiting on UAT
+		- It has an Against line: a RustDesk started since the last full read, with a peer on 21118 or 21117, is now seen at the next full read rather than at once.
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Low
 	- Opened: 20261201-160225
@@ -1022,7 +1023,21 @@ Sorted per the notes in [Template](#template).
 		- The TCP tables are read only while the once-a-minute walk has found a socket-holding sharer or NoMachine's monitor.
 	- Progress log:
 		- 20261201: with Looking Glass's SPICE link up on 5999, a look took 6 to 12 ms, against 0.45 ms without. The TCP counters moved on 12 of 12 looks 5 s apart, so both tables were read every time, about 5.3 ms. This is correct by design.md, since a VM console's viewer doesn't count. Only the cost is the issue.
+		- 20261202: a VNC or RDP link reads all of this user's processes only when its socket is this user's (`Link::calls`). The TCP tables, and `/proc/net/snmp`, are read only while the last full read found a sharer that has its peer's socket open, or NoMachine's monitor (`Probe::tables`). The full read now comes before the tables are read, since what it finds says whether they are.
+		- 20261202: not timed on the real case, since no link on a VNC or RDP port was up on b23. With no such sharer running, a look reads neither table, so the 5.3 ms is gone. With an x11vnc up and waiting, a VM's link still reads the tables when the counters move, but no longer reads the processes.
+		- Verified 20261202: dg3te failed with the uid check taken out, and dg3tf and dfjwf failed with the tables read on every look. Both pass now, and the quick gate passed.
 	- Estimated effort: Low
+	- Actual effort: Low
+	- Decisions:
+		- A sharer started after the last full read is seen within a minute, as the second requirement implies. Before, a link on its port found it at once.
+		- When the processes can't be told apart by user, as when `/proc/self` can't be read, a look says Local, as the full read already did.
+	- Against: 2026111719090679's "The 21118 and 21117 links stay, as a reason to read the processes at once". They still do while the tables are read, which is only with a VNC or RDP sharer or NoMachine's monitor up. Following RustDesk between full reads covers a RustDesk found before.
+	- Actual fix: `Link` keeps the socket's uid from `/proc/net/tcp`, and `Probe::look` reads the tables only while `Probe::tables` is set by the last walk.
+	- Branch: dec2-2026120116022527
+	- Test case: `remote::tests::other_users_vnc_link_walks_nothing` (dg3te) and `remote::tests::tables_read_only_for_a_sharer_that_needs_them` (dg3tf).
+		- 20261202: dfjwf's step 25 asserted that a VNC link read all processes with only RustDesk running. It now asserts that no table is read then, and the walk count after it went from 4 to 3, as this item asks. df3p4 and df4gt now include the link's uid.
+		- Swept: `links_in` is the only reader of the TCP tables in `remote.rs`, and `Probe::look` the only place a link starts a walk. `Probe::viewed`'s callers are `Watch::session` and the stand-in tests dfh2z and df3p7. `lan.rs` reads sockets through sock_diag and isn't gated by sharers.
+	- Commit: c84a492
 
 - Code review 20261201 item 28: Randomize can roll I/O wait and System less than 10 apart
 	- ID: 2026120116022528

@@ -161,7 +161,19 @@ fn server_of(local: u16, remote: u16) -> Option<Server> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Link {
 	server: Server,
+	/// The user the socket belongs to.
+	uid: u32,
 	inode: u64,
+}
+
+impl Link {
+	/// True when this link is a reason to read all of user `me`'s processes at once. A VNC or RDP sharer runs as the user it shares for, so a link of another user's, as a VM console's, isn't one. NoMachine's and RustDesk's servers can run as a user of their own.
+	fn calls(&self, me: u32) -> bool {
+		match self.server {
+			Server::Vnc | Server::Rdp => self.uid == me,
+			Server::NoMachine | Server::RustDesk => true,
+		}
+	}
 }
 
 /// The [`Link`]s in the text of `/proc/net/tcp` or `/proc/net/tcp6`.
@@ -176,8 +188,9 @@ fn links_in(text: &str) -> impl Iterator<Item = Link> + '_ {
 			return None;
 		}
 		let server = server_of(local, remote)?;
-		let inode = fields.nth(5)?.parse().ok()?;
-		Some(Link { server, inode })
+		let uid = fields.nth(3)?.parse().ok()?;
+		let inode = fields.nth(1)?.parse().ok()?;
+		Some(Link { server, uid, inode })
 	})
 }
 
@@ -230,14 +243,13 @@ fn tcp_counts(snmp: &str) -> Option<[u64; 2]> {
 /// is on a remote desktop port, to find RustDesk.
 const FIND_EVERY: Duration = Duration::from_secs(60);
 
-/// Looks for a remote viewer, without root. The kernel walks its whole
-/// connection table for each read of `/proc/net/tcp`, a few ms on a box
-/// with a lot of memory, so the [`Link`]s found are kept until the TCP
-/// counters move.
+/// Looks for a remote viewer, without root. The kernel walks its whole connection table for each read of `/proc/net/tcp`, a few ms on a box with a lot of memory, so the tables are read only while a sharer that needs them runs, and the [`Link`]s found are kept until the TCP counters move.
 #[derive(Debug, Default)]
 struct Probe {
 	counts: Option<[u64; 2]>,
 	links: Vec<Link>,
+	/// The last walk found a sharer whose sign needs the TCP tables.
+	tables: bool,
 	/// When all of this user's processes were last read.
 	walked: Option<Instant>,
 	/// This user's RustDesk processes at the last look. They and the
@@ -247,11 +259,16 @@ struct Probe {
 }
 
 impl Probe {
-	/// True when a remote viewer is connected to X display `display`. All of
-	/// this user's processes are read while a connection is on a remote
-	/// desktop server's port, and otherwise once each [`FIND_EVERY`]. In
-	/// between, only RustDesk's are.
+	/// True when a remote viewer is connected to X display `display`. All of this user's processes are read once each [`FIND_EVERY`], and at once while a [`Link`] [calls](Link::calls) for it. In between, only RustDesk's are.
 	fn viewed(&mut self, display: u32, names: &[(&str, Sign)], now: Instant) -> bool {
+		let Ok(me) = std::fs::metadata("/proc/self").map(|m| m.uid()) else {
+			return false;
+		};
+		self.look(display, now, me, Self::read_links, || sharers(names), |pids| followed(pids, names))
+	}
+
+	/// Reads the TCP tables again when the TCP counters moved.
+	fn read_links(&mut self) {
 		let counts = std::fs::read_to_string("/proc/net/snmp").ok().as_deref().and_then(tcp_counts);
 		if counts.is_none() || counts != self.counts {
 			self.counts = counts;
@@ -262,25 +279,39 @@ impl Probe {
 				}
 			}
 		}
-		self.look(display, now, || sharers(names), |pids| followed(pids, names))
 	}
 
-	/// As [`Probe::viewed`], once the links are read, with `walk` reading all
-	/// of this user's sharers and `follow` the ones given and what they started.
-	fn look(&mut self, display: u32, now: Instant, walk: impl FnOnce() -> Vec<Sharer>, follow: impl FnOnce(&[u32]) -> Vec<Sharer>) -> bool {
+	/// As [`Probe::viewed`], for user `me`, with `read` reading the links, `walk` all of this user's sharers, and `follow` the ones given and what they started.
+	fn look(&mut self, display: u32, now: Instant, me: u32, read: impl FnOnce(&mut Self), mut walk: impl FnMut() -> Vec<Sharer>, follow: impl FnOnce(&[u32]) -> Vec<Sharer>) -> bool {
 		let due = self.walked.is_none_or(|t| now.saturating_duration_since(t) >= FIND_EVERY);
-		let sharers = if due || !self.links.is_empty() {
-			self.walked = Some(now);
-			walk()
-		} else if !self.rustdesk.is_empty() {
-			follow(&self.rustdesk)
+		// the walk goes first, since what it finds says whether the tables are read
+		let mut walked = due.then(|| self.walk(now, &mut walk));
+		if self.tables {
+			read(self);
 		} else {
+			// RustDesk's sign needs no link, and a new sharer is found by the next walk
+			self.links.clear();
+			self.counts = None;
+		}
+		if walked.is_none() && self.links.iter().any(|l| l.calls(me)) {
+			walked = Some(self.walk(now, &mut walk));
+		}
+		let sharers = match walked {
+			Some(sharers) => sharers,
+			None if !self.rustdesk.is_empty() => follow(&self.rustdesk),
 			// most looks on a quiet box end here
-			return false;
+			None => return false,
 		};
 		// on any display, since the server's may not be readable
 		self.rustdesk = sharers.iter().filter(|p| p.sign == Sign::RustDeskCm).map(|p| p.pid).collect();
 		viewed_by(display, &self.links, &sharers)
+	}
+
+	fn walk(&mut self, now: Instant, walk: &mut impl FnMut() -> Vec<Sharer>) -> Vec<Sharer> {
+		self.walked = Some(now);
+		let sharers = walk();
+		self.tables = sharers.iter().any(|p| matches!(p.sign, Sign::Holds | Sign::NoMachineMonitor));
+		sharers
 	}
 }
 
@@ -389,7 +420,7 @@ mod tests {
 	#[test]
 	fn tcp_table_established_ports() {
 		let links: Vec<Link> = links_in(TCP).collect();
-		assert_eq!(links, [Link { server: Server::Vnc, inode: 501 }, Link { server: Server::NoMachine, inode: 502 }, Link { server: Server::RustDesk, inode: 504 },]);
+		assert_eq!(links, [Link { server: Server::Vnc, uid: 64055, inode: 501 }, Link { server: Server::NoMachine, uid: 125, inode: 502 }, Link { server: Server::RustDesk, uid: 0, inode: 504 },]);
 		assert_eq!(links_in("header\n").count(), 0);
 		assert_eq!(links_in("header\n   0: junk\n").count(), 0);
 		for (name, n) in [(":0", Some(0)), (":0.0", Some(0)), ("unix:1001", Some(1001)), ("WAIT:7", Some(7))] {
@@ -552,6 +583,8 @@ mod tests {
 			probe.look(
 				0,
 				t0 + CHECK_EVERY * n,
+				1000,
+				|p: &mut Probe| p.links = vec![Link { server: Server::Vnc, uid: 1000, inode: 1 }],
 				|| {
 					walks.set(walks.get() + 1);
 					found()
@@ -585,16 +618,86 @@ mod tests {
 		assert_eq!(walks.get(), 2);
 		look(&mut probe, 24, &[server]);
 		assert_eq!(walks.get(), 3);
-		// a link on a remote desktop port reads them all at once
-		probe.links.push(Link { server: Server::Vnc, inode: 1 });
+		// RustDesk alone doesn't read the TCP tables, so a link there reads nothing more
 		look(&mut probe, 25, &[server]);
-		assert_eq!(walks.get(), 4);
-		probe.links.clear();
+		assert_eq!(walks.get(), 3);
+		assert!(probe.links.is_empty());
 		// RustDesk quit, so nothing is read until the next walk
 		assert!(!look(&mut probe, 26, &[]));
 		let followed = follows.borrow().len();
 		assert!(!look(&mut probe, 27, &[server, cm]));
-		assert_eq!((walks.get(), follows.borrow().len()), (4, followed));
+		assert_eq!((walks.get(), follows.borrow().len()), (3, followed));
+	}
+
+	// a look with these links in the TCP tables and these sharers running, counting walks and table reads
+	fn counted_look(probe: &mut Probe, at: Instant, links: &[Link], running: &[Sign], walks: &std::cell::Cell<u32>, reads: &std::cell::Cell<u32>) -> bool {
+		let found = || -> Vec<Sharer> { running.iter().enumerate().map(|(i, &sign)| Sharer { pid: i as u32 + 10, sign, args: vec!["sharer".to_owned(), "--monitor".to_owned()], display: Some(0), sockets: vec![7] }).collect() };
+		probe.look(
+			0,
+			at,
+			1000,
+			|p: &mut Probe| {
+				reads.set(reads.get() + 1);
+				p.links = links.to_vec();
+			},
+			|| {
+				walks.set(walks.get() + 1);
+				found()
+			},
+			|_| found(),
+		)
+	}
+
+	// a VM console's viewer on a VNC port, as Looking Glass's SPICE link, is another user's, so it reads none of this user's processes
+	// Test ID: dg3te
+	#[test]
+	fn other_users_vnc_link_walks_nothing() {
+		use std::cell::Cell;
+		let t0 = Instant::now();
+		let link = |server, uid| Link { server, uid, inode: 1 };
+		// an x11vnc waiting for a viewer, so the tables are read
+		let vnc = [Sign::Holds];
+		for (links, walk) in [([link(Server::Vnc, 64055)], false), ([link(Server::Rdp, 0)], false), ([link(Server::Vnc, 1000)], true), ([link(Server::Rdp, 1000)], true), ([link(Server::NoMachine, 125)], true), ([link(Server::RustDesk, 0)], true)] {
+			let (walks, reads) = (Cell::new(0), Cell::new(0));
+			let mut probe = Probe::default();
+			assert!(!counted_look(&mut probe, t0, &links, &vnc, &walks, &reads));
+			for n in 1..4 {
+				counted_look(&mut probe, t0 + CHECK_EVERY * n, &links, &vnc, &walks, &reads);
+			}
+			assert_eq!(reads.get(), 4, "{links:?}");
+			assert_eq!(walks.get(), if walk { 4 } else { 1 }, "{links:?}");
+		}
+		assert!(!link(Server::Vnc, 64055).calls(1000));
+		assert!(link(Server::Vnc, 1000).calls(1000));
+	}
+
+	// the TCP tables are read only while the last walk found a sharer that has its peer's socket open, or NoMachine's monitor
+	// Test ID: dg3tf
+	#[test]
+	fn tables_read_only_for_a_sharer_that_needs_them() {
+		use std::cell::Cell;
+		let t0 = Instant::now();
+		let vm = [Link { server: Server::Vnc, uid: 64055, inode: 1 }];
+		for (running, wanted) in [(&[][..], false), (&[Sign::RustDeskCm][..], false), (&[Sign::Holds][..], true), (&[Sign::NoMachineMonitor][..], true), (&[Sign::RustDeskCm, Sign::Holds][..], true)] {
+			let (walks, reads) = (Cell::new(0), Cell::new(0));
+			let mut probe = Probe::default();
+			for n in 0..12 {
+				counted_look(&mut probe, t0 + CHECK_EVERY * n, &vm, running, &walks, &reads);
+			}
+			assert_eq!((walks.get(), reads.get()), (1, if wanted { 12 } else { 0 }), "{running:?}");
+			assert_eq!(probe.links.is_empty(), !wanted, "{running:?}");
+		}
+		// a sharer found at the next walk starts the reads, and one gone stops them
+		let (walks, reads) = (Cell::new(0), Cell::new(0));
+		let mut probe = Probe::default();
+		counted_look(&mut probe, t0, &vm, &[], &walks, &reads);
+		counted_look(&mut probe, t0 + FIND_EVERY, &vm, &[Sign::Holds], &walks, &reads);
+		counted_look(&mut probe, t0 + FIND_EVERY + CHECK_EVERY, &vm, &[], &walks, &reads);
+		assert_eq!(reads.get(), 2);
+		counted_look(&mut probe, t0 + FIND_EVERY * 2, &vm, &[], &walks, &reads);
+		counted_look(&mut probe, t0 + FIND_EVERY * 2 + CHECK_EVERY, &vm, &[], &walks, &reads);
+		assert_eq!((walks.get(), reads.get()), (3, 2));
+		assert!(probe.links.is_empty() && probe.counts.is_none());
 	}
 
 	// a stand-in for a RustDesk server that starts its connection manager
@@ -729,11 +832,12 @@ mod tests {
 				let remote = *dice.pick(&[21117, 40000, 80, 0]);
 				let st = *dice.pick(&["01", "01", "0A", "06"]);
 				let inode = crate::fuzz::count(dice);
+				let uid = *dice.pick(&[0, 1000, 64055, u32::MAX]);
 				let wide = dice.one_in(2);
 				let ip = if wide { "00000000000000000000000001000000" } else { "0100007F" };
-				let _ = writeln!(text, "{sl:>4}: {ip}:{local:04X} {ip}:{remote:04X} {st} 00000000:00000000 00:00000000 00000000  1000        0 {inode} 1 0000000000000000 20 4 0 10 -1");
+				let _ = writeln!(text, "{sl:>4}: {ip}:{local:04X} {ip}:{remote:04X} {st} 00000000:00000000 00:00000000 00000000 {uid:>5}        0 {inode} 1 0000000000000000 20 4 0 10 -1");
 				if let (Some(server), "01") = (server_of(local, remote), st) {
-					want.push(Link { server, inode });
+					want.push(Link { server, uid, inode });
 				}
 			}
 			let (text, whole) = crate::fuzz::maybe_hurt(dice, text);
