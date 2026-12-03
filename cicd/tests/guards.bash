@@ -1808,6 +1808,9 @@ fTest_arm64_box_skips_or_fails() {
 			ARM64_BOX=box ARM64_BOX_SSH=box ARM64_BOX_ROOT_SSH=root@box ARM64_BOX_WAIT=5 stepSkip='' rc=0 out='' c=''
 		printf '[workspace.package]\nversion = "1.2.3"\n' > "${root}/Cargo.toml"
 		: > "${root}/pkg/tukzmon-1.2.3-linux-arm64.deb"
+		## This run's Packages step lists what it made in its work folder.
+		mkdir -p -- "${TMPDIR}/packages"
+		printf '%s  tukzmon-1.2.3-linux-arm64.deb\n' "$(sha256sum < /dev/null | cut -d ' ' -f 1)" > "${TMPDIR}/packages/tukzmon-1.2.3-sha256sums.txt"
 		## The check stands in for the box, exiting CHECK_RC once it wrote ran.
 		printf '#!/usr/bin/env bash\n: > "$2/ran"; exit "${CHECK_RC}"\n' > "${here}/utility/arm64-box.bash"
 		## The wrap runs the command unless WRAP_RC says it never got that far.
@@ -1825,14 +1828,77 @@ fTest_arm64_box_skips_or_fails() {
 			if ((skips)); then [[ -n "${stepSkip}" ]] || { fWhy "${c}: no SKIP: ${out}"; exit 1; }
 			else [[ -z "${stepSkip}" ]] || { fWhy "${c}: a SKIP: ${stepSkip}"; exit 1; }; fi
 		done
-		## A hands-off run with no arm64 .deb fails, and any other skips.
-		rm -f -- "${root}/pkg/tukzmon-1.2.3-linux-arm64.deb"
 		#  shellcheck disable=2034  ## As above.
 		VM_STATE="${t}/vm-state"; WRAP_RC=''; CHECK_RC=0; stepSkip=''
-		fStepArm64Box > /dev/null 2>&1 && [[ -n "${stepSkip}" ]] || { fWhy "no .deb didn't skip"; exit 1; }
-		#  shellcheck disable=2034  ## As above.
-		handsOff=1; stepSkip=''
-		if fStepArm64Box > /dev/null 2>&1; then fWhy "no .deb passed a hands-off run"; exit 1; fi
+		## A .deb in the package folder that isn't the one this run's sums list fails, and never reaches the box.
+		printf 'old' > "${root}/pkg/tukzmon-1.2.3-linux-arm64.deb"; rm -f -- "${TMPDIR}/arm64-box/ran"
+		if fStepArm64Box > /dev/null 2>&1 || [[ -e "${TMPDIR}/arm64-box/ran" ]]; then fWhy "a .deb this run didn't make went on the box"; exit 1; fi
+		## An earlier run's .deb with this run's sums listing none skips, as no .deb at all does, and neither reaches the box. A hands-off run fails on both.
+		: > "${TMPDIR}/packages/tukzmon-1.2.3-sha256sums.txt"
+		for c in old none; do
+			[[ "${c}" == old ]] || rm -f -- "${root}/pkg/tukzmon-1.2.3-linux-arm64.deb"
+			handsOff=0; stepSkip=''; rm -f -- "${TMPDIR}/arm64-box/ran"
+			fStepArm64Box > /dev/null 2>&1 && [[ -n "${stepSkip}" && ! -e "${TMPDIR}/arm64-box/ran" ]] || { fWhy "${c}: this run's lack of a .deb didn't skip"; exit 1; }
+			#  shellcheck disable=2034  ## As above.
+			handsOff=1; stepSkip=''
+			if fStepArm64Box > /dev/null 2>&1; then fWhy "${c}: no .deb from this run passed a hands-off run"; exit 1; fi
+		done
+	) && ok=1
+	((ok))
+}
+
+## Test ID: dg3ny
+fTest_arm64_box_puts_back_as_found() {
+	local t="${work}/arm64-box-put-back" ok=0
+	mkdir -p -- "${t}/bin"
+	(
+		## Stand-ins for the box: ssh and scp run here with the box's /tmp/tukzmon under BOX, and apt-get and dpkg-query work on BOX/status, as "state<TAB>name<TAB>version" lines.
+		cat > "${t}/bin/ssh" <<-'EOS'
+			#!/usr/bin/env bash
+			set -o pipefail
+			while [[ "$1" == -* ]]; do if [[ "$1" == -o ]]; then shift 2; else shift; fi; done; shift
+			c="$*"; bash -c "${c//\/tmp\/tukzmon/${BOX}/tmp/tukzmon}" | sed "s#${BOX}##g"
+		EOS
+		cat > "${t}/bin/scp" <<-'EOS'
+			#!/usr/bin/env bash
+			a=(); for x in "$@"; do case "${x}" in -o) skip=1 ;; -*) ;; *) if ((${skip:-0})); then skip=0; else [[ "${x}" != *:* ]] || x="${BOX}${x#*:}"; a+=("${x}"); fi ;; esac; done
+			exec cp -- "${a[@]}"
+		EOS
+		printf '#!/usr/bin/env bash\nexit 1\n' > "${t}/bin/pgrep"
+		printf '#!/usr/bin/env bash\nif [[ "$*" == *Status-Abbrev* ]]; then cat "${BOX}/status"; else cut -f 2 "${BOX}/status"; fi\n' > "${t}/bin/dpkg-query"
+		cat > "${t}/bin/apt-get" <<-'EOS'
+			#!/usr/bin/env bash
+			a=(); for x in "$@"; do case "${x}" in -o) skip=1 ;; -*) [[ "${x}" != -s ]] || dry=1 ;; *) if ((${skip:-0})); then skip=0; else a+=("${x}"); fi ;; esac; done
+			if ((${dry:-0})); then cat "${BOX}/dry-run"; exit 0; fi
+			case "${a[0]}" in
+				install) : > "${BOX}/installed"; awk -F '\t' 'NR == FNR { n[$2] = 1; print; next } !($2 in n)' "${BOX}/adds" "${BOX}/status" > "${BOX}/s"; mv "${BOX}/s" "${BOX}/status"; exit 1 ;;
+				purge) for p in "${a[@]:1}"; do awk -F '\t' -v p="${p}" '$2 != p' "${BOX}/status" > "${BOX}/s"; mv "${BOX}/s" "${BOX}/status"; done ;;
+				remove) for p in "${a[@]:1}"; do awk -F '\t' -v OFS='\t' -v p="${p}" '$2 == p { $1 = "rc " } 1' "${BOX}/status" > "${BOX}/s"; mv "${BOX}/s" "${BOX}/status"; done ;;
+			esac
+		EOS
+		chmod +x "${t}/bin/"*
+		export PATH="${t}/bin:${PATH}"
+		: > "${t}/tukzmon.deb"
+		local before c box out rc
+		before="$(printf '%s\t%s\t%s\n' 'ii ' base 1.0 'ii ' libdep 1.0 'rc ' libcfg 2.0 'un ' ghost '')"
+		## "case|extra dry run line|extra package the install adds"
+		for c in "clean||" "upgrade|Inst libdep [1.0] (2.0 Debian [arm64])|" "meanwhile||ii 	intruder	1.0"; do
+			IFS='|' read -r c extra adds <<< "${c}"
+			box="${t}/${c}"; out="${t}/${c}-out"; mkdir -p -- "${box}" "${out}"; export BOX="${box}"
+			printf '%s\n' "${before}" > "${box}/status"
+			printf '%s\n' 'Inst tukzmon (1.2.3 local-deb [arm64])' 'Inst libnew (1.0 Debian [arm64])' 'Inst libcfg (2.0 Debian [arm64])' ${extra:+"${extra}"} > "${box}/dry-run"
+			printf '%s\t%s\t%s\n' 'ii ' tukzmon 1.2.3 'ii ' libnew 1.0 'ii ' libcfg 2.0 > "${box}/adds"; [[ -z "${adds}" ]] || printf '%s\n' "${adds}" >> "${box}/adds"
+			rc=0; env ARM64_BOX_SSH=u@box ARM64_BOX_ROOT_SSH=root@box bash "${cicd}/utility/arm64-box.bash" "${t}/tukzmon.deb" "${out}" > /dev/null 2>&1 || rc=$?
+			[[ "${rc}" == 1 ]] || { fWhy "${c}: exit ${rc}, not 1: $(tr '\n' ' ' < "${out}/box.log")"; exit 1; }
+			[[ -z "$(find "${box}/tmp/tukzmon" -mindepth 1 -print -quit 2> /dev/null)" ]] || { fWhy "${c}: left its run folder on the box"; exit 1; }
+			case "${c}" in
+				clean) [[ "$(sort "${box}/status")" == "$(sort <<< "${before}")" ]] && grep -q '^ok: the box.s packages' "${out}/box.log" \
+					|| { fWhy "clean: not back as found: $(tr '\n' ' ' < "${box}/status") / $(tr '\n' ' ' < "${out}/box.log")"; exit 1; } ;;
+				upgrade) [[ ! -e "${box}/installed" ]] && grep -q 'would change packages' "${out}/box.log" || { fWhy "upgrade: installed anyway: $(tr '\n' ' ' < "${out}/box.log")"; exit 1; } ;;
+				meanwhile) grep -q 'intruder' "${box}/status" && ! grep -q '^ok: the box.s packages' "${out}/box.log" \
+					|| { fWhy "meanwhile: took or passed over what someone else installed: $(tr '\n' ' ' < "${out}/box.log")"; exit 1; } ;;
+			esac
+		done
 	) && ok=1
 	((ok))
 }

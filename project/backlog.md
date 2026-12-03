@@ -297,7 +297,7 @@ Sorted per the notes in [Template](#template).
 - Code review 20261201 item 4: The arm64 box step installs an old arm64 package when this run built none
 	- ID: 2026120116022504
 	- Type: Bug
-	- Status: Queued
+	- Status: Waiting on automated testing
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Avg
 	- Opened: 20261201-160225
@@ -311,6 +311,17 @@ Sorted per the notes in [Template](#template).
 	- Possible cause: the step takes the newest matching file in the package folder. This run's sums file may list another.
 	- Sweep: no other reader of `PACKAGE_DIR`, by grep.
 	- Estimated effort: Low
+	- Actual cause: the step installed whatever arm64 `.deb` of the version was in the package folder, whether or not this run made it.
+	- Actual fix: `fStepArm64Box` takes the `.deb` only when the sums file in this run's own packages work folder lists it, and its sum matches the copy in the package folder. With no such line it skips, or fails a hands-off run. A copy whose sum differs fails.
+	- Decisions:
+		- The proof is the sums file the Packages step writes in its work folder under the run's temp folder, rather than the file's mtime, since a build's identity is its bytes. The image shares that folder with the host.
+	- Test case: `arm64_box_skips_or_fails` (dfzk3), now with an old `.deb` and no sums line, and a `.deb` whose sum differs.
+		- Verified: dfzk3 failed on the old `cicd.bash` ("a .deb this run didn't make went on the box") and passes now, in `--backlog-run-quick lint test`.
+	- Swept: `PACKAGE_DIR` has no other reader that installs a file, by grep. The Packages step already warns on a package its sums don't list.
+	- Needs external testing: A `--backlog-run-quick arm64-box` run with `VM_STATE` set, on vmDebARM64, covers 2026120116022504 and 2026120116022523 both. It should install this run's `.deb`, find no upgrade or removal in the dry run, and end "back as found". Stand-ins covered the rest.
+	- Branch: dec2-2026120116022504
+	- Commit: 781d603
+	- Actual effort: Low
 
 - Code review 20261201 item 5: The direct install says "Installed" on a box where the plugin can't load, and names its own files as missing libraries
 	- ID: 2026120116022505
@@ -608,7 +619,7 @@ Sorted per the notes in [Template](#template).
 - Code review 20261201 item 23: The arm64 box's check that its packages are back as found compares names only
 	- ID: 2026120116022523
 	- Type: Bug
-	- Status: Queued
+	- Status: Waiting on automated testing
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Low
 	- Opened: 20261201-160225
@@ -620,6 +631,18 @@ Sorted per the notes in [Template](#template).
 	- Expected behavior: the box ends with the same packages, versions and states it started with, or the step says it doesn't.
 	- Possible cause: `arm64-box.bash` lists names only, not status, architecture and version.
 	- Estimated effort: Low
+	- Actual cause: the before and after lists held package names only, and the purge list was every name new since before, whoever installed it.
+	- Actual fix: `arm64-box.bash` lists each package with its state, name and version, leaving out the ones dpkg knows of but that aren't there. apt's dry run of the install says what it adds. One that would upgrade or remove a package fails before the install. The put-back purges only what the dry run named, and removes rather than purges one that had only its config files, so it goes back to that.
+	- Decisions:
+		- A dry run that would upgrade or remove a package on the box fails the step before anything is installed, since a purge can't put that back. A box with pending upgrades of the plugin's depends fails until someone upgrades it.
+		- A package someone else installed during the step stays, and fails the check, rather than being purged.
+	- Test case: `arm64_box_puts_back_as_found` (dg3ny), with stand-ins for ssh, scp, apt-get and dpkg-query: a package back from config-only, an upgrade in the dry run, and a package someone else installed meanwhile.
+		- Verified: each of the 3 cases failed on the old `arm64-box.bash`, which said "back as found" in all 3, and passes now, in `--backlog-run-quick lint test`.
+	- Needs external testing: The same run as 2026120116022504's, on vmDebARM64. It checks the real dry run's `Inst` lines and dpkg's `db:Status-Abbrev` there.
+	- Branch: dec2-2026120116022504
+	- Commit: 781d603
+	- Actual effort: Low
+	- Swept: no other script lists or purges a box's packages. `install.bash` reads only tukzmon's own state, by `db:Status-Status`, by grep.
 
 - Code review 20261201 item 24: target-prune can't see the folders cargo's newer build layout makes
 	- ID: 2026120116022524

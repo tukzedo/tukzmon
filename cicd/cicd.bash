@@ -805,18 +805,22 @@ fStepPackage() {
 ## a box that's off and won't boot, or held past ARM64_BOX_WAIT, is told apart
 ## from a check that failed. Those, and a box that doesn't answer ssh, are a
 ## SKIP, which stepSkip says why.
+## Only a .deb this run's Packages step made goes on the box. A .deb an earlier run left in PACKAGE_DIR isn't in this run's sums, in the Packages step's work folder under TMPDIR, which the image shares.
 fStepArm64Box() {
-	local ver='' deb='' out="${TMPDIR}/arm64-box" rc=0
+	local ver='' deb='' out="${TMPDIR}/arm64-box" rc=0 name='' sums='' want='' got=''
 	if [[ -z "${VM_STATE:-}" || ! -x "${VM_STATE}" ]]; then
 		stepSkip="VM_STATE doesn't name the VM state script, which takes ${ARM64_BOX} for the step"; fEcho_Clean "SKIP: ${stepSkip}"; return 0
 	fi
 	ver="$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version *= *"\(.*\)"/\1/p' "${root}/Cargo.toml")"
-	deb="${root}/${PACKAGE_DIR}/tukzmon-${ver}-linux-arm64.deb"
-	if [[ -z "${ver}" || ! -f "${deb}" ]]; then
-		fEcho_Clean "no arm64 .deb at ${deb#"${root}/"}"
+	name="tukzmon-${ver}-linux-arm64.deb"; deb="${root}/${PACKAGE_DIR}/${name}"; sums="${TMPDIR}/packages/tukzmon-${ver}-sha256sums.txt"
+	[[ -z "${ver}" || ! -f "${sums}" ]] || want="$(awk -v n="${name}" '$2 == n { print $1 }' "${sums}")"
+	if [[ -z "${want}" ]]; then
+		fEcho_Clean "this run made no arm64 .deb, by the sums in ${sums#"${TMPDIR}/"}"
 		((! handsOff)) || return 1
-		stepSkip="no arm64 .deb, since there's no arm64 build"; fEcho_Clean "SKIP: ${stepSkip}"; return 0
+		stepSkip="no arm64 .deb from this run, since there's no arm64 build"; fEcho_Clean "SKIP: ${stepSkip}"; return 0
 	fi
+	[[ ! -f "${deb}" ]] || got="$(sha256sum < "${deb}")"
+	[[ "${got%% *}" == "${want}" ]] || { fEcho_Clean "${deb#"${root}/"} isn't the one this run made, by its sum"; return 1; }
 	mkdir -p -- "${out}" || return 1
 	fEcho_Clean "${VM_STATE##*/} wrap ${ARM64_BOX} -- cicd/utility/arm64-box.bash ${deb#"${root}/"}"
 	"${VM_STATE}" wrap "${ARM64_BOX}" --wait "${ARM64_BOX_WAIT}" --why "${projectName}: the arm64 .deb on ${ARM64_BOX}" -- \
