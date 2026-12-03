@@ -22,80 +22,11 @@ This is a product backlog just for pre-v1.0.0 release. After that, bugs, feature
 
 Sorted per the notes in [Template](#template).
 
-- Code review 20261201 item 5: The direct install says "Installed" on a box where the plugin can't load, and names its own files as missing libraries
-	- ID: 2026120116022505
-	- Type: Bug
-	- Status: Waiting on UAT
-		- The wording of the 3 refusals: an old panel, an old glibc, and another library too old.
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Avg
-	- Opened: 20261201-160225
-	- Opened by: t00mietum
-	- Related IDs: 2026110310450005
-	- Origin: `da69d45` (2026-11-10). No round has read `install.bash` before. Confirmed.
-	- Steps to reproduce: run a user install on a box whose glibc is older than the build needs. Today's build needs glibc 2.39, so Debian 12 or Ubuntu 22.04.
-	- Incorrect behavior: nothing checks glibc or the panel version. It writes the 3 files, restarts the panel and says "Installed". Its note lists the unpacked settings program and `libtukzmon.so` as libraries that aren't installed. The panel then can't load the plugin. A system install is refused by the package's depends, so only the user install does this.
-	- Expected behavior: it refuses before the plan, with a plain reason, when glibc or the panel is too old, as README's "needs XFCE 4.20" implies.
-	- Reproduced: Yes, 20261201, with a stand-in `ldd` printing glibc 2.36's error.
-	- Possible cause: the missing-library check takes every ldd line with "not found", including the "version `GLIBC_2.39' not found" lines.
-	- Sweep: `dev-install.bash` builds on the box, so it can't hit this. `dogfood_tukzmon.bash` reaches only the user's own boxes.
-	- Estimated effort: Low
-	- Actual effort: Low
-	- Actual cause: the user install never asked the panel its version, and read every ldd line with "not found", so a missing symbol version such as `GLIBC_2.39` became a note naming the file that needs it.
-	- Actual fix: a user install refuses a panel older than 4.20 before the download, from `xfce4-panel --version`, else dpkg or rpm. After the download it reads ldd's "version ... not found" lines and refuses with the glibc the build needs and the one the system has, or with the other library that's too old. The note lists only `=> not found` libraries, by name. design.md XFCE plugin says so.
-	- Decisions:
-		- 20261202: the panel check is for the user install only, since 4.18 doesn't read the user plugin folders. A system install puts the plugin in the panel's own folder, where 4.18 might load it, and that wasn't tried.
-		- 20261202: a panel whose version can't be read, such as with no display and no dpkg or rpm entry, isn't refused.
-		- 20261202: a missing library stays a note, since it can be installed after.
-	- Progress log:
-		- Verified: dg3pd failed on the old script, which installed and named `/x/.../tukzmon-settings:` as a library, and passes now.
-		- Verified: in a Debian 10 container with glibc 2.28, the real ldd on the real build gave "needs glibc 2.39 or later, and this system has 2.28", and nothing was installed. In a Debian 13 container it installed, and the note named only libraries.
-		- Verified: the quick gate's lint and test areas passed.
-		- Verified 20261203: dg3pd passed in the round's quick gate on dec3.
-	- Stand-in: none (20261203). Only the wording of the refusals is left, and that turns on taste.
-	- Swept: `ldd` is called once, in `install.bash`. `dev-install.bash` and `dogfood_tukzmon.bash` don't run ldd.
-	- Test case: `installer_refuses_what_cant_load` (dg3pd), in `cicd/tests/guards.bash`.
-	- Branch: dec2-2026120116022505
-	- Commit: ab9c4fa
-
-- Code review 20261201 item 27: Remote session watching takes 6 to 12 ms a look on the panel's thread when a VNC or RDP port is in use by another user
-	- ID: 2026120116022527
-	- Type: Enhancement
-	- Status: Waiting on UAT
-		- It has an Against line: a RustDesk started since the last full read, with a peer on 21118 or 21117, is now seen at the next full read rather than at once.
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Low
-	- Opened: 20261201-160225
-	- Opened by: t00mietum
-	- Origin: `419d793` (2026-11-09) and `5e793db` (2026-11-20). Confirmed by timing a release build at load 24.
-	- Requirements:
-		- A link on ports 5900-5999 or 3389 whose socket belongs to another user doesn't start a walk of the user's processes, since the sharers that own those sockets run as the user. NoMachine and RustDesk links stay as they are.
-		- The TCP tables are read only while the once-a-minute walk has found a socket-holding sharer or NoMachine's monitor.
-	- Progress log:
-		- 20261201: with Looking Glass's SPICE link up on 5999, a look took 6 to 12 ms, against 0.45 ms without. The TCP counters moved on 12 of 12 looks 5 s apart, so both tables were read every time, about 5.3 ms. This is correct by design.md, since a VM console's viewer doesn't count. Only the cost is the issue.
-		- 20261202: a VNC or RDP link reads all of this user's processes only when its socket is this user's (`Link::calls`). The TCP tables, and `/proc/net/snmp`, are read only while the last full read found a sharer that has its peer's socket open, or NoMachine's monitor (`Probe::tables`). The full read now comes before the tables are read, since what it finds says whether they are.
-		- 20261202: not timed on the real case, since no link on a VNC or RDP port was up on b23. With no such sharer running, a look reads neither table, so the 5.3 ms is gone. With an x11vnc up and waiting, a VM's link still reads the tables when the counters move, but no longer reads the processes.
-		- Verified 20261202: dg3te failed with the uid check taken out, and dg3tf and dfjwf failed with the tables read on every look. Both pass now, and the quick gate passed.
-		- Verified 20261203: on b23, with a root-owned link held open to the VM's SPICE port 5999, 48 looks of a release build took a median 7.7 ms of CPU, against 13.6 ms on the code before `c84a492`. The old code opened about 21300 files under `/proc/<pid>/`, the new one about 6060, the same as with no link up. dg3te, dg3tf and dfjwf passed in the round's quick gate on dec3.
-		- 20261203: on b23 both tables are still read on most looks, at about 6 ms of CPU, link or not, since NoMachine's monitor runs there with no client connected. That cost is filed as its own item, 2026120309035756.
-	- Estimated effort: Low
-	- Actual effort: Low
-	- Decisions:
-		- A sharer started after the last full read is seen within a minute, as the second requirement implies. Before, a link on its port found it at once.
-		- When the processes can't be told apart by user, as when `/proc/self` can't be read, a look says Local, as the full read already did.
-	- Stand-in: none (20261203). Only accepting the Against line is left, which is the user's call.
-	- Against: 2026111719090679's "The 21118 and 21117 links stay, as a reason to read the processes at once". They still do while the tables are read, which is only with a VNC or RDP sharer or NoMachine's monitor up. Following RustDesk between full reads covers a RustDesk found before.
-	- Actual fix: `Link` keeps the socket's uid from `/proc/net/tcp`, and `Probe::look` reads the tables only while `Probe::tables` is set by the last walk.
-	- Branch: dec2-2026120116022527
-	- Test case: `remote::tests::other_users_vnc_link_walks_nothing` (dg3te) and `remote::tests::tables_read_only_for_a_sharer_that_needs_them` (dg3tf).
-		- 20261202: dfjwf's step 25 asserted that a VNC link read all processes with only RustDesk running. It now asserts that no table is read then, and the walk count after it went from 4 to 3, as this item asks. df3p4 and df4gt now include the link's uid.
-		- Swept: `links_in` is the only reader of the TCP tables in `remote.rs`, and `Probe::look` the only place a link starts a walk. `Probe::viewed`'s callers are `Watch::session` and the stand-in tests dfh2z and df3p7. `lan.rs` reads sockets through sock_diag and isn't gated by sharers.
-	- Commit: c84a492
-
 - Code review 20261201 item 8: Order Miri's modules by their last time, and split the longest, to cut the step by about 40%
 	- ID: 2026120116022508
 	- Type: Enhancement
 	- Status: Waiting on automated testing
+		- 20261203: the user runs the Miri step by hand before the cut.
 	- Target version: v1.0.0-beta.2
 	- Needs local test suite run?: The Miri step, by `cicd/cicd.bash --backlog-run-quick miri`, to see its parts and order in the log and the step's time against 2026-12-01's 528 minutes.
 	- Priority|Severity: High
@@ -176,7 +107,8 @@ Sorted per the notes in [Template](#template).
 	- Type: Task
 	- Status: Stalled
 		- Held for a pinned toolchain whose cargo has trim-paths on stable. It's unstable in 1.96.
-	- Target version: v1.0.0-beta.2
+	- Target version: v1.0.0-beta.3
+		- 20261203: moved from beta.2, since trim-paths won't be stable by then.
 	- Priority|Severity: Low
 	- Opened: 20261110-211331
 	- Opened by: t00mietum
@@ -186,26 +118,12 @@ Sorted per the notes in [Template](#template).
 		- Then cut `utility/path-maps.bash` down to what trim-paths doesn't handle, such as cxx's own C++.
 	- Estimated effort: Low
 
-- README: arm64 package names in the install section
-	- ID: 2026111912302333
-	- Type: Task
-	- Status: Stalled
-		- Held for the first release that has the arm64 packages, since beta.1 has only x86_64.
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Low
-	- Opened: 20261119-123023
-	- Opened by: t00mietum
-	- Parent ID: 2026110310450006
-	- Requirements:
-		- README.md's Debian, Ubuntu, Fedora section names the `linux-arm64` files beside the `linux-x86_64` ones.
-		- Its install table gives the `.deb`'s library folder as `/usr/lib/<multiarch>/...`, or names both, since arm64's is `aarch64-linux-gnu`.
-	- Estimated effort: Low
-
 - Run the save tests under Miri again once shcl skips its folder fsync there
 	- ID: 2026112510392174
 	- Type: Task
 	- Status: Stalled
-	- Target version: v1.0.0-beta.2
+	- Target version: v1.0.0-beta.3
+		- 20261203: moved from beta.2, since no shcl release past v3.0.0-beta1 is out.
 	- Priority|Severity: Low
 	- Opened: 20261125-103921
 	- Opened by: t00mietum
@@ -220,29 +138,6 @@ Sorted per the notes in [Template](#template).
 		- Held for a shcl release past v3.0.0-beta1.
 	- Decisions:
 		- 20261125: the 33 tests stay as they are until then. They run natively and skip only under Miri, so commenting them out would only drop their native runs.
-
-- CodeQL fails on rust/cleartext-logging at a test assert in core/src/remote.rs
-	- ID: 2026120308564395
-	- Type: Bug
-	- Status: Queued
-	- Priority|Severity: Medium
-	- Opened: 20261203-085643
-	- Opened by:
-	- Steps to reproduce: `cicd/cicd.bash --backlog-run-quick codeql` on dev at d99ab58 or later.
-	- Progress log:
-		- 20261203: the dec3 round's CodeQL run failed with `core/src/remote.rs:846: rust/cleartext-logging: This operation writes [uid](1) to a log file.` at `assert_eq!(got, want, "{text:?}");`. remote.rs is unchanged since c6f6d05 (round dec2), and the 12-01 --long run at 19eb409 passed CodeQL, so dec2's remote watch change likely made the flow. It's a test assert, so it may only need a codeql.supp line with why, if judged wrong. It fails the --long run and the merge gate to main.
-
-- Remote session watching reads both TCP tables on most looks, about 6 ms of CPU each 5 s, on a box where NoMachine's node runs with no client
-	- ID: 2026120309035756
-	- Type: Enhancement
-	- Status: Queued
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Low
-	- Opened: 20261203-090357
-	- Opened by: t00mietum
-	- Related IDs: 2026120116022527
-	- Requirements: find whether NoMachine's monitor can be told from a connected session without reading the TCP tables, such as by a NoMachine process that runs only while a client is connected, and read the tables only then.
-	- Note: measured 20261203 on b23 with a release build. 48 looks took a median 6 ms of CPU with no VNC or RDP link up, and `/proc/net/tcp` and `tcp6` were opened 50 times between them. NoMachine's `nxrunner.bin --monitor` runs there with no client, so `Probe::tables` stays set.
 
 - Pre-next-cut: Don't error on a config file with values that no longer exist
 	- ID: 2026102913122701
@@ -274,6 +169,27 @@ Sorted per the notes in [Template](#template).
 		- Swept: every caller of `Dialog::apply` (the bridge's `apply`, which every save in `qt.cpp` goes through, and the tests), every user of `would_lose`, `moved_path` and `theme_problems`, the plugin's and the window's load paths, which already skip what they can't read, and `design.md` and README.md for the refusal.
 	- Acceptance signoff: Self-closed 20261029: dekm0 and the full run.
 	- Closed: 20261029-132000
+
+- CodeQL fails on rust/cleartext-logging at a test assert in core/src/remote.rs
+	- ID: 2026120308564395
+	- Type: Bug
+	- Status: Closed
+	- Closed reason: Done
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: High
+		- 20261203: High, per the user, since it fails the merge gate to `main`.
+	- Opened: 20261203-085643
+	- Opened by: t00mietum
+	- Steps to reproduce: `cicd/cicd.bash --backlog-run-quick codeql` on dev at d99ab58 or later.
+	- Progress log:
+		- 20261203: the dec3 round's CodeQL run failed with `core/src/remote.rs:846: rust/cleartext-logging: This operation writes [uid](1) to a log file.` at `assert_eq!(got, want, "{text:?}");`. remote.rs is unchanged since c6f6d05 (round dec2), and the 12-01 --long run at 19eb409 passed CodeQL, so dec2's remote watch change likely made the flow. It's a test assert, so it may only need a codeql.supp line with why, if judged wrong. It fails the --long run and the merge gate to main.
+		- Verified: with the suppression, the report on the failing run's SARIF passes, and without it the same finding fails. A fresh CodeQL step passed, with 2 Rust findings, both suppressed, and none in the C++.
+	- Actual cause: dec2 put the socket's uid in `links_in`'s fuzz test (df3p4), whose assert message prints the fake TCP table. CodeQL reads a uid as private data and the assert as a log.
+	- Actual fix: a `cicd/codeql.supp` line for that assert, with why. The uid comes from a fixed list in the test, so nothing real is printed.
+	- Swept: the only cleartext-logging finding in the run. No code outside tests sends a uid to a log or a panic message.
+	- Test case: The `codeql` area of cicd.bash, run with `--backlog-run-quick codeql`. A suppression that matches nothing fails it.
+	- Branch: dec3-codeql
+	- Closed: 20261203-134100
 
 - Code review 20261201 item 1: After a theme color is changed and put back, then applied, the next theme color change in that window is never saved
 	- ID: 2026120116022501
@@ -2619,6 +2535,44 @@ Sorted per the notes in [Template](#template).
 		- It was OK'd as proposed. `design.md` now lists it as settled.
 	- Test case: None, since it was a question about the code layout.
 	- Closed: 20261019-162817
+
+- Code review 20261201 item 5: The direct install says "Installed" on a box where the plugin can't load, and names its own files as missing libraries
+	- ID: 2026120116022505
+	- Type: Bug
+	- Status: Closed
+	- Closed reason: Done
+		- 20261203: UAT, the wording of the 3 refusals stands.
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Avg
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Related IDs: 2026110310450005
+	- Origin: `da69d45` (2026-11-10). No round has read `install.bash` before. Confirmed.
+	- Steps to reproduce: run a user install on a box whose glibc is older than the build needs. Today's build needs glibc 2.39, so Debian 12 or Ubuntu 22.04.
+	- Incorrect behavior: nothing checks glibc or the panel version. It writes the 3 files, restarts the panel and says "Installed". Its note lists the unpacked settings program and `libtukzmon.so` as libraries that aren't installed. The panel then can't load the plugin. A system install is refused by the package's depends, so only the user install does this.
+	- Expected behavior: it refuses before the plan, with a plain reason, when glibc or the panel is too old, as README's "needs XFCE 4.20" implies.
+	- Reproduced: Yes, 20261201, with a stand-in `ldd` printing glibc 2.36's error.
+	- Possible cause: the missing-library check takes every ldd line with "not found", including the "version `GLIBC_2.39' not found" lines.
+	- Sweep: `dev-install.bash` builds on the box, so it can't hit this. `dogfood_tukzmon.bash` reaches only the user's own boxes.
+	- Estimated effort: Low
+	- Actual effort: Low
+	- Actual cause: the user install never asked the panel its version, and read every ldd line with "not found", so a missing symbol version such as `GLIBC_2.39` became a note naming the file that needs it.
+	- Actual fix: a user install refuses a panel older than 4.20 before the download, from `xfce4-panel --version`, else dpkg or rpm. After the download it reads ldd's "version ... not found" lines and refuses with the glibc the build needs and the one the system has, or with the other library that's too old. The note lists only `=> not found` libraries, by name. design.md XFCE plugin says so.
+	- Decisions:
+		- 20261202: the panel check is for the user install only, since 4.18 doesn't read the user plugin folders. A system install puts the plugin in the panel's own folder, where 4.18 might load it, and that wasn't tried.
+		- 20261202: a panel whose version can't be read, such as with no display and no dpkg or rpm entry, isn't refused.
+		- 20261202: a missing library stays a note, since it can be installed after.
+	- Progress log:
+		- Verified: dg3pd failed on the old script, which installed and named `/x/.../tukzmon-settings:` as a library, and passes now.
+		- Verified: in a Debian 10 container with glibc 2.28, the real ldd on the real build gave "needs glibc 2.39 or later, and this system has 2.28", and nothing was installed. In a Debian 13 container it installed, and the note named only libraries.
+		- Verified: the quick gate's lint and test areas passed.
+		- Verified 20261203: dg3pd passed in the round's quick gate on dec3.
+	- Stand-in: none (20261203). Only the wording of the refusals is left, and that turns on taste.
+	- Swept: `ldd` is called once, in `install.bash`. `dev-install.bash` and `dogfood_tukzmon.bash` don't run ldd.
+	- Test case: `installer_refuses_what_cant_load` (dg3pd), in `cicd/tests/guards.bash`.
+	- Branch: dec2-2026120116022505
+	- Commit: ab9c4fa
+	- Closed: 20261203-133409
 
 - Code review 20261201 item 2: The Publish step commits and pushes Cargo.lock edits the run didn't make, without their Cargo.toml
 	- ID: 2026120116022502
@@ -9848,6 +9802,67 @@ Sorted per the notes in [Template](#template).
 	- Test case: None, since nothing was changed.
 	- Closed: 20261107-092134
 
+- Code review 20261201 item 27: Remote session watching takes 6 to 12 ms a look on the panel's thread when a VNC or RDP port is in use by another user
+	- ID: 2026120116022527
+	- Type: Enhancement
+	- Status: Closed
+	- Closed reason: Done
+		- It has an Against line: a RustDesk started since the last full read, with a peer on 21118 or 21117, is now seen at the next full read rather than at once.
+		- 20261203: UAT, the Against line is accepted.
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Origin: `419d793` (2026-11-09) and `5e793db` (2026-11-20). Confirmed by timing a release build at load 24.
+	- Requirements:
+		- A link on ports 5900-5999 or 3389 whose socket belongs to another user doesn't start a walk of the user's processes, since the sharers that own those sockets run as the user. NoMachine and RustDesk links stay as they are.
+		- The TCP tables are read only while the once-a-minute walk has found a socket-holding sharer or NoMachine's monitor.
+	- Progress log:
+		- 20261201: with Looking Glass's SPICE link up on 5999, a look took 6 to 12 ms, against 0.45 ms without. The TCP counters moved on 12 of 12 looks 5 s apart, so both tables were read every time, about 5.3 ms. This is correct by design.md, since a VM console's viewer doesn't count. Only the cost is the issue.
+		- 20261202: a VNC or RDP link reads all of this user's processes only when its socket is this user's (`Link::calls`). The TCP tables, and `/proc/net/snmp`, are read only while the last full read found a sharer that has its peer's socket open, or NoMachine's monitor (`Probe::tables`). The full read now comes before the tables are read, since what it finds says whether they are.
+		- 20261202: not timed on the real case, since no link on a VNC or RDP port was up on b23. With no such sharer running, a look reads neither table, so the 5.3 ms is gone. With an x11vnc up and waiting, a VM's link still reads the tables when the counters move, but no longer reads the processes.
+		- Verified 20261202: dg3te failed with the uid check taken out, and dg3tf and dfjwf failed with the tables read on every look. Both pass now, and the quick gate passed.
+		- Verified 20261203: on b23, with a root-owned link held open to the VM's SPICE port 5999, 48 looks of a release build took a median 7.7 ms of CPU, against 13.6 ms on the code before `c84a492`. The old code opened about 21300 files under `/proc/<pid>/`, the new one about 6060, the same as with no link up. dg3te, dg3tf and dfjwf passed in the round's quick gate on dec3.
+		- 20261203: on b23 both tables are still read on most looks, at about 6 ms of CPU, link or not, since NoMachine's monitor runs there with no client connected. That cost is filed as its own item, 2026120309035756.
+	- Estimated effort: Low
+	- Actual effort: Low
+	- Decisions:
+		- A sharer started after the last full read is seen within a minute, as the second requirement implies. Before, a link on its port found it at once.
+		- When the processes can't be told apart by user, as when `/proc/self` can't be read, a look says Local, as the full read already did.
+	- Stand-in: none (20261203). Only accepting the Against line is left, which is the user's call.
+	- Against: 2026111719090679's "The 21118 and 21117 links stay, as a reason to read the processes at once". They still do while the tables are read, which is only with a VNC or RDP sharer or NoMachine's monitor up. Following RustDesk between full reads covers a RustDesk found before.
+	- Actual fix: `Link` keeps the socket's uid from `/proc/net/tcp`, and `Probe::look` reads the tables only while `Probe::tables` is set by the last walk.
+	- Branch: dec2-2026120116022527
+	- Test case: `remote::tests::other_users_vnc_link_walks_nothing` (dg3te) and `remote::tests::tables_read_only_for_a_sharer_that_needs_them` (dg3tf).
+		- 20261202: dfjwf's step 25 asserted that a VNC link read all processes with only RustDesk running. It now asserts that no table is read then, and the walk count after it went from 4 to 3, as this item asks. df3p4 and df4gt now include the link's uid.
+		- Swept: `links_in` is the only reader of the TCP tables in `remote.rs`, and `Probe::look` the only place a link starts a walk. `Probe::viewed`'s callers are `Watch::session` and the stand-in tests dfh2z and df3p7. `lan.rs` reads sockets through sock_diag and isn't gated by sharers.
+	- Commit: c84a492
+	- Closed: 20261203-133409
+
+- README: arm64 package names in the install section
+	- ID: 2026111912302333
+	- Type: Task
+	- Status: Closed
+	- Closed reason: Done
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261119-123023
+	- Opened by: t00mietum
+	- Parent ID: 2026110310450006
+	- Requirements:
+		- README.md's Debian, Ubuntu, Fedora section names the `linux-arm64` files beside the `linux-x86_64` ones.
+		- Its install table gives the `.deb`'s library folder as `/usr/lib/<multiarch>/...`, or names both, since arm64's is `aarch64-linux-gnu`.
+	- Estimated effort: Low
+	- Actual effort: Low
+	- Actual fix: README's install lines name beta.2's 4 packages, and the table gives `/usr/lib/<multiarch>/` with both values. README on `dev` reaches readers only at the merge to `main`, so it names the release that merge makes.
+	- Decisions:
+		- 20261203: done now rather than after the cut, per the user.
+	- Progress log:
+		- Verified: beta.1's arm64 `.deb` from the packages step installs to `/usr/lib/aarch64-linux-gnu/xfce4/panel/plugins/`, and its `.rpm` to `/usr/lib64/`.
+	- Test case: None, since only text changed.
+	- Branch: dec3-codeql
+	- Closed: 20261203-133409
+
 - Design docs: reset icon and label placement in the settings window, once it passes UAT
 	- ID: 2026112016263003
 	- Type: Task
@@ -11931,6 +11946,18 @@ Sorted per the notes in [Template](#template).
 		- Then KDE Plasma, GNOME Shell, Cinnamon, MATE, Budgie, the Wayfire panel, and Waybar. `design.md` has how each one would work.
 		- For some platforms, may need to run as a system tray. For others, taskbar-specific plugins.
 		- BSD collectors through `sysctl`.
+
+- Remote session watching reads both TCP tables on most looks, about 6 ms of CPU each 5 s, on a box where NoMachine's node runs with no client
+	- ID: 2026120309035756
+	- Type: Enhancement
+	- Status: Deferred
+		- 20261203: below the stop line, per the user. It costs CPU but doesn't block a release.
+	- Priority|Severity: Low
+	- Opened: 20261203-090357
+	- Opened by: t00mietum
+	- Related IDs: 2026120116022527
+	- Requirements: find whether NoMachine's monitor can be told from a connected session without reading the TCP tables, such as by a NoMachine process that runs only while a client is connected, and read the tables only then.
+	- Note: measured 20261203 on b23 with a release build. 48 looks took a median 6 ms of CPU with no VNC or RDP link up, and `/proc/net/tcp` and `tcp6` were opened 50 times between them. NoMachine's `nxrunner.bin --monitor` runs there with no client, so `Probe::tables` stays set.
 
 - Code review 20261031 item 34: The history save's fsync runs on the panel's main thread
 	- ID: 2026103115232312
