@@ -232,7 +232,7 @@ Sorted per the notes in [Template](#template).
 - A settings build without Qt fails clippy with 90 errors for dead code
 	- ID: 2026120305112599
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Low
 	- Opened: 20261203-051125
@@ -245,11 +245,23 @@ Sorted per the notes in [Template](#template).
 	- Possible cause: Code that's only called by the Qt window isn't gated on the `qt` feature.
 	- Note: The pipeline doesn't build settings without Qt, so the gates don't fail on it.
 	- Estimated effort: Low
+	- Closed reason: Done
+	- Actual cause: Most of dialog.rs, dice.rs, pick.rs, reopen.rs and search.rs is reached only from the Qt bridge. Without the qt feature nothing calls it outside the tests, so clippy's dead_code fires.
+	- Actual fix: In settings/src/main.rs, those 5 modules allow dead_code only when the qt feature is off.
+	- Actual effort: Low
+	- Verified: The steps to reproduce failed with 87 errors in the binary and 3 in its tests before the fix, and pass after. The 79 tests without Qt pass. The quick gate's format, build, lint and tests passed.
+	- Decisions: The allow goes on the module lines rather than a cfg on each item, so the model's tests still build and run without Qt. The qt build, which the pipeline lints, still flags real dead code.
+	- Swept: core, xfce and knobs have no qt feature. bridge and live are already left out without Qt.
+	- Test case: none. The check is the clippy run itself, and the pipeline doesn't build settings without Qt, since that would add a whole build to every run.
+	- Branch: dec3-2026120305112599
+	- Commit: 2647185
+	- Acceptance signoff: Self-closed: the clippy run fails before and passes after.
+	- Closed: 20261203-075719
 
 - A failing settings dialog test leaves nothing in its scratch folder to look at
 	- ID: 2026120305112601
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Low
 	- Opened: 20261203-051126
@@ -261,6 +273,17 @@ Sorted per the notes in [Template](#template).
 	- Possible cause: `Dir::drop` calls `remove_dir_all` whether or not the thread is panicking. A fix would skip the delete when `std::thread::panicking()` is true.
 	- Note: This is a nit, since a passing run isn't affected.
 	- Estimated effort: Low
+	- Closed reason: Done
+	- Actual cause: As the possible cause says. Dir::drop removed the folder while a failing test unwound.
+	- Actual fix: Dir::drop in the dialog tests leaves the folder when the thread is panicking.
+	- Actual effort: Low
+	- Verified: dg4jp fails without the panicking check, with the scratch folder gone, and passes with it. The quick gate's format, build, lint and tests passed.
+	- Swept: The other settings tests that write files, in reopen.rs and bridge.rs, use the temp dir rather than the run's folder. Most remove it at their end, so a failed assert leaves it. `failure_box_wording` removes it before its asserts, which check the boxes' text rather than files. No other Drop in core, settings or knobs removes a test folder. xfce's private bus test removes only its bus config.
+	- Test case: dialog::tests::failed_test_keeps_its_scratch (dg4jp)
+	- Branch: dec3-2026120305112599
+	- Commit: 2647185
+	- Acceptance signoff: Self-closed: dg4jp fails before and passes after.
+	- Closed: 20261203-075719
 
 - Code review 20261201 item 28: Randomize can roll I/O wait and System less than 10 apart
 	- ID: 2026120116022528
