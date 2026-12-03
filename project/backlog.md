@@ -22,6 +22,18 @@ This is a product backlog just for pre-v1.0.0 release. After that, bugs, feature
 
 Sorted per the notes in [Template](#template).
 
+- Remote session watching reads both TCP tables on most looks, about 6 ms of CPU each 5 s, on a box where NoMachine's node runs with no client
+	- ID: 2026120309035756
+	- Type: Enhancement
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261203-090357
+	- Opened by: t00mietum
+	- Related IDs: 2026120116022527
+	- Requirements: find whether NoMachine's monitor can be told from a connected session without reading the TCP tables, such as by a NoMachine process that runs only while a client is connected, and read the tables only then.
+	- Note: measured 20261203 on b23 with a release build. 48 looks took a median 6 ms of CPU with no VNC or RDP link up, and `/proc/net/tcp` and `tcp6` were opened 50 times between them. NoMachine's `nxrunner.bin --monitor` runs there with no client, so `Probe::tables` stays set.
+
 - CodeQL fails on rust/cleartext-logging at a test assert in core/src/remote.rs
 	- ID: 2026120308564395
 	- Type: Bug
@@ -62,6 +74,8 @@ Sorted per the notes in [Template](#template).
 		- Verified: dg3pd failed on the old script, which installed and named `/x/.../tukzmon-settings:` as a library, and passes now.
 		- Verified: in a Debian 10 container with glibc 2.28, the real ldd on the real build gave "needs glibc 2.39 or later, and this system has 2.28", and nothing was installed. In a Debian 13 container it installed, and the note named only libraries.
 		- Verified: the quick gate's lint and test areas passed.
+		- Verified 20261203: dg3pd passed in the round's quick gate on dec3.
+	- Stand-in: none (20261203). Only the wording of the refusals is left, and that turns on taste.
 	- Swept: `ldd` is called once, in `install.bash`. `dev-install.bash` and `dogfood_tukzmon.bash` don't run ldd.
 	- Test case: `installer_refuses_what_cant_load` (dg3pd), in `cicd/tests/guards.bash`.
 	- Branch: dec2-2026120116022505
@@ -85,11 +99,14 @@ Sorted per the notes in [Template](#template).
 		- 20261202: a VNC or RDP link reads all of this user's processes only when its socket is this user's (`Link::calls`). The TCP tables, and `/proc/net/snmp`, are read only while the last full read found a sharer that has its peer's socket open, or NoMachine's monitor (`Probe::tables`). The full read now comes before the tables are read, since what it finds says whether they are.
 		- 20261202: not timed on the real case, since no link on a VNC or RDP port was up on b23. With no such sharer running, a look reads neither table, so the 5.3 ms is gone. With an x11vnc up and waiting, a VM's link still reads the tables when the counters move, but no longer reads the processes.
 		- Verified 20261202: dg3te failed with the uid check taken out, and dg3tf and dfjwf failed with the tables read on every look. Both pass now, and the quick gate passed.
+		- Verified 20261203: on b23, with a root-owned link held open to the VM's SPICE port 5999, 48 looks of a release build took a median 7.7 ms of CPU, against 13.6 ms on the code before `c84a492`. The old code opened about 21300 files under `/proc/<pid>/`, the new one about 6060, the same as with no link up. dg3te, dg3tf and dfjwf passed in the round's quick gate on dec3.
+		- 20261203: on b23 both tables are still read on most looks, at about 6 ms of CPU, link or not, since NoMachine's monitor runs there with no client connected. That cost is filed as its own item, 2026120309035756.
 	- Estimated effort: Low
 	- Actual effort: Low
 	- Decisions:
 		- A sharer started after the last full read is seen within a minute, as the second requirement implies. Before, a link on its port found it at once.
 		- When the processes can't be told apart by user, as when `/proc/self` can't be read, a look says Local, as the full read already did.
+	- Stand-in: none (20261203). Only accepting the Against line is left, which is the user's call.
 	- Against: 2026111719090679's "The 21118 and 21117 links stay, as a reason to read the processes at once". They still do while the tables are read, which is only with a VNC or RDP sharer or NoMachine's monitor up. Following RustDesk between full reads covers a RustDesk found before.
 	- Actual fix: `Link` keeps the socket's uid from `/proc/net/tcp`, and `Probe::look` reads the tables only while `Probe::tables` is set by the last walk.
 	- Branch: dec2-2026120116022527
@@ -120,6 +137,7 @@ Sorted per the notes in [Template](#template).
 		- A filtered run's log starts with a `## filter:` line, and the order leaves it out.
 		- Verified: on 2026-12-01's log, the plan splits render, dice and history in 2 each and puts them first, then config. By the earlier simulation that's about 322 minutes on 8 slots, against 528.
 		- Verified: dg3n0 and dg3n1 failed on the old scripts and pass. dg3n0 failed with the CPU time ignored, with the filtered log read, with the crate left out of the key, and with the oldest log first. dexn3, dfsfv and df39n still pass, under mawk too. The quick gate's lint and test areas passed.
+		- Verified 20261203: dg3n0, dg3n1, dexn3 and df39n passed in the round's quick gate on dec3. The Miri step wasn't run, since it took 528 minutes on 2026-12-01 and doesn't fit a round.
 	- Decisions:
 		- 20261202: High, per the user.
 		- render, dice and history have no `unsafe` of their own. Dropping them from Miri would also save time, but that's a call for the user, not part of this item.
