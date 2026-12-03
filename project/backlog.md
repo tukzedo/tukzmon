@@ -22,93 +22,105 @@ This is a product backlog just for pre-v1.0.0 release. After that, bugs, feature
 
 Sorted per the notes in [Template](#template).
 
-- Test dg3n1 fails on a loaded box, since its stand-in spins for 2 s of wall time rather than CPU time
-	- ID: 2026120218205495
+- Code review 20261201 item 5: The direct install says "Installed" on a box where the plugin can't load, and names its own files as missing libraries
+	- ID: 2026120116022505
 	- Type: Bug
-	- Status: Closed
-	- Closed reason: Done
+	- Status: Waiting on UAT
+		- The wording of the 3 refusals: an old panel, an old glibc, and another library too old.
 	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Low
-	- Opened: 20261202-182054
-	- Opened by:
-	- Related IDs: 2026120116022508
-	- Steps to reproduce: run the quick gate's test area at a load near or over the core count.
-	- Incorrect behavior: dg3n1 fails with "the stand-in's CPU time isn't counted", and the time line reads CPU 0m 00s.
-	- Expected behavior: it passes at any load.
-	- Reproduced: 20261202, once in the quick gate at a load of about 50 on 32 cores. A rerun of guards.bash alone at the same load passed.
-	- Possible cause: the stand-in cargo spins until `SECONDS` moves 2 on, so under nice 19 on a busy box it can get less than 1 s of CPU, which the assert wants.
-	- Actual cause: as above. Reproduced 3 of 3, with the test at nice 19 pinned to 2 cores beside 6 busy loops: the time line read CPU 0m 00s after 5 s.
-	- Actual fix: the stand-in spins until its own CPU time in `/proc/<pid>/stat` passes 1.05 s, rather than for 2 s of wall time. The test's limit is 5 minutes rather than 1, for a starved box.
-	- Estimated effort: Low
-	- Actual effort: Low
-	- Progress log:
-		- Verified: on the same loaded cores, it failed 3 of 3 before and passed 3 of 3 after, in 1 to 195 s. Alone it takes about 1 s. dexn3, dfsfv, df39n and dg3n0 still pass.
-	- Decisions:
-		- Spin to a CPU target rather than loosen the assert, so the test still shows the CPU time is counted.
-	- Branch: dec2-2026120116022508-fix
-	- Commit: 796dcef
-	- Test case: dg3n1 itself, run under load as above.
-		- Swept: no other test in `cicd/tests/` spins on `SECONDS` to burn CPU.
-	- Acceptance signoff: Self-closed: reproduced, and passes under the same load.
-	- Closed: 20261202-184246
-
-- The plugin and the settings window take a relative XDG_DATA_HOME and XDG_CONFIG_HOME
-	- ID: 2026120217460321
-	- Type: Bug
-	- Status: Closed
-	- Closed reason: Done
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Low
-	- Opened: 20261202-174603
+	- Priority|Severity: Avg
+	- Opened: 20261201-160225
 	- Opened by: t00mietum
-	- Related IDs: 2026120216575366
-	- Steps to reproduce: start the panel or `tukzmon-settings` with `XDG_CONFIG_HOME=rel` or `XDG_DATA_HOME=rel/share`.
-	- Incorrect behavior: `config::config_dir` and `keep::data_dir` in `core/` use the relative path as given, so settings and history are read and written under the process's current folder.
-	- Expected behavior: a relative value is ignored, and `~/.config` or `~/.local/share` is used, as the XDG spec says. The bash installers do this since 2026120216575366.
-	- Reproduced: Yes, 20261202, with dg3rj on the old code, which read `rel/tukzmon`.
-	- Actual cause: `config::config_dir` and `keep::data_dir` checked only that the variables were set and not empty.
+	- Related IDs: 2026110310450005
+	- Origin: `da69d45` (2026-11-10). No round has read `install.bash` before. Confirmed.
+	- Steps to reproduce: run a user install on a box whose glibc is older than the build needs. Today's build needs glibc 2.39, so Debian 12 or Ubuntu 22.04.
+	- Incorrect behavior: nothing checks glibc or the panel version. It writes the 3 files, restarts the panel and says "Installed". Its note lists the unpacked settings program and `libtukzmon.so` as libraries that aren't installed. The panel then can't load the plugin. A system install is refused by the package's depends, so only the user install does this.
+	- Expected behavior: it refuses before the plan, with a plain reason, when glibc or the panel is too old, as README's "needs XFCE 4.20" implies.
+	- Reproduced: Yes, 20261201, with a stand-in `ldd` printing glibc 2.36's error.
+	- Possible cause: the missing-library check takes every ldd line with "not found", including the "version `GLIBC_2.39' not found" lines.
+	- Sweep: `dev-install.bash` builds on the box, so it can't hit this. `dogfood_tukzmon.bash` reaches only the user's own boxes.
 	- Estimated effort: Low
 	- Actual effort: Low
-	- Progress log:
-		- Verified: dg3rj failed on the old code and passes now.
+	- Actual cause: the user install never asked the panel its version, and read every ldd line with "not found", so a missing symbol version such as `GLIBC_2.39` became a note naming the file that needs it.
+	- Actual fix: a user install refuses a panel older than 4.20 before the download, from `xfce4-panel --version`, else dpkg or rpm. After the download it reads ldd's "version ... not found" lines and refuses with the glibc the build needs and the one the system has, or with the other library that's too old. The note lists only `=> not found` libraries, by name. design.md XFCE plugin says so.
 	- Decisions:
-		- 20261202: A relative or empty HOME doesn't count either, since it puts files under the current folder too. With no absolute folder at all, both still fall back to `./tukzmon`, as before.
-	- Actual fix: the new `xdg::base` in `core/src/xdg.rs` takes the variable only when it's an absolute path, else `$HOME/<default>` only when HOME is one. `config::config_dir`, `keep::data_dir` and `reopen::default_file` use it.
-	- Swept: every `var_os` and `env::var` read in the Rust code. The 3 above are the only XDG base folder reads, and the C++ has no `getenv`.
-	- Branch: dec2-2026120217460321
-	- Commit: bae0027
-	- Test case: `xdg::tests::only_absolute_folders_count` (dg3rh), `xdg::tests::config_and_data_ignore_relative` (dg3rj).
-	- Acceptance signoff: Self-closed: intent clear, its test failed before the fix and passes after.
-	- Closed: 20261202-180336
+		- 20261202: the panel check is for the user install only, since 4.18 doesn't read the user plugin folders. A system install puts the plugin in the panel's own folder, where 4.18 might load it, and that wasn't tried.
+		- 20261202: a panel whose version can't be read, such as with no display and no dpkg or rpm entry, isn't refused.
+		- 20261202: a missing library stays a note, since it can be installed after.
+	- Progress log:
+		- Verified: dg3pd failed on the old script, which installed and named `/x/.../tukzmon-settings:` as a library, and passes now.
+		- Verified: in a Debian 10 container with glibc 2.28, the real ldd on the real build gave "needs glibc 2.39 or later, and this system has 2.28", and nothing was installed. In a Debian 13 container it installed, and the note named only libraries.
+		- Verified: the quick gate's lint and test areas passed.
+	- Swept: `ldd` is called once, in `install.bash`. `dev-install.bash` and `dogfood_tukzmon.bash` don't run ldd.
+	- Test case: `installer_refuses_what_cant_load` (dg3pd), in `cicd/tests/guards.bash`.
+	- Branch: dec2-2026120116022505
+	- Commit: ab9c4fa
 
-- The direct install takes a relative XDG_DATA_HOME, and installs under the current folder
-	- ID: 2026120216575366
-	- Type: Bug
-	- Status: Closed
-	- Closed reason: Done
+- Code review 20261201 item 27: Remote session watching takes 6 to 12 ms a look on the panel's thread when a VNC or RDP port is in use by another user
+	- ID: 2026120116022527
+	- Type: Enhancement
+	- Status: Waiting on UAT
+		- It has an Against line: a RustDesk started since the last full read, with a peer on 21118 or 21117, is now seen at the next full read rather than at once.
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Low
-	- Opened: 20261202-165753
+	- Opened: 20261201-160225
 	- Opened by: t00mietum
-	- Related IDs: 2026120116022519
-	- Steps to reproduce: `XDG_DATA_HOME=x/share bash install.bash --yes`.
-	- Incorrect behavior: it puts the plugin under `x/` in the current folder, where the panel never looks.
-	- Expected behavior: it ignores a relative XDG_DATA_HOME and uses `~/.local/share`, as the XDG spec says.
-	- Reproduced: No. Found by reading, while fixing the relative TMPDIR.
+	- Origin: `419d793` (2026-11-09) and `5e793db` (2026-11-20). Confirmed by timing a release build at load 24.
+	- Requirements:
+		- A link on ports 5900-5999 or 3389 whose socket belongs to another user doesn't start a walk of the user's processes, since the sharers that own those sockets run as the user. NoMachine and RustDesk links stay as they are.
+		- The TCP tables are read only while the once-a-minute walk has found a socket-holding sharer or NoMachine's monitor.
+	- Progress log:
+		- 20261201: with Looking Glass's SPICE link up on 5999, a look took 6 to 12 ms, against 0.45 ms without. The TCP counters moved on 12 of 12 looks 5 s apart, so both tables were read every time, about 5.3 ms. This is correct by design.md, since a VM console's viewer doesn't count. Only the cost is the issue.
+		- 20261202: a VNC or RDP link reads all of this user's processes only when its socket is this user's (`Link::calls`). The TCP tables, and `/proc/net/snmp`, are read only while the last full read found a sharer that has its peer's socket open, or NoMachine's monitor (`Probe::tables`). The full read now comes before the tables are read, since what it finds says whether they are.
+		- 20261202: not timed on the real case, since no link on a VNC or RDP port was up on b23. With no such sharer running, a look reads neither table, so the 5.3 ms is gone. With an x11vnc up and waiting, a VM's link still reads the tables when the counters move, but no longer reads the processes.
+		- Verified 20261202: dg3te failed with the uid check taken out, and dg3tf and dfjwf failed with the tables read on every look. Both pass now, and the quick gate passed.
 	- Estimated effort: Low
 	- Actual effort: Low
-	- Actual cause: the scripts used XDG_DATA_HOME as given, so a relative one was read from the current folder, or from the repo in `dev-install.bash`, which changes to it first.
-	- Actual fix: `install.bash` ignores a relative XDG_DATA_HOME and uses `~/.local/share`, through `fDataHome`, for the user install and for the system install's note about a user copy. `dev-install.bash` and `dogfood_tukzmon.bash` do the same.
-	- Progress log:
-		- Verified: dg3r3 failed on the old `install.bash`, which installed to `x/lib64/...` and `x/share/...` under the current folder, and passes now. dfjx7 and deqvr, each with a relative XDG_DATA_HOME run added, failed on the old `dogfood_tukzmon.bash` and `dev-install.bash` and pass now.
 	- Decisions:
-		- 20261202: A value that doesn't start with `/` is relative, and is ignored with no message, as the spec says.
-	- Swept: every read of XDG_DATA_HOME in a bash script: `install.bash` (2), `utility/dev-install.bash` and `utility/dogfood_tukzmon.bash`. The cicd and Nix scripts set it to an absolute path. `keep::data_dir` and `config::config_dir` in `core/` take a relative value too, which is 2026120217460321.
-	- Branch: dec2-2026120216575366
-	- Test case: `installer_relative_data_home` (dg3r3), and the relative XDG_DATA_HOME runs in `dogfood_installs_synced` (dfjx7) and `dev_install_copies_build` (deqvr), in `cicd/tests/guards.bash`.
-	- Acceptance signoff: Self-closed: intent clear, its tests failed before the fix and pass after.
-	- Closed: 20261202-174700
-	- Commit: 35b6096
+		- A sharer started after the last full read is seen within a minute, as the second requirement implies. Before, a link on its port found it at once.
+		- When the processes can't be told apart by user, as when `/proc/self` can't be read, a look says Local, as the full read already did.
+	- Against: 2026111719090679's "The 21118 and 21117 links stay, as a reason to read the processes at once". They still do while the tables are read, which is only with a VNC or RDP sharer or NoMachine's monitor up. Following RustDesk between full reads covers a RustDesk found before.
+	- Actual fix: `Link` keeps the socket's uid from `/proc/net/tcp`, and `Probe::look` reads the tables only while `Probe::tables` is set by the last walk.
+	- Branch: dec2-2026120116022527
+	- Test case: `remote::tests::other_users_vnc_link_walks_nothing` (dg3te) and `remote::tests::tables_read_only_for_a_sharer_that_needs_them` (dg3tf).
+		- 20261202: dfjwf's step 25 asserted that a VNC link read all processes with only RustDesk running. It now asserts that no table is read then, and the walk count after it went from 4 to 3, as this item asks. df3p4 and df4gt now include the link's uid.
+		- Swept: `links_in` is the only reader of the TCP tables in `remote.rs`, and `Probe::look` the only place a link starts a walk. `Probe::viewed`'s callers are `Watch::session` and the stand-in tests dfh2z and df3p7. `lan.rs` reads sockets through sock_diag and isn't gated by sharers.
+	- Commit: c84a492
+
+- Code review 20261201 item 8: Order Miri's modules by their last time, and split the longest, to cut the step by about 40%
+	- ID: 2026120116022508
+	- Type: Enhancement
+	- Status: Waiting on automated testing
+	- Target version: v1.0.0-beta.2
+	- Needs local test suite run?: The Miri step, by `cicd/cicd.bash --backlog-run-quick miri`, to see its parts and order in the log and the step's time against 2026-12-01's 528 minutes.
+	- Priority|Severity: High
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Origin: `34329c6` (2026-11-05) and `4a7f217` (2026-10-25). Today's run needed the module limit raised from 480 to 720 minutes (`9e60ff3`).
+	- Requirements:
+		- Start the modules longest first, by the last Miri log's times, rather than by test count. dice has 13 tests and runs 457 minutes, but starts about 72 minutes in, since 11 modules go before it.
+		- Split a module that took over 4 hours into more than one Miri. That keeps 2026-11-05's reason for one Miri per module, the spec parse each one pays, for the rest.
+		- Log each module's CPU time on its heading line beside the wall time, since box load sets the wall time under nice 19 and idle I/O.
+	- Progress log:
+		- 20261201: from today's module times, the 8-slot schedule as run takes 528 minutes, longest first takes 456, and longest first with the 3 longest each split in 3 takes about 315. After about 220 minutes only 3 of the 8 slots are busy, so more jobs wouldn't help.
+		- `fMiriList` takes each module's time from the newest kept Miri log that has it, keyed by crate and module, and starts the longest first. A module with no time yet goes first, by test count. With no log, the order is by test count, as before.
+		- A module over `MIRI_SPLIT_MINUTES` (240) is split into enough Miris to take about that long each, every Kth test to a part. `miri-group.bash` takes `--part I/K` and puts it on the time line.
+		- The time line gives the CPU time beside the wall time, and the order uses it where a log has it.
+		- A filtered run's log starts with a `## filter:` line, and the order leaves it out.
+		- Verified: on 2026-12-01's log, the plan splits render, dice and history in 2 each and puts them first, then config. By the earlier simulation that's about 322 minutes on 8 slots, against 528.
+		- Verified: dg3n0 and dg3n1 failed on the old scripts and pass. dg3n0 failed with the CPU time ignored, with the filtered log read, with the crate left out of the key, and with the oldest log first. dexn3, dfsfv and df39n still pass, under mawk too. The quick gate's lint and test areas passed.
+	- Decisions:
+		- 20261202: High, per the user.
+		- render, dice and history have no `unsafe` of their own. Dropping them from Miri would also save time, but that's a call for the user, not part of this item.
+		- A long module is split into ceil(time / 240) parts rather than always 3. That's 2 each today, about 322 minutes against 315 for 3, with one fewer spec parse per module.
+		- Tests go to parts round-robin by name, since the log has no time per test.
+		- Each part gets the whole `MIRI_MINUTES` limit.
+	- Estimated effort: Avg
+	- Actual effort: Avg
+	- Branch: dec2-2026120116022508
+	- Commit: a53d7a6
+	- Test case: dg3n0 and dg3n1, in `cicd/tests/guards.bash`. dexn3's time line assert now ends with the CPU time (20261202).
+		- Swept: every reader of the module time lines (the step's summary awk skips them, dexn3) and of `fMiriList`'s list (`fStepMiri`, df39n).
 
 - Installer script for a direct install
 	- ID: 2026110310450005
@@ -217,828 +229,6 @@ Sorted per the notes in [Template](#template).
 	- Decisions:
 		- 20261125: the 33 tests stay as they are until then. They run natively and skip only under Miri, so commenting them out would only drop their native runs.
 
-- Code review 20261201 item 1: After a theme color is changed and put back, then applied, the next theme color change in that window is never saved
-	- ID: 2026120116022501
-	- Type: Bug
-	- Status: Closed
-	- Closed reason: Done
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: High
-	- Opened: 20261201-160225
-	- Opened by: t00mietum
-	- Related IDs: 2026103115231817, 2026110709074404, 2026110709074408
-	- Origin: the stale mark is from `f89e55e` (2026-10-23), in knobs `Model::write` and `Model::reset`. The loss is from `5351443` (2026-11-01), the fix for 2026103115231817, in `Dialog::apply`. Round 20261107 read `apply` and didn't see it. It's a gap in 2026110709074408, whose fix covered only the `own` store, and the fourth fault in how Apply merges. Confirmed.
-	- Steps to reproduce:
-		- Open the window on Default. Change CPU User, click its revert arrow, and press Apply.
-		- Change CPU Nice, or press Randomize, and press Apply or OK.
-		- Ticking Border or Background off and on, or picking a color equal to the theme's own, before the first Apply does the same.
-	- Incorrect behavior: the second change isn't written. The rows snap back to plain Default, and with OK the panel never gets the colors. Trying again fails the same way until the window is closed and reopened. After a change and its revert, Apply stays on with nothing to apply. With 2 windows, a reverted color in one drops the other's applied "*" colors at its Apply.
-	- Expected behavior: every "*" change is saved, and a color put back to the theme's value counts as no change, as design.md's Apply table says.
-	- Reproduced: Yes, 20261201, with scratch tests on the window's model, on Default and on Fire. A random sequence of theme edits lost changes on 6 of 60 seeds.
-		- 20261202: dg3kb, dg3kc and dg3kd fail at `c1df358` and pass now.
-	- Possible cause: knobs keeps `changed_on[theme]` after the theme's last "*" change goes, but saves no `kept` block for it. `apply` copies that mark into `saved`, so at the next Apply `carry` sees no difference and keeps the file's copy, which has no mark, and knobs then drops the new changes.
-	- Actual cause: as above. Also, a window that had applied a "*" color and then put it back took the theme's mark out of the file at Apply, so another window's "*" colors on the same theme were dropped. That one remained with the knobs half fixed. And when another window put back this window's applied "*" color, this window's next "*" color was dropped, since its mark looked unchanged and wasn't copied.
-	- Sweep: knobs `write` (the `same` branch), `reset` (the preset branch) and `load_docs`, and `carry` and `saved` in `Dialog::apply`. SilkTerm's knobs copy has the same 3 knobs sites.
-	- Estimated effort: Avg
-	- Actual effort: Avg
-	- Progress log:
-		- knobs drops a group's "*" mark with its last change, at the revert arrow and when a value is set back to the preset's own. A load marks a group only when it read a change.
-		- Apply sets the theme's mark whenever this window changed a "*" color on it, and drops a mark that's left with no change.
-		- `design.md` Settings window says a theme color put back is no change, and the Apply table has a row for it.
-		- Verified: dg3k9 and dg3ka fail without the knobs change and pass with it. dg3kc fails with the mark copied the old way, in each of its 3 cases. dg3kd passed 300 seeds. The quick gate's format, build, clippy and tests passed.
-	- Decisions:
-		- The mark goes when no member of the group has a change, rather than none on the pick in force, so a reset under a temporary preset keeps the changes it hides.
-		- Apply doesn't read the written file back into the window, as the review's fix note suggested. No case was found where that differs, over 400 seeds. dg3kd checks that the window's stores after Apply equal the file read back, so a case that would need it fails there.
-		- SilkTerm's knobs copy is left for SilkTerm, per the round's note.
-	- Actual fix: `Model::unmark_if_unchanged` in `knobs/src/lib.rs`, called by `write` and `reset`, and `load_docs` marks only when it read a value. `carry_marks` in `settings/src/dialog.rs` replaces `carry` for `changed_on`.
-	- Branch: dec2-2026120116022501
-	- Test case: knobs `tests::star_mark_goes_with_last_change` (dg3k9) and `star_marks_round_trip` (dg3ka), and `dialog::tests::theme_change_after_revert_saved` (dg3kb), `revert_keeps_other_windows_star` (dg3kc) and `theme_edits_apply_as_shown` (dg3kd).
-		- Swept: knobs `write`'s `same` branch, `reset`'s preset branch and `load_docs`, now fixed. `drop_changes`, a pick, and `Dialog::drop_theme_changes` already took the mark out with the changes. In `Dialog::apply`, `carry_theme` copies the window's mark with its changes, and `saved` comes from `fresh`, which dg3kd checks. Nothing else in core, settings or xfce writes `changes` or `changed_on`. SilkTerm's knobs copy has the same 3 sites, still unfixed.
-	- Acceptance signoff: Self-closed 20261202: the review's steps fail before the fix and pass after, and the sweep is answered.
-	- Closed: 20261202-153139
-
-- Code review 20261201 item 7: Dogfood restarts the live panel even when the plugin didn't change, and there's no way to turn it off
-	- ID: 2026120116022507
-	- Type: Enhancement
-	- Status: Closed
-	- Closed reason: Done
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: High
-	- Opened: 20261201-160225
-	- Opened by: t00mietum
-	- Origin: `f89e55e` (2026-10-23) and `69dae71` (2026-10-30). Not filed before. Confirmed: 2 installs of the same bytes gave 2 restarts.
-	- Requirements:
-		- `dev-install.bash` restarts the panel only when `libtukzmon.so` or `tukzmon.desktop` differs from the installed copy. The plugin finds `tukzmon-settings` again each time Properties opens, so a new one alone needs no restart.
-		- `cicd.bash` takes `--no-dogfood`, like `--no-demo` and `--no-publish`.
-		- `dogfood_tukzmon.bash` follows the same rule for the restart.
-	- Progress log:
-		- 20261201: the `--long` run restarted b23's panel at 10:16, while `libtukzmon.so` was unchanged since 2026-11-30 07:21 and only `tukzmon-settings` was rebuilt.
-		- 20261202: `dev-install.bash` and `dogfood_tukzmon` compare the new library and `.desktop` file with the installed ones before copying, and restart the panel only when one differs. Otherwise they say the panel isn't restarted. `cicd.bash --no-dogfood` takes the Dogfood step out of the plan and lists it under Off.
-		- Verified: dg3mr, dg3ms and dg3mq each failed on the old scripts and pass now. The quick gate's format, lint and test areas passed.
-	- Decisions:
-		- 20261202: High, per the user.
-		- With `--no-dogfood` the release build runs in the image, as in the backlog runs, since nothing on this box installs it.
-		- A first install with no panel item yet still restarts the panel, since the panel only scans its plugin folders at start.
-	- Estimated effort: Low
-	- Test case: `dev_install_restarts_on_change` (dg3mr), `dogfood_restarts_on_change` (dg3ms) and `no_dogfood_flag` (dg3mq), in `cicd/tests/guards.bash`.
-		- Swept: `dev-install.bash` and `dogfood_tukzmon.bash` are the only scripts that restart the panel. `install.bash` restarts it after each install, which a person runs for a new release, so it was left alone.
-	- Branch: dec2-2026120116022507
-	- Acceptance signoff: Self-closed: intent clear, tests pass.
-	- Closed: 20261202-155900
-
-- Code review 20261201 item 8: Order Miri's modules by their last time, and split the longest, to cut the step by about 40%
-	- ID: 2026120116022508
-	- Type: Enhancement
-	- Status: Waiting on automated testing
-	- Target version: v1.0.0-beta.2
-	- Needs local test suite run?: The Miri step, by `cicd/cicd.bash --backlog-run-quick miri`, to see its parts and order in the log and the step's time against 2026-12-01's 528 minutes.
-	- Priority|Severity: High
-	- Opened: 20261201-160225
-	- Opened by: t00mietum
-	- Origin: `34329c6` (2026-11-05) and `4a7f217` (2026-10-25). Today's run needed the module limit raised from 480 to 720 minutes (`9e60ff3`).
-	- Requirements:
-		- Start the modules longest first, by the last Miri log's times, rather than by test count. dice has 13 tests and runs 457 minutes, but starts about 72 minutes in, since 11 modules go before it.
-		- Split a module that took over 4 hours into more than one Miri. That keeps 2026-11-05's reason for one Miri per module, the spec parse each one pays, for the rest.
-		- Log each module's CPU time on its heading line beside the wall time, since box load sets the wall time under nice 19 and idle I/O.
-	- Progress log:
-		- 20261201: from today's module times, the 8-slot schedule as run takes 528 minutes, longest first takes 456, and longest first with the 3 longest each split in 3 takes about 315. After about 220 minutes only 3 of the 8 slots are busy, so more jobs wouldn't help.
-		- `fMiriList` takes each module's time from the newest kept Miri log that has it, keyed by crate and module, and starts the longest first. A module with no time yet goes first, by test count. With no log, the order is by test count, as before.
-		- A module over `MIRI_SPLIT_MINUTES` (240) is split into enough Miris to take about that long each, every Kth test to a part. `miri-group.bash` takes `--part I/K` and puts it on the time line.
-		- The time line gives the CPU time beside the wall time, and the order uses it where a log has it.
-		- A filtered run's log starts with a `## filter:` line, and the order leaves it out.
-		- Verified: on 2026-12-01's log, the plan splits render, dice and history in 2 each and puts them first, then config. By the earlier simulation that's about 322 minutes on 8 slots, against 528.
-		- Verified: dg3n0 and dg3n1 failed on the old scripts and pass. dg3n0 failed with the CPU time ignored, with the filtered log read, with the crate left out of the key, and with the oldest log first. dexn3, dfsfv and df39n still pass, under mawk too. The quick gate's lint and test areas passed.
-	- Decisions:
-		- 20261202: High, per the user.
-		- render, dice and history have no `unsafe` of their own. Dropping them from Miri would also save time, but that's a call for the user, not part of this item.
-		- A long module is split into ceil(time / 240) parts rather than always 3. That's 2 each today, about 322 minutes against 315 for 3, with one fewer spec parse per module.
-		- Tests go to parts round-robin by name, since the log has no time per test.
-		- Each part gets the whole `MIRI_MINUTES` limit.
-	- Estimated effort: Avg
-	- Actual effort: Avg
-	- Branch: dec2-2026120116022508
-	- Commit: a53d7a6
-	- Test case: dg3n0 and dg3n1, in `cicd/tests/guards.bash`. dexn3's time line assert now ends with the CPU time (20261202).
-		- Swept: every reader of the module time lines (the step's summary awk skips them, dexn3) and of `fMiriList`'s list (`fStepMiri`, df39n).
-
-- Code review 20261201 item 2: The Publish step commits and pushes Cargo.lock edits the run didn't make, without their Cargo.toml
-	- ID: 2026120116022502
-	- Type: Bug
-	- Status: Closed
-	- Closed reason: Done
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Avg
-	- Opened: 20261201-160225
-	- Opened by: t00mietum
-	- Related IDs: 2026112911490359
-	- Origin: `8b1c952` (2026-11-29), new code no round has seen. It breaks 2026112911490359's requirement, "never another session's edits". Confirmed.
-	- Steps to reproduce: leave an uncommitted `Cargo.toml` edit and start a default run, whose build rewrites `Cargo.lock`. Or edit `Cargo.lock` from another session while a `--long` run is in Miri.
-	- Incorrect behavior: Publish commits and pushes `Cargo.lock` alone. The pushed lockfile doesn't match the pushed manifest, so every `--locked` build fails on it. A file Format fixed early in a `--long` run is committed with whatever was typed into it in the hours since.
-	- Expected behavior: only bytes the run wrote are committed, and a lockfile only with its manifest.
-	- Reproduced: Yes, 20261201, both cases, on a copy of the repo with the step's functions.
-	- Possible cause: `fPublishPaths` gives `Cargo.lock` to every step by its default arm, including Miri, Nix, the arm64 box, Profiler and Dogfood, which never write it. A file counts as the run's when it matched HEAD before the step and differs after, and the commit takes the working tree as it is at Publish.
-	- Sweep: the default arm reaches 15 step functions.
-	- Actual cause: as above. A file counted as the run's by whether it matched HEAD before the step, with no record of what the step wrote, and no check on the manifests.
-	- Actual fix: only Build, the run's first cargo build, may claim `Cargo.lock`, and not while a `Cargo.toml` has edits that aren't committed. Each step records the blob hash of what it wrote, and Publish leaves out any file that no longer has those bytes, with a line saying so. A later step may change a file the run already changed, while it still has the run's bytes.
-	- Progress log:
-		- Verified: dg3nc failed on the old code (Lint gave `Cargo.lock`), and passes now. It failed with each part taken out on its own: the hash check at Publish, the manifest check, and the check that a file an earlier step changed is still the run's. dfz63 still passes. The quick gate's format, lint and test areas passed.
-	- Decisions:
-		- Demo no longer claims `Cargo.lock`, since Build resolved it earlier in the same run.
-		- Publish compares hashes, then commits the tree with `--only`. An edit made after the hash check and before the commit still goes in. Committing the recorded blobs through a separate index would close that, but skips the commit hooks, so it wasn't done.
-		- A `Cargo.toml` with edits before or after Build keeps the lock out of Publish, even if that edit is committed before Publish runs.
-	- Estimated effort: Avg
-	- Test case: `publish_takes_only_what_the_run_wrote` (dg3nc), in `cicd/tests/guards.bash`. It checks every `fStep` function in `cicd.bash`: only Build gives `Cargo.lock`, and only Format, Build and Demo give any path.
-		- Swept: the 15 step functions the default arm reached, by that check over every `fStep` function, so a new step gets nothing to publish until it's named.
-	- Branch: dec2-2026120116022502
-	- Acceptance signoff: Self-closed: intent clear, test fails before and passes after.
-	- Closed: 20261202-162341
-
-- Code review 20261201 item 3: Remote sync unstages whatever was staged
-	- ID: 2026120116022503
-	- Type: Bug
-	- Status: Closed
-	- Closed reason: Done
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Avg
-	- Opened: 20261201-160225
-	- Opened by: t00mietum
-	- Origin: `ff4610a` (2026-10-25), with the merge path from `41dcb8c` (2026-11-29). Round 20261107 decided only against the empty-stash race, so this is new ground. Confirmed.
-	- Steps to reproduce: stage an edit, then start a run while upstream is ahead.
-	- Incorrect behavior: the staged edit comes back unstaged. Nothing is lost, but the next commit of only what's staged commits something else.
-	- Expected behavior: the index is as it was.
-	- Reproduced: Yes, 20261201, on a scratch repo.
-	- Possible cause: `git stash pop` without `--index` in `fStepSync`, which runs in every run that's behind upstream, and again inside Publish.
-	- Sweep: no other stash in the pipeline, by grep.
-	- Actual cause: as above. The pop put the edits back in the tree but not in the index.
-	- Actual fix: `fStepSync` pops with `--index`. When upstream changed lines near a staged edit, git can't put the index back and touches nothing, so a plain pop brings the edits back unstaged, with a warning.
-	- Progress log:
-		- Verified: dg3nd failed on the old `fStepSync` ("the index after: M g ?? new.txt") and passes now. It failed with the plain-pop fallback taken out. dfz1s still passes. The quick gate's format, lint and test areas passed.
-	- Decisions:
-		- When `--index` can't apply, the edits come back unstaged with a warning rather than the run stopping, since nothing is lost and a plain pop was the old behavior.
-	- Estimated effort: Low
-	- Test case: `sync_keeps_what_was_staged` (dg3nd), in `cicd/tests/guards.bash`.
-		- Swept: `git stash` appears only in `fStepSync` in `cicd/`, `utility/` and the hooks, by grep. Publish calls the same function.
-	- Branch: dec2-2026120116022502
-	- Acceptance signoff: Self-closed: intent clear, test fails before and passes after.
-	- Closed: 20261202-162330
-
-- Code review 20261201 item 4: The arm64 box step installs an old arm64 package when this run built none
-	- ID: 2026120116022504
-	- Type: Bug
-	- Status: Waiting on automated testing
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Avg
-	- Opened: 20261201-160225
-	- Opened by: t00mietum
-	- Related IDs: 2026112909315898
-	- Origin: `47fe3c9` (2026-11-29), new code. Confirmed.
-	- Steps to reproduce: run with `--no-container`, or with docker down or the image failing, on a box with no arm64 cross compiler, such as b23.
-	- Incorrect behavior: the arm64 release build and packages skip with a warning, then the box step installs whatever arm64 `.deb` is left in `cicd/artifacts/packages` and passes.
-	- Expected behavior: a SKIP when this run made no arm64 package.
-	- Reproduced: Yes, 20261201. With a 5-day-old `.deb` in place, the step passed and installed it.
-	- Possible cause: the step takes the newest matching file in the package folder. This run's sums file may list another.
-	- Sweep: no other reader of `PACKAGE_DIR`, by grep.
-	- Estimated effort: Low
-	- Actual cause: the step installed whatever arm64 `.deb` of the version was in the package folder, whether or not this run made it.
-	- Actual fix: `fStepArm64Box` takes the `.deb` only when the sums file in this run's own packages work folder lists it, and its sum matches the copy in the package folder. With no such line it skips, or fails a hands-off run. A copy whose sum differs fails.
-	- Decisions:
-		- The proof is the sums file the Packages step writes in its work folder under the run's temp folder, rather than the file's mtime, since a build's identity is its bytes. The image shares that folder with the host.
-	- Test case: `arm64_box_skips_or_fails` (dfzk3), now with an old `.deb` and no sums line, and a `.deb` whose sum differs.
-		- Verified: dfzk3 failed on the old `cicd.bash` ("a .deb this run didn't make went on the box") and passes now, in `--backlog-run-quick lint test`.
-	- Swept: `PACKAGE_DIR` has no other reader that installs a file, by grep. The Packages step already warns on a package its sums don't list.
-	- Needs external testing: A `--backlog-run-quick arm64-box` run with `VM_STATE` set, on vmDebARM64, covers 2026120116022504 and 2026120116022523 both. It should install this run's `.deb`, find no upgrade or removal in the dry run, and end "back as found". Stand-ins covered the rest.
-	- Branch: dec2-2026120116022504
-	- Commit: 781d603
-	- Actual effort: Low
-
-- Code review 20261201 item 5: The direct install says "Installed" on a box where the plugin can't load, and names its own files as missing libraries
-	- ID: 2026120116022505
-	- Type: Bug
-	- Status: Waiting on UAT
-		- The wording of the 3 refusals: an old panel, an old glibc, and another library too old.
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Avg
-	- Opened: 20261201-160225
-	- Opened by: t00mietum
-	- Related IDs: 2026110310450005
-	- Origin: `da69d45` (2026-11-10). No round has read `install.bash` before. Confirmed.
-	- Steps to reproduce: run a user install on a box whose glibc is older than the build needs. Today's build needs glibc 2.39, so Debian 12 or Ubuntu 22.04.
-	- Incorrect behavior: nothing checks glibc or the panel version. It writes the 3 files, restarts the panel and says "Installed". Its note lists the unpacked settings program and `libtukzmon.so` as libraries that aren't installed. The panel then can't load the plugin. A system install is refused by the package's depends, so only the user install does this.
-	- Expected behavior: it refuses before the plan, with a plain reason, when glibc or the panel is too old, as README's "needs XFCE 4.20" implies.
-	- Reproduced: Yes, 20261201, with a stand-in `ldd` printing glibc 2.36's error.
-	- Possible cause: the missing-library check takes every ldd line with "not found", including the "version `GLIBC_2.39' not found" lines.
-	- Sweep: `dev-install.bash` builds on the box, so it can't hit this. `dogfood_tukzmon.bash` reaches only the user's own boxes.
-	- Estimated effort: Low
-	- Actual effort: Low
-	- Actual cause: the user install never asked the panel its version, and read every ldd line with "not found", so a missing symbol version such as `GLIBC_2.39` became a note naming the file that needs it.
-	- Actual fix: a user install refuses a panel older than 4.20 before the download, from `xfce4-panel --version`, else dpkg or rpm. After the download it reads ldd's "version ... not found" lines and refuses with the glibc the build needs and the one the system has, or with the other library that's too old. The note lists only `=> not found` libraries, by name. design.md XFCE plugin says so.
-	- Decisions:
-		- 20261202: the panel check is for the user install only, since 4.18 doesn't read the user plugin folders. A system install puts the plugin in the panel's own folder, where 4.18 might load it, and that wasn't tried.
-		- 20261202: a panel whose version can't be read, such as with no display and no dpkg or rpm entry, isn't refused.
-		- 20261202: a missing library stays a note, since it can be installed after.
-	- Progress log:
-		- Verified: dg3pd failed on the old script, which installed and named `/x/.../tukzmon-settings:` as a library, and passes now.
-		- Verified: in a Debian 10 container with glibc 2.28, the real ldd on the real build gave "needs glibc 2.39 or later, and this system has 2.28", and nothing was installed. In a Debian 13 container it installed, and the note named only libraries.
-		- Verified: the quick gate's lint and test areas passed.
-	- Swept: `ldd` is called once, in `install.bash`. `dev-install.bash` and `dogfood_tukzmon.bash` don't run ldd.
-	- Test case: `installer_refuses_what_cant_load` (dg3pd), in `cicd/tests/guards.bash`.
-	- Branch: dec2-2026120116022505
-	- Commit: ab9c4fa
-
-- Code review 20261201 item 6: A click in a number box that has the focus selects all of it, after its arrows or the search box's clear button were used
-	- ID: 2026120116022506
-	- Type: Bug
-	- Status: Closed
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Avg
-	- Opened: 20261201-160225
-	- Opened by: t00mietum
-	- Origin: `7ab688b` (2026-11-28), new since the last round. Confirmed.
-	- Steps to reproduce: with the focus elsewhere, click a number box's up arrow, such as Width px, then click in its text before a digit. Or click the search box's clear button, type, then click in the text.
-	- Incorrect behavior: the whole value is selected, so the next key replaces it.
-	- Expected behavior: per design.md, a click in a box that has the focus already places the caret.
-	- Reproduced: Yes, 20261201, in the window's code under the offscreen platform. A tab into the box, then the same click, placed the caret.
-	- Possible cause: `SelectOnClick` arms on a focus-in by mouse and disarms only on a press in the line edit. The arrow press goes to the spin box and the clear press to a child button, so it stays armed until the next click in the text.
-	- Sweep: every number box and the picker's 5 boxes for the arrows, and the search box for the clear button. The hex and text boxes have no children.
-	- Estimated effort: Low
-	- Actual effort: Low
-	- Actual cause: as the possible cause says.
-	- Actual fix: `SelectOnClick` in `settings/src/qt.cpp` stays armed after a focus-in by mouse only when that same press reaches the line edit. A press on the box itself, such as on an arrow, disarms it at once.
-	- Branch: dec2-2026120116022506
-	- Commit: `820a8c7`, and its test hook lint fix in `a00be28`
-	- Test case: `bridge::tests::click_after_arrow_places_caret` (dg3px). It failed with the fix taken out, with the search box and Width px both selecting all, and passes with it. dfxv2 still passes.
-		- Swept: every `SelectOnClick::on` call (the picker's hex and 5 boxes, the search box, every number box, every text and hex box). They share the one class, so the fix covers each.
-	- Closed reason: Done
-	- Acceptance signoff: Self-closed: its test failed before the fix and passes after.
-	- Closed: 20261202-170505
-
-- Code review 20261201 item 9: 13 width tips on the Graphs tab show `it\'s` with the backslash
-	- ID: 2026120116022509
-	- Type: Bug
-	- Status: Closed
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Low
-	- Opened: 20261201-160225
-	- Opened by: t00mietum
-	- Origin: `35a956e` (2026-11-17). New. Confirmed.
-	- Steps to reproduce: hover a width box on the Graphs tab.
-	- Incorrect behavior: `On a vertical panel it\'s how tall.`
-	- Expected behavior: "it's".
-	- Reproduced: Yes, 20261201, from the tips the spec gives the window.
-	- Possible cause: in a double-quoted shcl string, `\'` keeps its backslash.
-	- Sweep: only these 13 rows, by grep of every `.shcl` file. A spec test that refuses a backslash in labels and tips, beside `no_comma_splits` (debhh), would keep it from coming back.
-	- Estimated effort: Low
-	- Actual effort: Low
-	- Actual cause: as the possible cause says.
-	- Actual fix: the 13 tips in `core/src/settings.shcl` say "it's".
-	- Branch: dec2-2026120116022506
-	- Commit: `ca3a5fb`
-	- Test case: `config::tests::no_escapes_kept` (dg3pw), which refuses a backslash in any tab label, row label, tip, option label or alias in the spec. It failed on `cpu_width` before the fix and passes after.
-		- Swept: every tracked `.shcl` file has no other backslash.
-	- Closed reason: Done
-	- Acceptance signoff: Self-closed: mechanical.
-	- Closed: 20261202-170505
-
-- Code review 20261201 item 10: Blur radius values above 2 at scale 2 all draw the same, so the radius isn't in logical pixels
-	- ID: 2026120116022510
-	- Type: Bug
-	- Status: Closed
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Low
-	- Opened: 20261201-160225
-	- Opened by: t00mietum
-	- Related IDs: 2026111913545113
-	- Origin: `832d2ab` (2026-11-19). It breaks 2026111913545113's decision, "The radius is in logical pixels, like Border px, so a scale 2 screen blurs twice as far", which design.md also has. Confirmed.
-	- Steps to reproduce: draw at scale 2 with Blur radius 2, 3 and 4.
-	- Incorrect behavior: all 3 give the same pixels. At scale 3, every value from about 1.34 up is the same.
-	- Expected behavior: each value in the 0 to 4 range blurs further than the one below it, at any scale.
-	- Reproduced: Yes, 20261201, with a scratch render test.
-	- Possible cause: `MOST_BLUR` caps the radius after it's multiplied by the scale (`render.rs`, `blur_taps`).
-	- Sweep: no other cap applies after the scale, by grep for `scale` in border, hover line and tiles.
-	- Estimated effort: Low
-	- Closed reason: Done
-	- Actual cause: `blur_taps` capped the radius at `MOST_BLUR` after the scale multiplied it, so the cap was in device pixels.
-	- Actual fix: `blur_taps` takes the logical radius and the scale, caps the logical radius, then scales it. `MOST_BLUR` is 4 logical pixels, the top of the setting's range.
-	- Actual effort: Low
-	- Verified: dg3rx failed with the old cap order, at scale 2 with 2 and 2.5 drawing the same, and passes after. dfh88, dfh89 and dfxrt pass unchanged. The quick gate's format, build, lint and cargo tests passed, and its pipeline tests passed on a rerun after an unrelated dg3n1 failure, filed as 2026120218205495.
-	- Decisions: dg3rx is skipped under Miri, since its 28 draws are slow there and dfh89 runs the same blur code. A radius past the top of the range draws as the top does, as before.
-	- Swept: the other caps that use the scale, the border's and the hover edge's in `lib.rs`, `render.rs` and `graphs.rs`, are fits to the widget's size rather than caps on a setting.
-	- Test case: `render::tests::blur_radius_is_logical_at_every_scale` (dg3rx), at scales 1 to 3 over 0 to 4 in steps of 0.5.
-	- Branch: dec2-2026120116022510
-	- Commit: 72e0fab
-	- Acceptance signoff: Self-closed: dg3rx fails before and passes after, and the fix restores a recorded decision.
-	- Closed: 20261202-182137
-
-- Code review 20261201 item 11: "Highest" in the tips can name a value up to an hour older than the max age
-	- ID: 2026120116022511
-	- Type: Bug
-	- Status: Closed
-		- It departs from the wording by up to one bucket at the oldest end, per Decisions.
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Low
-	- Opened: 20261201-160225
-	- Opened by: t00mietum
-	- Related IDs: 2026111623513500
-	- Origin: `f36d6de` (2026-11-17). It falls short of 2026111623513500, "The highest is over the history kept, so it goes back to the max age", which design.md also says. Confirmed.
-	- Steps to reproduce: set Max age to 10 minutes, have a spike 50 minutes ago in the same clock hour, and let a save trim.
-	- Incorrect behavior: the tip gives 0.9 while the most in the kept history is 0.1, and that survives a restart.
-	- Expected behavior: the highest covers only the history kept.
-	- Reproduced: Yes, 20261201, with a scratch history test.
-	- Possible cause: `History::highest` reads only the coarsest tier, and trim keeps the hour bucket that spans the cut, with its older samples in its max.
-	- Sweep: the coarsest tier is read only here and as `tier_for`'s fallback.
-	- Estimated effort: Low
-	- Closed reason: Done
-	- Actual cause: as the possible cause says.
-	- Actual effort: Low
-	- Actual fix: `History::highest` in `core/src/history.rs` reads each stretch from the finest tier that has it, and stops at the first tier that reaches back to the history's start.
-	- Decisions:
-		- It departs from the wording by one bucket. The oldest bucket of the finest tier that reaches back to the max age can have a sample from shortly before it: 0.25 s for a max age under 34 minutes, 2 s under 3 hours, 30 s under 3 days, 5 minutes under 90 days, and an hour past that. Telling them apart would take a second copy of the highest, which 2026111623513500 decided against.
-	- Branch: dec2-2026120116022511
-	- Test case: `history::tests::highest_stops_at_trim` (dg3qc), at max ages of 10 minutes, 2 hours and 2 days, and read back. It fails with the coarsest tier read alone. dfejh and dfejk still pass.
-		- Swept: `History::highest` is the only reader of the highest. `tier_for`'s coarsest fallback is for a time before every tier, and the drawing's oldest column reads the same finest tier that reaches the cut, so it's off by the same one bucket at most.
-	- Acceptance signoff: Self-closed: dg3qc failed before the fix and passes after.
-	- Closed: 20261202-173140
-	- Commit: 4853756
-
-- Code review 20261201 item 12: A clock set far forward while the panel runs fills the hour tier with every skipped hour, and the memory stays until a restart
-	- ID: 2026120116022512
-	- Type: Bug
-	- Status: Closed
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Low
-	- Opened: 20261201-160225
-	- Opened by: t00mietum
-	- Related IDs: 2026103115231801
-	- Origin: `f89e55e` (2026-10-23), the unbounded hour tier, reached through `9d05f13` (2026-11-01), where graph time follows a clock set forward. A gap in 2026103115231801's fix, which capped only the finite tiers. Confirmed.
-	- Steps to reproduce: set the clock forward to 2100 while the panel runs.
-	- Incorrect behavior: one 3-series graph's history grows from 1.8 KB to 36 MB, memory rises by about 42 MB, and that read stalls 24 ms. The trim shrinks the saved history, but the memory stays, about 300 MB for 7 graphs.
-	- Expected behavior: memory stays bounded, since all that time is past the max age.
-	- Reproduced: Yes, 20261201, with a scratch test that shifts the wall clock.
-	- Possible cause: the hour tier's cap is `i64::MAX`, so `Tier::add` never takes its clear path and pushes every bucket in the gap. A `VecDeque` keeps its capacity after the trim.
-	- Sweep: only the last tier has no cap. `History::add` has one caller outside tests, `Graph::sample`.
-	- Estimated effort: Low
-	- Closed reason: Done
-	- Actual cause: as the possible cause says.
-	- Actual effort: Low
-	- Decisions:
-		- The hour tier is capped by the max age as each sample goes in, rather than given a fixed cap, since history kept for years is a setting. The finite tiers keep their own caps, so what's drawn between saves doesn't change.
-		- A trim also gives back a tier's spare room once it's under a quarter used, so a shorter max age frees the memory too.
-	- Actual fix: `History::add_within`, which `Graph::sample` calls with the max age, and `Tier::fit`, called from `History::trim`, in `core/src/history.rs`.
-	- Branch: dec2-2026120116022511
-	- Test case: `tests::clock_years_ahead_stays_small` (dg3qd) moves a graph's wall clock 74 years on, and `history::tests::forever_tier_bounded` (dg3qe) checks the hour tier's length and room, and the room after a trim. dg3qd failed at 36 MB and dg3qe at 648685 buckets before the fix, and dg3qe's trim half failed without `Tier::fit`.
-		- Swept: the hour tier is the only one without a cap. `Graph::sample` is the only caller of `History::add` outside tests and examples, and now calls `add_within`. The soak test and the profiler go through `Graph::sample`, and the fuzz test adds with `add`, kept forever, as before.
-	- Acceptance signoff: Self-closed: dg3qd and dg3qe failed before the fix and pass after.
-	- Closed: 20261202-173159
-	- Commit: c11a8d5
-
-- Code review 20261201 item 13: A graph shown again takes its history from the file, not from the copy kept in memory
-	- ID: 2026120116022513
-	- Type: Bug
-	- Status: Closed
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Low
-	- Opened: 20261201-160225
-	- Opened by: t00mietum
-	- Origin: `9b0535f` (2026-10-30) kept hidden graphs' sections in memory but left `0bc1224`'s re-show path reading the file. Not seen before. Confirmed.
-	- Steps to reproduce: with Keep across restarts on, hide a graph while saves are failing, such as on a full disk, then show it again.
-	- Incorrect behavior: the graph comes back empty, or with the older copy in the file. The next save writes that over the section that was kept in memory.
-	- Expected behavior: the graph gets back the history it had.
-	- Reproduced: Yes, 20261201, with a scratch test standing in a missing file for the failed save.
-	- Possible cause: `Graphs::set_look` adopts added graphs from `keep::read` and ignores `self.kept`.
-	- Sweep: `Graphs::load` and `Graph::adopt` are the other restore paths, and both mean to read the file.
-	- Estimated effort: Low
-	- Closed reason: Done
-	- Actual cause: as the possible cause says.
-	- Actual effort: Low
-	- Decisions:
-		- Once a load has run, a graph shown again adopts from the sections kept in memory, which are as new as the file or newer. Before any load, as with history newly turned on, it reads the file. With no history path it starts empty, as before.
-		- A section a shown graph adopts leaves the kept list, as `Graphs::load` leaves it, so a save writes only the graph's own copy.
-	- Actual fix: `Graphs::set_look` in `core/src/graphs.rs`.
-	- Branch: dec2-2026120116022511
-	- Test case: `graphs::tests::reshown_takes_kept_history` (dg3qf), with the file's older copy and with no file. It failed with the file read as before. dedq4 and denb8 still pass.
-		- Swept: `Graphs::load` and `Graph::adopt` read the file by design. The plugin's `show` is the only caller of `Graphs::set_look` with a path, and turning history on still loads through `load_history`.
-	- Acceptance signoff: Self-closed: dg3qf failed before the fix and passes after.
-	- Closed: 20261202-173159
-	- Commit: a7a5bee
-
-- Code review 20261201 item 14: After the theme's revert arrow or Delete theme, the live graphs draw Custom's colors while the rows show Default's
-	- ID: 2026120116022514
-	- Type: Bug
-	- Status: Closed
-	- Closed reason: Done
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Low
-	- Opened: 20261201-160225
-	- Opened by: t00mietum
-	- Origin: `Look::from_model` reads no theme line plus Custom colors as Custom (`2dfcf39`, 2026-10-24). The window reaches that state through `Dialog::reset` (`f89e55e`) and `delete_theme` (`6a78316`). Not seen before. Confirmed.
-	- Steps to reproduce: pick Custom, set System to `#c50114`, pick Fire, then click the Name revert arrow. Or pick Custom, change a color, Save as, then Delete.
-	- Incorrect behavior: the dropdown and rows say Default, but the graph list's live graphs draw Custom's colors. After Apply, everything is Default.
-	- Expected behavior: the live graphs show what Apply will save.
-	- Reproduced: Yes, 20261201, with scratch tests on the window's model.
-		- 20261202: dg3kf fails at `c1df358`, and with either of the 2 calls taken out, and passes now.
-	- Possible cause: resetting the theme drops the stored pick while Custom's colors stay in the own store. `apply` names the theme again, but `reset` and `delete_theme` don't.
-	- Actual cause: as above.
-	- Sweep: `reset` and `delete_theme` are the only paths that drop the theme pick. `pick_close` restores a whole snapshot.
-	- Estimated effort: Low
-	- Actual effort: Low
-	- Progress log:
-		- The theme's revert arrow and Delete name the theme they leave, as Apply does, so the graphs draw the colors the rows show.
-		- Verified: dg3kf fails before and passes after, and dg3kd checks the graphs against the file read back over random theme edits.
-	- Decisions:
-		- `Dialog::reset` names the theme after any reset, since it does nothing while a theme is named.
-	- Actual fix: `config::name_the_theme` after the reset in `Dialog::reset` and `delete_theme`.
-	- Branch: dec2-2026120116022501
-	- Test case: `dialog::tests::theme_reset_draws_what_rows_show` (dg3kf), and `theme_edits_apply_as_shown` (dg3kd).
-		- Swept: `model.reset` and `own.remove` in `settings/src` are called only from `Dialog::reset` and `delete_theme`. `bridge.rs` resets through `Dialog::reset`.
-	- Acceptance signoff: Self-closed 20261202: the review's steps fail before the fix and pass after.
-	- Closed: 20261202-153139
-
-- Code review 20261201 item 15: Theme names and paths in message boxes are read as rich text
-	- ID: 2026120116022515
-	- Type: Bug
-	- Status: Closed
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Low
-	- Opened: 20261201-160225
-	- Opened by: t00mietum
-	- Origin: `askDelete` from `6a78316` (2026-10-24), `failed` from `b68d4ab` (2026-11-09), and `say_unreadable`. Not seen before. Confirmed.
-	- Steps to reproduce: Save as a theme named `<u>Mine</u>`, then press Delete.
-	- Incorrect behavior: the question shows "Mine" underlined. A name such as `<img src=x.png>` becomes an image tag and the name is gone from the text.
-	- Expected behavior: per the style guide's Message boxes rule, the box names the thing as it was typed.
-	- Reproduced: Yes, 20261201, in the window's code under the offscreen platform.
-	- Possible cause: QMessageBox's text format is auto, so a tag before the first line break makes it rich text. Theme names refuse only control characters.
-	- Sweep: `askDelete`, `failed` and `say_unreadable` in `qt.cpp`. Row tips come from the spec only.
-	- Estimated effort: Low
-	- Actual effort: Low
-	- Actual cause: as the possible cause says.
-	- Actual fix: every message box in `qt.cpp` goes through `showBox`, which sets plain text. `askReset` uses it too, though its text is fixed.
-	- Branch: dec2-2026120116022506
-	- Commit: `1ad42d4`, and its test hook lint fix in `a00be28`
-	- Test case: `bridge::tests::boxes_show_names_as_typed` (dg3py). It shows the Delete question, the taken-name failure and the unreadable-settings box with a tag in the name, and checks each is plain text with the name as typed. It failed with auto text on all 3, and passes with the fix. der2v and df3as still pass.
-		- Swept: every `QMessageBox` in `qt.cpp`. The rest are in test hooks.
-	- Closed reason: Done
-	- Acceptance signoff: Self-closed: its test failed before the fix and passes after.
-	- Closed: 20261202-170505
-
-- Code review 20261201 item 16: A greyed color chip's tip says "Pick a color." rather than why it's greyed
-	- ID: 2026120116022516
-	- Type: Bug
-	- Status: Closed
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Low
-	- Opened: 20261201-160225
-	- Opened by: t00mietum
-	- Related IDs: 2026103115015700
-	- Origin: `daa7210` (2026-11-28) gave greyed rows a why-tip in `dialog.rs` only. The chip's fixed tip is from `f89e55e` (2026-10-23). Not a repeat of 2026103115015700. Confirmed.
-	- Steps to reproduce: untick "One border for every graph" on Outline, then hover the Border, Top or Bottom chip.
-	- Incorrect behavior: the chip says "Pick a color.", while its hex box says "Turn on One border for every graph to use this."
-	- Expected behavior: per design.md, a greyed row's tip starts with why.
-	- Reproduced: Yes, 20261201, in the window's code under the offscreen platform, with `border_all` and `back_all` off.
-	- Possible cause: `refresh()` never updates the chip's tip.
-	- Sweep: the chip is the only control in a row with a fixed tip.
-	- Estimated effort: Low
-	- Actual effort: Low
-	- Actual cause: as the possible cause says.
-	- Actual fix: `refresh()` sets the chip's tip to why the row is grayed, a blank line, then "Pick a color.", and back to "Pick a color." once it isn't. The why comes from `RowState.why`, which `Dialog::state` fills where it starts the row's tip.
-	- Branch: dec2-2026120116022506
-	- Commit: `a00be28`
-	- Test case: `bridge::tests::greyed_tips_start_with_why` (dg3pz), which turns every switch off and checks each tip in every grayed row starts with why. It failed on the Border, Top and Bottom chips with the fix taken out, and passes with it.
-		- Swept: every widget with a tip in a grayed row, by that test. Only the 3 chips were off.
-	- Closed reason: Done
-	- Acceptance signoff: Self-closed: its test failed before the fix and passes after.
-	- Closed: 20261202-170505
-
-- Code review 20261201 item 17: style-guide_ux.md disagrees with the window on its keys
-	- ID: 2026120116022517
-	- Type: Bug
-	- Status: Closed
-	- Closed reason: Done
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Low
-	- Opened: 20261201-160225
-	- Opened by: t00mietum
-	- Origin: `4774e27` (2026-11-28, Alt+C and Alt+O) and `e8fa552` (2026-11-28, search) changed the window and design.md but not the guide. Confirmed.
-	- Steps to reproduce: compare the guide's Buttons and Keyboard sections with design.md's Settings window section.
-	- Incorrect behavior: the guide says only Apply has an accelerator, and that Esc is Cancel even from inside a field. Its Keyboard section leaves out Ctrl+F and the search box's Up, Down, Enter and Esc.
-	- Expected behavior: the guide matches design.md, which has Alt+C, Alt+A and Alt+O, and the first Esc emptying the search box. The guide says a disagreement between it and the window is a bug.
-	- Reproduced: Yes, 20261201. The footer keys test passes with Alt+C and Alt+O.
-	- Sweep: grep for `Alt+` and `Esc` in the guide finds only those lines.
-	- Estimated effort: Low
-	- Progress log:
-		- The Buttons section now gives Alt+C, Alt+A and Alt+O, and the search box's Esc as the exception to Esc being Cancel. The Keyboard section has Ctrl+F and the search box's Up, Down, Enter and Esc.
-	- Actual fix: `project/style-guide_ux.md`, Buttons and Keyboard.
-	- Branch: dec2-2026120116022517
-	- Test case: none, a doc edit. Verified: the markdown check passed, and design.md's Settings window lines match it.
-	- Swept: grep for `Alt+` and `Esc` in the guide finds only the lines now changed.
-	- Acceptance signoff: Self-closed: mechanical doc fix to match design.md.
-	- Closed: 20261203-024600
-
-- Code review 20261201 item 18: The settings window's place file can go in the panel's current folder when HOME is empty or XDG_STATE_HOME is relative
-	- ID: 2026120116022518
-	- Type: Bug
-	- Status: Closed
-	- Closed reason: Done
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Low
-	- Opened: 20261201-160225
-	- Opened by: t00mietum
-	- Origin: `7f33404` (2026-11-29). That fix kept the file out of the current folder when neither variable is set, but not when one is empty or relative. A gap in an earlier fix. Confirmed.
-	- Steps to reproduce: start the window with `HOME=""` and no `XDG_STATE_HOME`, or with `XDG_STATE_HOME=rel/state`.
-	- Incorrect behavior: the path is relative, `.local/state/tukzmon/settings-window.shcl` or `rel/state/tukzmon/...`.
-	- Expected behavior: per the doc comment, nothing is written to the folder the panel started in. The XDG base directory spec says a relative value is ignored.
-	- Reproduced: Yes, 20261201, with a scratch test of `default_file` in each environment.
-	- Possible cause: `reopen.rs` checks only that the variables are set.
-	- Sweep: `keep.rs` and `config.rs` take relative values too, but fall back to the current folder on purpose.
-	- Actual cause: `reopen::default_file` checked only that the variables were set, and XDG_STATE_HOME that it wasn't empty.
-	- Estimated effort: Low
-	- Actual effort: Low
-	- Progress log:
-		- Verified: dg3rk failed on the old code, which gave `.local/state/tukzmon/settings-window.shcl` with an empty HOME, and passes now.
-	- Actual fix: `default_file` takes its folder from `tukzmon_core::xdg::base`, which takes only absolute paths, so it's None when neither XDG_STATE_HOME nor HOME is one. This is shared with 2026120217460321.
-	- Swept: `keep.rs` and `config.rs` use the same `xdg::base` now, under 2026120217460321, and ignore a relative value. They still fall back to `./tukzmon` when nothing is absolute, as before.
-	- Branch: dec2-2026120217460321
-	- Commit: bae0027
-	- Test case: `reopen::tests::never_in_the_current_folder` (dg3rk).
-	- Acceptance signoff: Self-closed: reproduced, its test failed before the fix and passes after.
-	- Closed: 20261202-180336
-
-- Code review 20261201 item 19: The direct install leaves its temp folder behind with a relative TMPDIR, and can't extract an rpm then
-	- ID: 2026120116022519
-	- Type: Bug
-	- Status: Closed
-	- Closed reason: Done
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Low
-	- Opened: 20261201-160225
-	- Opened by: t00mietum
-	- Related IDs: 2026110310450005
-	- Origin: `da69d45` (2026-11-10). Not seen before. Confirmed.
-	- Steps to reproduce: `TMPDIR=reltmp bash install.bash --yes`.
-	- Incorrect behavior: with a .deb it installs but leaves `reltmp/tukzmon-install.XXXXXX` with the package and the unpacked tree. With an rpm it fails with "couldn't extract", and the folder stays.
-	- Expected behavior: it installs, and removes its temp folder.
-	- Reproduced: Yes, 20261201, with a fake HOME and stand-in tools, once with a .deb and once with an rpm.
-	- Possible cause: the cleanup guard matches only an absolute path, and the rpm branch changes folder before it opens the relative package path.
-	- Sweep: `mktemp` is called once in `install.bash`.
-	- Estimated effort: Low
-	- Actual effort: Low
-	- Actual cause: mktemp keeps a relative TMPDIR relative. The cleanup guard takes only an absolute path, and the rpm extract changes folder before it opens the package.
-	- Actual fix: `install.bash` resolves TMPDIR to an absolute path before mktemp, and fails with a plain reason when it can't.
-	- Progress log:
-		- Verified: dg3pe failed on the old script, which left `reltmp/tukzmon-install.*` with a .deb, and said "couldn't extract" with an rpm. It passes now, with both.
-		- Verified: the quick gate's lint and test areas passed.
-	- Swept: `mktemp` is called once in `install.bash`. XDG_DATA_HOME can be relative too, which is 2026120216575366.
-	- Test case: `installer_relative_tmpdir` (dg3pe), in `cicd/tests/guards.bash`.
-	- Branch: dec2-2026120116022505
-	- Commit: ab9c4fa
-	- Acceptance signoff: Self-closed: intent clear, tests pass.
-	- Closed: 20261202-165739
-
-- Code review 20261201 item 20: `curl | bash` with no terminal reads its answer from the script itself, and exits 0 having done nothing
-	- ID: 2026120116022520
-	- Type: Bug
-	- Status: Closed
-	- Closed reason: Done
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Low
-	- Opened: 20261201-160225
-	- Opened by: t00mietum
-	- Related IDs: 2026110310450005
-	- Origin: the code is from `da69d45` (2026-11-10). The comment it breaks, "2 when there's nobody to ask ... with curl | bash the script itself is on stdin", is from `c51cec0` (2026-11-29). SilkTerm's `install.bash` has the same fault. Confirmed.
-	- Steps to reproduce: `cat install.bash | setsid -w bash`, with no `--yes`.
-	- Incorrect behavior: the question reads the blank line after `fi` from the script. It prints "Stopped. Nothing was touched." and exits 0, which a script reads as success.
-	- Expected behavior: it says there's no terminal to ask on and to run it with `--yes`, and exits 1, as `< /dev/null` already does (df4xb).
-	- Reproduced: Yes, 20261201, with a fake HOME and stand-in tools.
-	- Possible cause: the stdin fallback can't tell a script read from stdin from a person's answer.
-	- Sweep: the one question in `install.bash`. SilkTerm's copy belongs in its own backlog.
-	- Estimated effort: Low
-	- Actual effort: Low
-	- Actual cause: with no terminal, the question read stdin, which held the rest of the script.
-	- Actual fix: `install.bash` notes when bash reads the script from stdin, by `s` in `$-` on bash 4 and later, or an empty `BASH_SOURCE` with no `c` on bash 3.2. Then the question has nobody to ask, so it says to run it with `--yes`, and exits 1.
-	- Progress log:
-		- Verified: dg3pf failed on the old script, which said "Stopped. Nothing was touched." and exited 0, and passes now. `bash -s -- --yes` with the script on stdin still installs.
-		- Verified: the stdin test gave the same answer under bash 3.2.57 and bash 5, piped, with `-s`, from a file, with `-c` and from `<(...)`.
-		- Verified: the quick gate's lint and test areas passed.
-	- Swept: `fConfirm` is the one question in `install.bash`. SilkTerm's `install.bash` has the same fault, and belongs in its own backlog.
-	- Test case: `installer_script_on_stdin` (dg3pf), in `cicd/tests/guards.bash`.
-	- Branch: dec2-2026120116022505
-	- Commit: ab9c4fa
-	- Acceptance signoff: Self-closed: intent clear, tests pass.
-	- Closed: 20261202-165739
-
-- Code review 20261201 item 21: After `git gc`, every build reruns the settings build script and recompiles qt.cpp
-	- ID: 2026120116022521
-	- Type: Bug
-	- Status: Closed
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Low
-	- Opened: 20261201-160225
-	- Opened by: t00mietum
-	- Origin: `7ab490d` (2026-10-25). Earlier rounds read the build script and missed it. Confirmed.
-	- Steps to reproduce: run `git pack-refs --all`, or start in a fresh repo with no packed refs, then run `cargo build -p tukzmon-settings` twice with no edits.
-	- Incorrect behavior: cargo says the branch ref or `packed-refs` is missing, reruns the build script and recompiles `qt.cpp`, 10 to 12 s on every build, clippy and test call, until a commit writes a loose ref again.
-	- Expected behavior: a build with nothing changed does no work.
-	- Reproduced: Yes, 20261201, in a scratch repo.
-	- Possible cause: `settings/build.rs` prints `rerun-if-changed` for git paths that may not exist, and cargo treats a missing path as always stale.
-	- Sweep: `xfce/build.rs` has no git paths. `packed-refs` appears only in `settings/build.rs`.
-	- Estimated effort: Low
-	- Closed reason: Done
-	- Actual cause: `settings/build.rs` watched `packed-refs` and the branch's loose ref whether or not they were there, and cargo reruns a build script on every build while a watched path is missing.
-	- Actual fix: a missing git path is watched through the nearest folder above it inside the git dir, such as `refs/heads`, which a commit changes. It never watches the git dir itself.
-	- Actual effort: Low
-	- Verified: dg3ry failed on the old build script, which watched a missing `packed-refs` in a fresh repo, and passes after, with loose refs and with all packed. A second `cargo build -p tukzmon-settings` here was Fresh in 0.05 s. The quick gate's format, build, lint and cargo tests passed, and its pipeline tests passed on a rerun after an unrelated dg3n1 failure, filed as 2026120218205495.
-	- Decisions: while the branch's ref is packed, a commit on any branch reruns the build script once, since cargo watches the whole folder. That costs one rebuild per commit, against one on every build before.
-	- Swept: `xfce/build.rs` has no git paths, and `HEAD` always exists. Grep for `rerun-if-changed` across the build scripts found no other git path.
-	- Test case: `settings_build_watches_only_what_exists` (dg3ry) in `cicd/tests/guards.bash`. It builds the real `settings/build.rs` without the qt feature and runs it in a scratch repo.
-	- Branch: dec2-2026120116022510
-	- Commit: 0c5a5c4
-	- Acceptance signoff: Self-closed: dg3ry fails before and passes after.
-	- Closed: 20261202-182137
-
-- Code review 20261201 item 22: Test dfh2z fails when another run of the same test binary overlaps it
-	- ID: 2026120116022522
-	- Type: Bug
-	- Status: Closed
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Low
-	- Opened: 20261201-160225
-	- Opened by: t00mietum
-	- Origin: `ca4e6ee` (2026-11-19). Confirmed.
-	- Steps to reproduce: start 6 copies of the core test binary at once, each running only `remote::tests::stand_in_rustdesk_cm_seen`.
-	- Incorrect behavior: 14 of 18 runs failed at its `assert!(!after)`. A run alone passes.
-	- Expected behavior: it passes whatever else the user runs.
-	- Reproduced: Yes, 20261201.
-	- Possible cause: the stand-in's children run on a fixed display, :76, and the walk finds the other runs' children too, since builds of one commit share the binary's name.
-	- Sweep: df3p7 can pass on another run's child on :77, which hides a failure but never causes one. dfjwg follows only its own children.
-	- Estimated effort: Low
-	- Closed reason: Done
-	- Actual cause: the stand-in's child ran on the fixed display :76, and the probe's walk found other runs' children there too, since builds of one commit share the binary's name.
-	- Actual fix: `own_display` in the tests gives each run a display from its own process ID, and the odd one beside it, which no run uses, for the elsewhere check. dfh2z and df3p7 use it.
-	- Actual effort: Low
-	- Verified: 6 copies at once, 3 times over, failed 15 of 18 runs of dfh2z on the old code and 0 of 18 after. df3p7 passed 18 of 18 the same way. dg3rz failed with the display fixed at 76, 5 of 6, and passes after. The quick gate's format, build, lint and cargo tests passed, and its pipeline tests passed on a rerun after an unrelated dg3n1 failure, filed as 2026120218205495.
-	- Swept: df3p7 had the same fixed display, :77, and now uses its own. dfjwg follows only its own children, so its :74 stays.
-	- Test case: `remote::tests::stand_ins_pass_side_by_side` (dg3rz), which runs 6 copies of dfh2z and of df3p7 at once. dfh2z and df3p7 themselves are unchanged in what they assert.
-	- Branch: dec2-2026120116022510
-	- Commit: 930b219
-	- Acceptance signoff: Self-closed: dg3rz fails before and passes after.
-	- Closed: 20261202-182137
-
-- Code review 20261201 item 23: The arm64 box's check that its packages are back as found compares names only
-	- ID: 2026120116022523
-	- Type: Bug
-	- Status: Waiting on automated testing
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Low
-	- Opened: 20261201-160225
-	- Opened by: t00mietum
-	- Related IDs: 2026112909315898
-	- Origin: `47fe3c9` (2026-11-29). Confirmed that `dpkg-query -W` lists packages left with only their config files (4782 against 4557 installed on b23). Plausible on vmDebARM64, whose package state wasn't checked.
-	- Steps to reproduce: on the box, leave a package removed but not purged, or one the install would upgrade, and run the step.
-	- Incorrect behavior: a package that comes back installed from config-only, or a dependency the install upgraded, still reads "ok". The purge list also takes anything else installed on the box meanwhile.
-	- Expected behavior: the box ends with the same packages, versions and states it started with, or the step says it doesn't.
-	- Possible cause: `arm64-box.bash` lists names only, not status, architecture and version.
-	- Estimated effort: Low
-	- Actual cause: the before and after lists held package names only, and the purge list was every name new since before, whoever installed it.
-	- Actual fix: `arm64-box.bash` lists each package with its state, name and version, leaving out the ones dpkg knows of but that aren't there. apt's dry run of the install says what it adds. One that would upgrade or remove a package fails before the install. The put-back purges only what the dry run named, and removes rather than purges one that had only its config files, so it goes back to that.
-	- Decisions:
-		- A dry run that would upgrade or remove a package on the box fails the step before anything is installed, since a purge can't put that back. A box with pending upgrades of the plugin's depends fails until someone upgrades it.
-		- A package someone else installed during the step stays, and fails the check, rather than being purged.
-	- Test case: `arm64_box_puts_back_as_found` (dg3ny), with stand-ins for ssh, scp, apt-get and dpkg-query: a package back from config-only, an upgrade in the dry run, and a package someone else installed meanwhile.
-		- Verified: each of the 3 cases failed on the old `arm64-box.bash`, which said "back as found" in all 3, and passes now, in `--backlog-run-quick lint test`.
-	- Needs external testing: The same run as 2026120116022504's, on vmDebARM64. It checks the real dry run's `Inst` lines and dpkg's `db:Status-Abbrev` there.
-	- Branch: dec2-2026120116022504
-	- Commit: 781d603
-	- Actual effort: Low
-	- Swept: no other script lists or purges a box's packages. `install.bash` reads only tukzmon's own state, by `db:Status-Status`, by grep.
-
-- Code review 20261201 item 24: target-prune can't see the folders cargo's newer build layout makes
-	- ID: 2026120116022524
-	- Type: Bug
-	- Status: Closed
-	- Closed reason: Done
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Low
-	- Opened: 20261201-160225
-	- Opened by: t00mietum
-	- Related IDs: 2026112909315899
-	- Origin: `5ce37ee` (2026-11-29). Confirmed.
-	- Steps to reproduce: list what target-prune walks in today's `target/`.
-	- Incorrect behavior: the nightly keeps its units under `build/<pkg>/<hash>/fingerprint`, with no `.fingerprint` folder, so `container/target/asan` (1.1 GB), `container/target/miri` and `target/miri` are never looked at. A nightly bump leaves the old units for good, and once stable moves to this layout the prune removes nothing, with no warning.
-	- Expected behavior: units from an older toolchain are removed in either layout, or the prune warns about a folder it can't read.
-	- Reproduced: Yes, 20261201, with a dry run over the real tree's folder list.
-	- Possible cause: the find in `target-prune.bash` looks only for `.fingerprint`.
-	- Estimated effort: Low
-	- Actual effort: Low
-	- Actual cause: as above. Once the newer layout was read, the crates that -Zbuild-std builds for std, such as libc 0.2.189, were judged by our Cargo.lock, so they and every unit built on them would have gone.
-	- Actual fix: `target-prune.bash` finds profile folders in both layouts, reads a unit from `build/<package>/<hash>/fingerprint`, and removes that whole folder. A crate built with the `rustc-dep-of-std` feature skips the lockfile rule. A folder with a `.cargo-lock` and neither layout gets a warning line. The toolchain probe in `fTargetPrune` in `cicd.bash` reads both layouts.
-	- Progress log:
-		- A dry run over b23's `target/` found 36 units in the newer layout's folders: 4 shcl 2.0.0 units, which Cargo.lock no longer has, and 32 built on them. Before the std rule, it also listed std's own crates, and the units built on them.
-		- Verified: the cleanup of a quick gate run on b23 then removed those 36 units, about 135 MB, in 3 folders.
-		- Verified: dg3r2 fails on the old script, which found no profile folders, and with the std rule taken out, and passes now. dfzm4 still passes.
-	- Decisions:
-		- 20261202: A crate built with the `rustc-dep-of-std` feature is part of std, at a version from the toolchain's own lockfile, so only the toolchain rule applies to it.
-		- 20261202: The warning for a folder it can't read doesn't change the exit code.
-	- Swept: the only other reader of a fingerprint folder is the probe in `fTargetPrune`, now on both layouts (grep for `fingerprint` over the bash, Python and workflow files).
-	- Branch: dec2-2026120216575366
-	- Test case: `target_prune_new_layout` (dg3r2), in `cicd/tests/guards.bash`.
-	- Acceptance signoff: Self-closed: its test failed before the fix and passes after.
-	- Closed: 20261202-174700
-	- Commit: a69ac68
-
-- Code review 20261201 item 25: The test ID check skips an ID written in backticks on a Test case row
-	- ID: 2026120116022525
-	- Type: Bug
-	- Status: Closed
-	- Closed reason: Done
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Low
-	- Opened: 20261201-160225
-	- Opened by: t00mietum
-	- Origin: `f18b3d7` (2026-11-10). Confirmed.
-	- Steps to reproduce: add 2 items whose Test case row names an unknown ID, one as `` `zzzzz` `` and one bare, and run `test-ids.bash`.
-	- Incorrect behavior: only the bare one is reported.
-	- Expected behavior: both are.
-	- Reproduced: Yes, 20261201.
-	- Possible cause: the check drops every backticked span before it looks for IDs.
-	- Estimated effort: Low
-	- Actual effort: Low
-	- Actual cause: as above. The check drops spans in backticks since 2026111020033357, so a test name such as `narrow_gap_slide_depth` doesn't read as the ID "depth".
-	- Actual fix: a span in backticks is still dropped, unless it is one word 5 characters long, which is checked as an ID.
-	- Progress log:
-		- Verified: dezap, with rows naming `` `dek07` `` and `` `dek00` `` added, fails on the old script, which passed the unknown one, and passes now. `test-ids.bash check` passes on the tree.
-	- Decisions:
-		- 20261202: A test name in backticks that is one 5-letter word decoding to a sane time, such as `` `depth` ``, now reads as an ID. No row has one today.
-	- Swept: `fBacklog` in `test-ids.bash` is the only place that reads backlog text for IDs (grep for gsub on backticks in `cicd/`).
-	- Branch: dec2-2026120216575366
-	- Test case: `backlog_test_case_rows` (dezap), in `cicd/tests/guards.bash`.
-	- Acceptance signoff: Self-closed: its test failed before the fix and passes after.
-	- Closed: 20261202-174700
-	- Commit: 5ef8781
-
-- Code review 20261201 item 26: The GPU graph keeps an Intel GPU from going to sleep
-	- ID: 2026120116022526
-	- Type: Enhancement
-	- Status: Closed
-	- Closed reason: Done
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Low
-	- Opened: 20261201-160225
-	- Opened by: t00mietum
-	- Related IDs: 2026110709074426
-	- Origin: `025daed` (2026-11-09). The AMD fix for 2026110709074426, `cc56d5a`, came a day later and swept only the AMD reads. Plausible: the read of a suspended card was shown with a stand-in sysfs, and the wake was read in the kernel source, not seen on hardware.
-	- Requirements:
-		- An Intel card that's asleep reads as 0 without touching its counter, and an idle one gets the same rest the AMD path gives, as design.md says for NVIDIA and AMD.
-	- Progress log:
-		- 20261201: i915's `rc6_residency_ms` and xe's `idle_residency_ms` both wake the device on read and restart its autosuspend timer, in kernel 6.12. A read each second keeps the GPU awake.
-		- An Intel card's power files come from its `device` folder, the PCI device's own. Where `power/control` is `auto`, the GPU graph reads 0 without reading the RC6 count while `power/runtime_status` is `suspended`.
-		- It gets the AMD path's idle rest. After 5 s idle, the count isn't read for the autosuspend delay plus 5 s, or until the card sleeps.
-		- The first read after a sleep or a rest primes the count again and reads 0, so the graph has no gap.
-		- `design.md` Data sources on Linux, GPU, has it.
-		- Verified: dg3t4 passed, and failed with the asleep check taken out, with the idle rest taken out, with the 2% idle line taken out, and with the gap after a sleep put back. The gpu tests and the quick gate passed.
-		- Unverified on a real Intel card, since no box here has one.
-	- Estimated effort: Low
-	- Actual effort: Low
-	- Decisions:
-		- An Intel card counts as idle under 2% awake, rather than at 0 as NVIDIA and AMD do. The share is time out of RC6, and each read wakes the card for a moment, so an idle card never reads 0. 2% is a guess, not measured on a real card.
-		- The rest is the one `REST_UNTIL` the other paths share, through `rest_after_idle`.
-		- The count isn't read during a sleep or a rest, and the next read starts over, rather than spreading that stretch over one sample.
-	- Actual fix: `Intel::busy_at` checks `Power` before reading the RC6 count, and rests after `IDLE_FOR` under 2% awake. `intel_in` now gives the card's folder too.
-	- Branch: dec2-2026120116022526
-	- Test case: `gpu::tests::sleeping_intel_card_left_alone` (dg3t4), with stand-in sysfs files. It fails with the asleep check, the idle rest or the idle line taken out.
-		- Swept: every `Card::Intel` read, `intel_in` and its callers (`Card::find`, df3kx), `Intel::new` in df3kw and the fuzz test df4gx, and `design.md` for "Intel" and "amdgpu card that's asleep". Intel has no GPU memory read, so only the GPU graph reads it.
-	- Acceptance signoff: Self-closed 20261202: dg3t4's stand-in files stand in for an Intel card, as the issue asked.
-	- Closed: 20261202-185025
-
-- Code review 20261201 item 27: Remote session watching takes 6 to 12 ms a look on the panel's thread when a VNC or RDP port is in use by another user
-	- ID: 2026120116022527
-	- Type: Enhancement
-	- Status: Waiting on UAT
-		- It has an Against line: a RustDesk started since the last full read, with a peer on 21118 or 21117, is now seen at the next full read rather than at once.
-	- Target version: v1.0.0-beta.2
-	- Priority|Severity: Low
-	- Opened: 20261201-160225
-	- Opened by: t00mietum
-	- Origin: `419d793` (2026-11-09) and `5e793db` (2026-11-20). Confirmed by timing a release build at load 24.
-	- Requirements:
-		- A link on ports 5900-5999 or 3389 whose socket belongs to another user doesn't start a walk of the user's processes, since the sharers that own those sockets run as the user. NoMachine and RustDesk links stay as they are.
-		- The TCP tables are read only while the once-a-minute walk has found a socket-holding sharer or NoMachine's monitor.
-	- Progress log:
-		- 20261201: with Looking Glass's SPICE link up on 5999, a look took 6 to 12 ms, against 0.45 ms without. The TCP counters moved on 12 of 12 looks 5 s apart, so both tables were read every time, about 5.3 ms. This is correct by design.md, since a VM console's viewer doesn't count. Only the cost is the issue.
-		- 20261202: a VNC or RDP link reads all of this user's processes only when its socket is this user's (`Link::calls`). The TCP tables, and `/proc/net/snmp`, are read only while the last full read found a sharer that has its peer's socket open, or NoMachine's monitor (`Probe::tables`). The full read now comes before the tables are read, since what it finds says whether they are.
-		- 20261202: not timed on the real case, since no link on a VNC or RDP port was up on b23. With no such sharer running, a look reads neither table, so the 5.3 ms is gone. With an x11vnc up and waiting, a VM's link still reads the tables when the counters move, but no longer reads the processes.
-		- Verified 20261202: dg3te failed with the uid check taken out, and dg3tf and dfjwf failed with the tables read on every look. Both pass now, and the quick gate passed.
-	- Estimated effort: Low
-	- Actual effort: Low
-	- Decisions:
-		- A sharer started after the last full read is seen within a minute, as the second requirement implies. Before, a link on its port found it at once.
-		- When the processes can't be told apart by user, as when `/proc/self` can't be read, a look says Local, as the full read already did.
-	- Against: 2026111719090679's "The 21118 and 21117 links stay, as a reason to read the processes at once". They still do while the tables are read, which is only with a VNC or RDP sharer or NoMachine's monitor up. Following RustDesk between full reads covers a RustDesk found before.
-	- Actual fix: `Link` keeps the socket's uid from `/proc/net/tcp`, and `Probe::look` reads the tables only while `Probe::tables` is set by the last walk.
-	- Branch: dec2-2026120116022527
-	- Test case: `remote::tests::other_users_vnc_link_walks_nothing` (dg3te) and `remote::tests::tables_read_only_for_a_sharer_that_needs_them` (dg3tf).
-		- 20261202: dfjwf's step 25 asserted that a VNC link read all processes with only RustDesk running. It now asserts that no table is read then, and the walk count after it went from 4 to 3, as this item asks. df3p4 and df4gt now include the link's uid.
-		- Swept: `links_in` is the only reader of the TCP tables in `remote.rs`, and `Probe::look` the only place a link starts a walk. `Probe::viewed`'s callers are `Watch::session` and the stand-in tests dfh2z and df3p7. `lan.rs` reads sockets through sock_diag and isn't gated by sharers.
-	- Commit: c84a492
-
 - Code review 20261201 item 28: Randomize can roll I/O wait and System less than 10 apart
 	- ID: 2026120116022528
 	- Type: Enhancement
@@ -1097,6 +287,46 @@ Sorted per the notes in [Template](#template).
 		- Swept: every caller of `Dialog::apply` (the bridge's `apply`, which every save in `qt.cpp` goes through, and the tests), every user of `would_lose`, `moved_path` and `theme_problems`, the plugin's and the window's load paths, which already skip what they can't read, and `design.md` and README.md for the refusal.
 	- Acceptance signoff: Self-closed 20261029: dekm0 and the full run.
 	- Closed: 20261029-132000
+
+- Code review 20261201 item 1: After a theme color is changed and put back, then applied, the next theme color change in that window is never saved
+	- ID: 2026120116022501
+	- Type: Bug
+	- Status: Closed
+	- Closed reason: Done
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: High
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Related IDs: 2026103115231817, 2026110709074404, 2026110709074408
+	- Origin: the stale mark is from `f89e55e` (2026-10-23), in knobs `Model::write` and `Model::reset`. The loss is from `5351443` (2026-11-01), the fix for 2026103115231817, in `Dialog::apply`. Round 20261107 read `apply` and didn't see it. It's a gap in 2026110709074408, whose fix covered only the `own` store, and the fourth fault in how Apply merges. Confirmed.
+	- Steps to reproduce:
+		- Open the window on Default. Change CPU User, click its revert arrow, and press Apply.
+		- Change CPU Nice, or press Randomize, and press Apply or OK.
+		- Ticking Border or Background off and on, or picking a color equal to the theme's own, before the first Apply does the same.
+	- Incorrect behavior: the second change isn't written. The rows snap back to plain Default, and with OK the panel never gets the colors. Trying again fails the same way until the window is closed and reopened. After a change and its revert, Apply stays on with nothing to apply. With 2 windows, a reverted color in one drops the other's applied "*" colors at its Apply.
+	- Expected behavior: every "*" change is saved, and a color put back to the theme's value counts as no change, as design.md's Apply table says.
+	- Reproduced: Yes, 20261201, with scratch tests on the window's model, on Default and on Fire. A random sequence of theme edits lost changes on 6 of 60 seeds.
+		- 20261202: dg3kb, dg3kc and dg3kd fail at `c1df358` and pass now.
+	- Possible cause: knobs keeps `changed_on[theme]` after the theme's last "*" change goes, but saves no `kept` block for it. `apply` copies that mark into `saved`, so at the next Apply `carry` sees no difference and keeps the file's copy, which has no mark, and knobs then drops the new changes.
+	- Actual cause: as above. Also, a window that had applied a "*" color and then put it back took the theme's mark out of the file at Apply, so another window's "*" colors on the same theme were dropped. That one remained with the knobs half fixed. And when another window put back this window's applied "*" color, this window's next "*" color was dropped, since its mark looked unchanged and wasn't copied.
+	- Sweep: knobs `write` (the `same` branch), `reset` (the preset branch) and `load_docs`, and `carry` and `saved` in `Dialog::apply`. SilkTerm's knobs copy has the same 3 knobs sites.
+	- Estimated effort: Avg
+	- Actual effort: Avg
+	- Progress log:
+		- knobs drops a group's "*" mark with its last change, at the revert arrow and when a value is set back to the preset's own. A load marks a group only when it read a change.
+		- Apply sets the theme's mark whenever this window changed a "*" color on it, and drops a mark that's left with no change.
+		- `design.md` Settings window says a theme color put back is no change, and the Apply table has a row for it.
+		- Verified: dg3k9 and dg3ka fail without the knobs change and pass with it. dg3kc fails with the mark copied the old way, in each of its 3 cases. dg3kd passed 300 seeds. The quick gate's format, build, clippy and tests passed.
+	- Decisions:
+		- The mark goes when no member of the group has a change, rather than none on the pick in force, so a reset under a temporary preset keeps the changes it hides.
+		- Apply doesn't read the written file back into the window, as the review's fix note suggested. No case was found where that differs, over 400 seeds. dg3kd checks that the window's stores after Apply equal the file read back, so a case that would need it fails there.
+		- SilkTerm's knobs copy is left for SilkTerm, per the round's note.
+	- Actual fix: `Model::unmark_if_unchanged` in `knobs/src/lib.rs`, called by `write` and `reset`, and `load_docs` marks only when it read a value. `carry_marks` in `settings/src/dialog.rs` replaces `carry` for `changed_on`.
+	- Branch: dec2-2026120116022501
+	- Test case: knobs `tests::star_mark_goes_with_last_change` (dg3k9) and `star_marks_round_trip` (dg3ka), and `dialog::tests::theme_change_after_revert_saved` (dg3kb), `revert_keeps_other_windows_star` (dg3kc) and `theme_edits_apply_as_shown` (dg3kd).
+		- Swept: knobs `write`'s `same` branch, `reset`'s preset branch and `load_docs`, now fixed. `drop_changes`, a pick, and `Dialog::drop_theme_changes` already took the mark out with the changes. In `Dialog::apply`, `carry_theme` copies the window's mark with its changes, and `saved` comes from `fresh`, which dg3kd checks. Nothing else in core, settings or xfce writes `changes` or `changed_on`. SilkTerm's knobs copy has the same 3 sites, still unfixed.
+	- Acceptance signoff: Self-closed 20261202: the review's steps fail before the fix and pass after, and the sweep is answered.
+	- Closed: 20261202-153139
 
 - The pipeline prunes every project's docker build cache
 	- ID: 2026110311291910
@@ -1320,6 +550,35 @@ Sorted per the notes in [Template](#template).
 	- Branch: round-1109
 	- Test case: df31j
 	- Closed: 20261109-113915
+
+- Code review 20261201 item 7: Dogfood restarts the live panel even when the plugin didn't change, and there's no way to turn it off
+	- ID: 2026120116022507
+	- Type: Enhancement
+	- Status: Closed
+	- Closed reason: Done
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: High
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Origin: `f89e55e` (2026-10-23) and `69dae71` (2026-10-30). Not filed before. Confirmed: 2 installs of the same bytes gave 2 restarts.
+	- Requirements:
+		- `dev-install.bash` restarts the panel only when `libtukzmon.so` or `tukzmon.desktop` differs from the installed copy. The plugin finds `tukzmon-settings` again each time Properties opens, so a new one alone needs no restart.
+		- `cicd.bash` takes `--no-dogfood`, like `--no-demo` and `--no-publish`.
+		- `dogfood_tukzmon.bash` follows the same rule for the restart.
+	- Progress log:
+		- 20261201: the `--long` run restarted b23's panel at 10:16, while `libtukzmon.so` was unchanged since 2026-11-30 07:21 and only `tukzmon-settings` was rebuilt.
+		- 20261202: `dev-install.bash` and `dogfood_tukzmon` compare the new library and `.desktop` file with the installed ones before copying, and restart the panel only when one differs. Otherwise they say the panel isn't restarted. `cicd.bash --no-dogfood` takes the Dogfood step out of the plan and lists it under Off.
+		- Verified: dg3mr, dg3ms and dg3mq each failed on the old scripts and pass now. The quick gate's format, lint and test areas passed.
+	- Decisions:
+		- 20261202: High, per the user.
+		- With `--no-dogfood` the release build runs in the image, as in the backlog runs, since nothing on this box installs it.
+		- A first install with no panel item yet still restarts the panel, since the panel only scans its plugin folders at start.
+	- Estimated effort: Low
+	- Test case: `dev_install_restarts_on_change` (dg3mr), `dogfood_restarts_on_change` (dg3ms) and `no_dogfood_flag` (dg3mq), in `cicd/tests/guards.bash`.
+		- Swept: `dev-install.bash` and `dogfood_tukzmon.bash` are the only scripts that restart the panel. `install.bash` restarts it after each install, which a person runs for a new release, so it was left alone.
+	- Branch: dec2-2026120116022507
+	- Acceptance signoff: Self-closed: intent clear, tests pass.
+	- Closed: 20261202-155900
 
 - Test options in settings: horizontal and vertical blur radius
 	- ID: 2026111913545113
@@ -3373,6 +2632,125 @@ Sorted per the notes in [Template](#template).
 		- It was OK'd as proposed. `design.md` now lists it as settled.
 	- Test case: None, since it was a question about the code layout.
 	- Closed: 20261019-162817
+
+- Code review 20261201 item 2: The Publish step commits and pushes Cargo.lock edits the run didn't make, without their Cargo.toml
+	- ID: 2026120116022502
+	- Type: Bug
+	- Status: Closed
+	- Closed reason: Done
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Avg
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Related IDs: 2026112911490359
+	- Origin: `8b1c952` (2026-11-29), new code no round has seen. It breaks 2026112911490359's requirement, "never another session's edits". Confirmed.
+	- Steps to reproduce: leave an uncommitted `Cargo.toml` edit and start a default run, whose build rewrites `Cargo.lock`. Or edit `Cargo.lock` from another session while a `--long` run is in Miri.
+	- Incorrect behavior: Publish commits and pushes `Cargo.lock` alone. The pushed lockfile doesn't match the pushed manifest, so every `--locked` build fails on it. A file Format fixed early in a `--long` run is committed with whatever was typed into it in the hours since.
+	- Expected behavior: only bytes the run wrote are committed, and a lockfile only with its manifest.
+	- Reproduced: Yes, 20261201, both cases, on a copy of the repo with the step's functions.
+	- Possible cause: `fPublishPaths` gives `Cargo.lock` to every step by its default arm, including Miri, Nix, the arm64 box, Profiler and Dogfood, which never write it. A file counts as the run's when it matched HEAD before the step and differs after, and the commit takes the working tree as it is at Publish.
+	- Sweep: the default arm reaches 15 step functions.
+	- Actual cause: as above. A file counted as the run's by whether it matched HEAD before the step, with no record of what the step wrote, and no check on the manifests.
+	- Actual fix: only Build, the run's first cargo build, may claim `Cargo.lock`, and not while a `Cargo.toml` has edits that aren't committed. Each step records the blob hash of what it wrote, and Publish leaves out any file that no longer has those bytes, with a line saying so. A later step may change a file the run already changed, while it still has the run's bytes.
+	- Progress log:
+		- Verified: dg3nc failed on the old code (Lint gave `Cargo.lock`), and passes now. It failed with each part taken out on its own: the hash check at Publish, the manifest check, and the check that a file an earlier step changed is still the run's. dfz63 still passes. The quick gate's format, lint and test areas passed.
+	- Decisions:
+		- Demo no longer claims `Cargo.lock`, since Build resolved it earlier in the same run.
+		- Publish compares hashes, then commits the tree with `--only`. An edit made after the hash check and before the commit still goes in. Committing the recorded blobs through a separate index would close that, but skips the commit hooks, so it wasn't done.
+		- A `Cargo.toml` with edits before or after Build keeps the lock out of Publish, even if that edit is committed before Publish runs.
+	- Estimated effort: Avg
+	- Test case: `publish_takes_only_what_the_run_wrote` (dg3nc), in `cicd/tests/guards.bash`. It checks every `fStep` function in `cicd.bash`: only Build gives `Cargo.lock`, and only Format, Build and Demo give any path.
+		- Swept: the 15 step functions the default arm reached, by that check over every `fStep` function, so a new step gets nothing to publish until it's named.
+	- Branch: dec2-2026120116022502
+	- Acceptance signoff: Self-closed: intent clear, test fails before and passes after.
+	- Closed: 20261202-162341
+
+- Code review 20261201 item 3: Remote sync unstages whatever was staged
+	- ID: 2026120116022503
+	- Type: Bug
+	- Status: Closed
+	- Closed reason: Done
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Avg
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Origin: `ff4610a` (2026-10-25), with the merge path from `41dcb8c` (2026-11-29). Round 20261107 decided only against the empty-stash race, so this is new ground. Confirmed.
+	- Steps to reproduce: stage an edit, then start a run while upstream is ahead.
+	- Incorrect behavior: the staged edit comes back unstaged. Nothing is lost, but the next commit of only what's staged commits something else.
+	- Expected behavior: the index is as it was.
+	- Reproduced: Yes, 20261201, on a scratch repo.
+	- Possible cause: `git stash pop` without `--index` in `fStepSync`, which runs in every run that's behind upstream, and again inside Publish.
+	- Sweep: no other stash in the pipeline, by grep.
+	- Actual cause: as above. The pop put the edits back in the tree but not in the index.
+	- Actual fix: `fStepSync` pops with `--index`. When upstream changed lines near a staged edit, git can't put the index back and touches nothing, so a plain pop brings the edits back unstaged, with a warning.
+	- Progress log:
+		- Verified: dg3nd failed on the old `fStepSync` ("the index after: M g ?? new.txt") and passes now. It failed with the plain-pop fallback taken out. dfz1s still passes. The quick gate's format, lint and test areas passed.
+	- Decisions:
+		- When `--index` can't apply, the edits come back unstaged with a warning rather than the run stopping, since nothing is lost and a plain pop was the old behavior.
+	- Estimated effort: Low
+	- Test case: `sync_keeps_what_was_staged` (dg3nd), in `cicd/tests/guards.bash`.
+		- Swept: `git stash` appears only in `fStepSync` in `cicd/`, `utility/` and the hooks, by grep. Publish calls the same function.
+	- Branch: dec2-2026120116022502
+	- Acceptance signoff: Self-closed: intent clear, test fails before and passes after.
+	- Closed: 20261202-162330
+
+- Code review 20261201 item 4: The arm64 box step installs an old arm64 package when this run built none
+	- ID: 2026120116022504
+	- Type: Bug
+	- Status: Closed
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Avg
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Related IDs: 2026112909315898
+	- Origin: `47fe3c9` (2026-11-29), new code. Confirmed.
+	- Steps to reproduce: run with `--no-container`, or with docker down or the image failing, on a box with no arm64 cross compiler, such as b23.
+	- Incorrect behavior: the arm64 release build and packages skip with a warning, then the box step installs whatever arm64 `.deb` is left in `cicd/artifacts/packages` and passes.
+	- Expected behavior: a SKIP when this run made no arm64 package.
+	- Reproduced: Yes, 20261201. With a 5-day-old `.deb` in place, the step passed and installed it.
+	- Possible cause: the step takes the newest matching file in the package folder. This run's sums file may list another.
+	- Sweep: no other reader of `PACKAGE_DIR`, by grep.
+	- Estimated effort: Low
+	- Actual cause: the step installed whatever arm64 `.deb` of the version was in the package folder, whether or not this run made it.
+	- Actual fix: `fStepArm64Box` takes the `.deb` only when the sums file in this run's own packages work folder lists it, and its sum matches the copy in the package folder. With no such line it skips, or fails a hands-off run. A copy whose sum differs fails.
+	- Decisions:
+		- The proof is the sums file the Packages step writes in its work folder under the run's temp folder, rather than the file's mtime, since a build's identity is its bytes. The image shares that folder with the host.
+	- Test case: `arm64_box_skips_or_fails` (dfzk3), now with an old `.deb` and no sums line, and a `.deb` whose sum differs.
+		- Verified: dfzk3 failed on the old `cicd.bash` ("a .deb this run didn't make went on the box") and passes now, in `--backlog-run-quick lint test`.
+	- Swept: `PACKAGE_DIR` has no other reader that installs a file, by grep. The Packages step already warns on a package its sums don't list.
+	- Needs external testing: No
+	- Branch: dec2-2026120116022504
+	- Commit: 781d603
+	- Actual effort: Low
+	- Closed reason: Done
+	- Verified: 20261202, `cicd/cicd.bash --backlog-run-full` on dec2 `c6f6d05` passed the arm64 box step on vmDebARM64. It installed this run's .deb (build dg3tx), found no upgrade or removal in the dry run, and ended back as found. dfzk3 and dg3ny passed in the same run.
+
+- Code review 20261201 item 6: A click in a number box that has the focus selects all of it, after its arrows or the search box's clear button were used
+	- ID: 2026120116022506
+	- Type: Bug
+	- Status: Closed
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Avg
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Origin: `7ab688b` (2026-11-28), new since the last round. Confirmed.
+	- Steps to reproduce: with the focus elsewhere, click a number box's up arrow, such as Width px, then click in its text before a digit. Or click the search box's clear button, type, then click in the text.
+	- Incorrect behavior: the whole value is selected, so the next key replaces it.
+	- Expected behavior: per design.md, a click in a box that has the focus already places the caret.
+	- Reproduced: Yes, 20261201, in the window's code under the offscreen platform. A tab into the box, then the same click, placed the caret.
+	- Possible cause: `SelectOnClick` arms on a focus-in by mouse and disarms only on a press in the line edit. The arrow press goes to the spin box and the clear press to a child button, so it stays armed until the next click in the text.
+	- Sweep: every number box and the picker's 5 boxes for the arrows, and the search box for the clear button. The hex and text boxes have no children.
+	- Estimated effort: Low
+	- Actual effort: Low
+	- Actual cause: as the possible cause says.
+	- Actual fix: `SelectOnClick` in `settings/src/qt.cpp` stays armed after a focus-in by mouse only when that same press reaches the line edit. A press on the box itself, such as on an arrow, disarms it at once.
+	- Branch: dec2-2026120116022506
+	- Commit: `820a8c7`, and its test hook lint fix in `a00be28`
+	- Test case: `bridge::tests::click_after_arrow_places_caret` (dg3px). It failed with the fix taken out, with the search box and Width px both selecting all, and passes with it. dfxv2 still passes.
+		- Swept: every `SelectOnClick::on` call (the picker's hex and 5 boxes, the search box, every number box, every text and hex box). They share the one class, so the fix covers each.
+	- Closed reason: Done
+	- Acceptance signoff: Self-closed: its test failed before the fix and passes after.
+	- Closed: 20261202-170505
 
 - The Nix package build fails to compile core's lan.rs tests
 	- ID: 2026112919211071
@@ -8115,6 +7493,598 @@ Sorted per the notes in [Template](#template).
 	- Test case: None, since it's a recording. The gif and the video were checked frame by frame.
 	- Closed: 20261106-182817
 
+- Test dg3n1 fails on a loaded box, since its stand-in spins for 2 s of wall time rather than CPU time
+	- ID: 2026120218205495
+	- Type: Bug
+	- Status: Closed
+	- Closed reason: Done
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261202-182054
+	- Opened by:
+	- Related IDs: 2026120116022508
+	- Steps to reproduce: run the quick gate's test area at a load near or over the core count.
+	- Incorrect behavior: dg3n1 fails with "the stand-in's CPU time isn't counted", and the time line reads CPU 0m 00s.
+	- Expected behavior: it passes at any load.
+	- Reproduced: 20261202, once in the quick gate at a load of about 50 on 32 cores. A rerun of guards.bash alone at the same load passed.
+	- Possible cause: the stand-in cargo spins until `SECONDS` moves 2 on, so under nice 19 on a busy box it can get less than 1 s of CPU, which the assert wants.
+	- Actual cause: as above. Reproduced 3 of 3, with the test at nice 19 pinned to 2 cores beside 6 busy loops: the time line read CPU 0m 00s after 5 s.
+	- Actual fix: the stand-in spins until its own CPU time in `/proc/<pid>/stat` passes 1.05 s, rather than for 2 s of wall time. The test's limit is 5 minutes rather than 1, for a starved box.
+	- Estimated effort: Low
+	- Actual effort: Low
+	- Progress log:
+		- Verified: on the same loaded cores, it failed 3 of 3 before and passed 3 of 3 after, in 1 to 195 s. Alone it takes about 1 s. dexn3, dfsfv, df39n and dg3n0 still pass.
+	- Decisions:
+		- Spin to a CPU target rather than loosen the assert, so the test still shows the CPU time is counted.
+	- Branch: dec2-2026120116022508-fix
+	- Commit: 796dcef
+	- Test case: dg3n1 itself, run under load as above.
+		- Swept: no other test in `cicd/tests/` spins on `SECONDS` to burn CPU.
+	- Acceptance signoff: Self-closed: reproduced, and passes under the same load.
+	- Closed: 20261202-184246
+
+- The plugin and the settings window take a relative XDG_DATA_HOME and XDG_CONFIG_HOME
+	- ID: 2026120217460321
+	- Type: Bug
+	- Status: Closed
+	- Closed reason: Done
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261202-174603
+	- Opened by: t00mietum
+	- Related IDs: 2026120216575366
+	- Steps to reproduce: start the panel or `tukzmon-settings` with `XDG_CONFIG_HOME=rel` or `XDG_DATA_HOME=rel/share`.
+	- Incorrect behavior: `config::config_dir` and `keep::data_dir` in `core/` use the relative path as given, so settings and history are read and written under the process's current folder.
+	- Expected behavior: a relative value is ignored, and `~/.config` or `~/.local/share` is used, as the XDG spec says. The bash installers do this since 2026120216575366.
+	- Reproduced: Yes, 20261202, with dg3rj on the old code, which read `rel/tukzmon`.
+	- Actual cause: `config::config_dir` and `keep::data_dir` checked only that the variables were set and not empty.
+	- Estimated effort: Low
+	- Actual effort: Low
+	- Progress log:
+		- Verified: dg3rj failed on the old code and passes now.
+	- Decisions:
+		- 20261202: A relative or empty HOME doesn't count either, since it puts files under the current folder too. With no absolute folder at all, both still fall back to `./tukzmon`, as before.
+	- Actual fix: the new `xdg::base` in `core/src/xdg.rs` takes the variable only when it's an absolute path, else `$HOME/<default>` only when HOME is one. `config::config_dir`, `keep::data_dir` and `reopen::default_file` use it.
+	- Swept: every `var_os` and `env::var` read in the Rust code. The 3 above are the only XDG base folder reads, and the C++ has no `getenv`.
+	- Branch: dec2-2026120217460321
+	- Commit: bae0027
+	- Test case: `xdg::tests::only_absolute_folders_count` (dg3rh), `xdg::tests::config_and_data_ignore_relative` (dg3rj).
+	- Acceptance signoff: Self-closed: intent clear, its test failed before the fix and passes after.
+	- Closed: 20261202-180336
+
+- The direct install takes a relative XDG_DATA_HOME, and installs under the current folder
+	- ID: 2026120216575366
+	- Type: Bug
+	- Status: Closed
+	- Closed reason: Done
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261202-165753
+	- Opened by: t00mietum
+	- Related IDs: 2026120116022519
+	- Steps to reproduce: `XDG_DATA_HOME=x/share bash install.bash --yes`.
+	- Incorrect behavior: it puts the plugin under `x/` in the current folder, where the panel never looks.
+	- Expected behavior: it ignores a relative XDG_DATA_HOME and uses `~/.local/share`, as the XDG spec says.
+	- Reproduced: No. Found by reading, while fixing the relative TMPDIR.
+	- Estimated effort: Low
+	- Actual effort: Low
+	- Actual cause: the scripts used XDG_DATA_HOME as given, so a relative one was read from the current folder, or from the repo in `dev-install.bash`, which changes to it first.
+	- Actual fix: `install.bash` ignores a relative XDG_DATA_HOME and uses `~/.local/share`, through `fDataHome`, for the user install and for the system install's note about a user copy. `dev-install.bash` and `dogfood_tukzmon.bash` do the same.
+	- Progress log:
+		- Verified: dg3r3 failed on the old `install.bash`, which installed to `x/lib64/...` and `x/share/...` under the current folder, and passes now. dfjx7 and deqvr, each with a relative XDG_DATA_HOME run added, failed on the old `dogfood_tukzmon.bash` and `dev-install.bash` and pass now.
+	- Decisions:
+		- 20261202: A value that doesn't start with `/` is relative, and is ignored with no message, as the spec says.
+	- Swept: every read of XDG_DATA_HOME in a bash script: `install.bash` (2), `utility/dev-install.bash` and `utility/dogfood_tukzmon.bash`. The cicd and Nix scripts set it to an absolute path. `keep::data_dir` and `config::config_dir` in `core/` take a relative value too, which is 2026120217460321.
+	- Branch: dec2-2026120216575366
+	- Test case: `installer_relative_data_home` (dg3r3), and the relative XDG_DATA_HOME runs in `dogfood_installs_synced` (dfjx7) and `dev_install_copies_build` (deqvr), in `cicd/tests/guards.bash`.
+	- Acceptance signoff: Self-closed: intent clear, its tests failed before the fix and pass after.
+	- Closed: 20261202-174700
+	- Commit: 35b6096
+
+- Code review 20261201 item 9: 13 width tips on the Graphs tab show `it\'s` with the backslash
+	- ID: 2026120116022509
+	- Type: Bug
+	- Status: Closed
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Origin: `35a956e` (2026-11-17). New. Confirmed.
+	- Steps to reproduce: hover a width box on the Graphs tab.
+	- Incorrect behavior: `On a vertical panel it\'s how tall.`
+	- Expected behavior: "it's".
+	- Reproduced: Yes, 20261201, from the tips the spec gives the window.
+	- Possible cause: in a double-quoted shcl string, `\'` keeps its backslash.
+	- Sweep: only these 13 rows, by grep of every `.shcl` file. A spec test that refuses a backslash in labels and tips, beside `no_comma_splits` (debhh), would keep it from coming back.
+	- Estimated effort: Low
+	- Actual effort: Low
+	- Actual cause: as the possible cause says.
+	- Actual fix: the 13 tips in `core/src/settings.shcl` say "it's".
+	- Branch: dec2-2026120116022506
+	- Commit: `ca3a5fb`
+	- Test case: `config::tests::no_escapes_kept` (dg3pw), which refuses a backslash in any tab label, row label, tip, option label or alias in the spec. It failed on `cpu_width` before the fix and passes after.
+		- Swept: every tracked `.shcl` file has no other backslash.
+	- Closed reason: Done
+	- Acceptance signoff: Self-closed: mechanical.
+	- Closed: 20261202-170505
+
+- Code review 20261201 item 10: Blur radius values above 2 at scale 2 all draw the same, so the radius isn't in logical pixels
+	- ID: 2026120116022510
+	- Type: Bug
+	- Status: Closed
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Related IDs: 2026111913545113
+	- Origin: `832d2ab` (2026-11-19). It breaks 2026111913545113's decision, "The radius is in logical pixels, like Border px, so a scale 2 screen blurs twice as far", which design.md also has. Confirmed.
+	- Steps to reproduce: draw at scale 2 with Blur radius 2, 3 and 4.
+	- Incorrect behavior: all 3 give the same pixels. At scale 3, every value from about 1.34 up is the same.
+	- Expected behavior: each value in the 0 to 4 range blurs further than the one below it, at any scale.
+	- Reproduced: Yes, 20261201, with a scratch render test.
+	- Possible cause: `MOST_BLUR` caps the radius after it's multiplied by the scale (`render.rs`, `blur_taps`).
+	- Sweep: no other cap applies after the scale, by grep for `scale` in border, hover line and tiles.
+	- Estimated effort: Low
+	- Closed reason: Done
+	- Actual cause: `blur_taps` capped the radius at `MOST_BLUR` after the scale multiplied it, so the cap was in device pixels.
+	- Actual fix: `blur_taps` takes the logical radius and the scale, caps the logical radius, then scales it. `MOST_BLUR` is 4 logical pixels, the top of the setting's range.
+	- Actual effort: Low
+	- Verified: dg3rx failed with the old cap order, at scale 2 with 2 and 2.5 drawing the same, and passes after. dfh88, dfh89 and dfxrt pass unchanged. The quick gate's format, build, lint and cargo tests passed, and its pipeline tests passed on a rerun after an unrelated dg3n1 failure, filed as 2026120218205495.
+	- Decisions: dg3rx is skipped under Miri, since its 28 draws are slow there and dfh89 runs the same blur code. A radius past the top of the range draws as the top does, as before.
+	- Swept: the other caps that use the scale, the border's and the hover edge's in `lib.rs`, `render.rs` and `graphs.rs`, are fits to the widget's size rather than caps on a setting.
+	- Test case: `render::tests::blur_radius_is_logical_at_every_scale` (dg3rx), at scales 1 to 3 over 0 to 4 in steps of 0.5.
+	- Branch: dec2-2026120116022510
+	- Commit: 72e0fab
+	- Acceptance signoff: Self-closed: dg3rx fails before and passes after, and the fix restores a recorded decision.
+	- Closed: 20261202-182137
+
+- Code review 20261201 item 11: "Highest" in the tips can name a value up to an hour older than the max age
+	- ID: 2026120116022511
+	- Type: Bug
+	- Status: Closed
+		- It departs from the wording by up to one bucket at the oldest end, per Decisions.
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Related IDs: 2026111623513500
+	- Origin: `f36d6de` (2026-11-17). It falls short of 2026111623513500, "The highest is over the history kept, so it goes back to the max age", which design.md also says. Confirmed.
+	- Steps to reproduce: set Max age to 10 minutes, have a spike 50 minutes ago in the same clock hour, and let a save trim.
+	- Incorrect behavior: the tip gives 0.9 while the most in the kept history is 0.1, and that survives a restart.
+	- Expected behavior: the highest covers only the history kept.
+	- Reproduced: Yes, 20261201, with a scratch history test.
+	- Possible cause: `History::highest` reads only the coarsest tier, and trim keeps the hour bucket that spans the cut, with its older samples in its max.
+	- Sweep: the coarsest tier is read only here and as `tier_for`'s fallback.
+	- Estimated effort: Low
+	- Closed reason: Done
+	- Actual cause: as the possible cause says.
+	- Actual effort: Low
+	- Actual fix: `History::highest` in `core/src/history.rs` reads each stretch from the finest tier that has it, and stops at the first tier that reaches back to the history's start.
+	- Decisions:
+		- It departs from the wording by one bucket. The oldest bucket of the finest tier that reaches back to the max age can have a sample from shortly before it: 0.25 s for a max age under 34 minutes, 2 s under 3 hours, 30 s under 3 days, 5 minutes under 90 days, and an hour past that. Telling them apart would take a second copy of the highest, which 2026111623513500 decided against.
+	- Branch: dec2-2026120116022511
+	- Test case: `history::tests::highest_stops_at_trim` (dg3qc), at max ages of 10 minutes, 2 hours and 2 days, and read back. It fails with the coarsest tier read alone. dfejh and dfejk still pass.
+		- Swept: `History::highest` is the only reader of the highest. `tier_for`'s coarsest fallback is for a time before every tier, and the drawing's oldest column reads the same finest tier that reaches the cut, so it's off by the same one bucket at most.
+	- Acceptance signoff: Self-closed: dg3qc failed before the fix and passes after.
+	- Closed: 20261202-173140
+	- Commit: 4853756
+
+- Code review 20261201 item 12: A clock set far forward while the panel runs fills the hour tier with every skipped hour, and the memory stays until a restart
+	- ID: 2026120116022512
+	- Type: Bug
+	- Status: Closed
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Related IDs: 2026103115231801
+	- Origin: `f89e55e` (2026-10-23), the unbounded hour tier, reached through `9d05f13` (2026-11-01), where graph time follows a clock set forward. A gap in 2026103115231801's fix, which capped only the finite tiers. Confirmed.
+	- Steps to reproduce: set the clock forward to 2100 while the panel runs.
+	- Incorrect behavior: one 3-series graph's history grows from 1.8 KB to 36 MB, memory rises by about 42 MB, and that read stalls 24 ms. The trim shrinks the saved history, but the memory stays, about 300 MB for 7 graphs.
+	- Expected behavior: memory stays bounded, since all that time is past the max age.
+	- Reproduced: Yes, 20261201, with a scratch test that shifts the wall clock.
+	- Possible cause: the hour tier's cap is `i64::MAX`, so `Tier::add` never takes its clear path and pushes every bucket in the gap. A `VecDeque` keeps its capacity after the trim.
+	- Sweep: only the last tier has no cap. `History::add` has one caller outside tests, `Graph::sample`.
+	- Estimated effort: Low
+	- Closed reason: Done
+	- Actual cause: as the possible cause says.
+	- Actual effort: Low
+	- Decisions:
+		- The hour tier is capped by the max age as each sample goes in, rather than given a fixed cap, since history kept for years is a setting. The finite tiers keep their own caps, so what's drawn between saves doesn't change.
+		- A trim also gives back a tier's spare room once it's under a quarter used, so a shorter max age frees the memory too.
+	- Actual fix: `History::add_within`, which `Graph::sample` calls with the max age, and `Tier::fit`, called from `History::trim`, in `core/src/history.rs`.
+	- Branch: dec2-2026120116022511
+	- Test case: `tests::clock_years_ahead_stays_small` (dg3qd) moves a graph's wall clock 74 years on, and `history::tests::forever_tier_bounded` (dg3qe) checks the hour tier's length and room, and the room after a trim. dg3qd failed at 36 MB and dg3qe at 648685 buckets before the fix, and dg3qe's trim half failed without `Tier::fit`.
+		- Swept: the hour tier is the only one without a cap. `Graph::sample` is the only caller of `History::add` outside tests and examples, and now calls `add_within`. The soak test and the profiler go through `Graph::sample`, and the fuzz test adds with `add`, kept forever, as before.
+	- Acceptance signoff: Self-closed: dg3qd and dg3qe failed before the fix and pass after.
+	- Closed: 20261202-173159
+	- Commit: c11a8d5
+
+- Code review 20261201 item 13: A graph shown again takes its history from the file, not from the copy kept in memory
+	- ID: 2026120116022513
+	- Type: Bug
+	- Status: Closed
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Origin: `9b0535f` (2026-10-30) kept hidden graphs' sections in memory but left `0bc1224`'s re-show path reading the file. Not seen before. Confirmed.
+	- Steps to reproduce: with Keep across restarts on, hide a graph while saves are failing, such as on a full disk, then show it again.
+	- Incorrect behavior: the graph comes back empty, or with the older copy in the file. The next save writes that over the section that was kept in memory.
+	- Expected behavior: the graph gets back the history it had.
+	- Reproduced: Yes, 20261201, with a scratch test standing in a missing file for the failed save.
+	- Possible cause: `Graphs::set_look` adopts added graphs from `keep::read` and ignores `self.kept`.
+	- Sweep: `Graphs::load` and `Graph::adopt` are the other restore paths, and both mean to read the file.
+	- Estimated effort: Low
+	- Closed reason: Done
+	- Actual cause: as the possible cause says.
+	- Actual effort: Low
+	- Decisions:
+		- Once a load has run, a graph shown again adopts from the sections kept in memory, which are as new as the file or newer. Before any load, as with history newly turned on, it reads the file. With no history path it starts empty, as before.
+		- A section a shown graph adopts leaves the kept list, as `Graphs::load` leaves it, so a save writes only the graph's own copy.
+	- Actual fix: `Graphs::set_look` in `core/src/graphs.rs`.
+	- Branch: dec2-2026120116022511
+	- Test case: `graphs::tests::reshown_takes_kept_history` (dg3qf), with the file's older copy and with no file. It failed with the file read as before. dedq4 and denb8 still pass.
+		- Swept: `Graphs::load` and `Graph::adopt` read the file by design. The plugin's `show` is the only caller of `Graphs::set_look` with a path, and turning history on still loads through `load_history`.
+	- Acceptance signoff: Self-closed: dg3qf failed before the fix and passes after.
+	- Closed: 20261202-173159
+	- Commit: a7a5bee
+
+- Code review 20261201 item 14: After the theme's revert arrow or Delete theme, the live graphs draw Custom's colors while the rows show Default's
+	- ID: 2026120116022514
+	- Type: Bug
+	- Status: Closed
+	- Closed reason: Done
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Origin: `Look::from_model` reads no theme line plus Custom colors as Custom (`2dfcf39`, 2026-10-24). The window reaches that state through `Dialog::reset` (`f89e55e`) and `delete_theme` (`6a78316`). Not seen before. Confirmed.
+	- Steps to reproduce: pick Custom, set System to `#c50114`, pick Fire, then click the Name revert arrow. Or pick Custom, change a color, Save as, then Delete.
+	- Incorrect behavior: the dropdown and rows say Default, but the graph list's live graphs draw Custom's colors. After Apply, everything is Default.
+	- Expected behavior: the live graphs show what Apply will save.
+	- Reproduced: Yes, 20261201, with scratch tests on the window's model.
+		- 20261202: dg3kf fails at `c1df358`, and with either of the 2 calls taken out, and passes now.
+	- Possible cause: resetting the theme drops the stored pick while Custom's colors stay in the own store. `apply` names the theme again, but `reset` and `delete_theme` don't.
+	- Actual cause: as above.
+	- Sweep: `reset` and `delete_theme` are the only paths that drop the theme pick. `pick_close` restores a whole snapshot.
+	- Estimated effort: Low
+	- Actual effort: Low
+	- Progress log:
+		- The theme's revert arrow and Delete name the theme they leave, as Apply does, so the graphs draw the colors the rows show.
+		- Verified: dg3kf fails before and passes after, and dg3kd checks the graphs against the file read back over random theme edits.
+	- Decisions:
+		- `Dialog::reset` names the theme after any reset, since it does nothing while a theme is named.
+	- Actual fix: `config::name_the_theme` after the reset in `Dialog::reset` and `delete_theme`.
+	- Branch: dec2-2026120116022501
+	- Test case: `dialog::tests::theme_reset_draws_what_rows_show` (dg3kf), and `theme_edits_apply_as_shown` (dg3kd).
+		- Swept: `model.reset` and `own.remove` in `settings/src` are called only from `Dialog::reset` and `delete_theme`. `bridge.rs` resets through `Dialog::reset`.
+	- Acceptance signoff: Self-closed 20261202: the review's steps fail before the fix and pass after.
+	- Closed: 20261202-153139
+
+- Code review 20261201 item 15: Theme names and paths in message boxes are read as rich text
+	- ID: 2026120116022515
+	- Type: Bug
+	- Status: Closed
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Origin: `askDelete` from `6a78316` (2026-10-24), `failed` from `b68d4ab` (2026-11-09), and `say_unreadable`. Not seen before. Confirmed.
+	- Steps to reproduce: Save as a theme named `<u>Mine</u>`, then press Delete.
+	- Incorrect behavior: the question shows "Mine" underlined. A name such as `<img src=x.png>` becomes an image tag and the name is gone from the text.
+	- Expected behavior: per the style guide's Message boxes rule, the box names the thing as it was typed.
+	- Reproduced: Yes, 20261201, in the window's code under the offscreen platform.
+	- Possible cause: QMessageBox's text format is auto, so a tag before the first line break makes it rich text. Theme names refuse only control characters.
+	- Sweep: `askDelete`, `failed` and `say_unreadable` in `qt.cpp`. Row tips come from the spec only.
+	- Estimated effort: Low
+	- Actual effort: Low
+	- Actual cause: as the possible cause says.
+	- Actual fix: every message box in `qt.cpp` goes through `showBox`, which sets plain text. `askReset` uses it too, though its text is fixed.
+	- Branch: dec2-2026120116022506
+	- Commit: `1ad42d4`, and its test hook lint fix in `a00be28`
+	- Test case: `bridge::tests::boxes_show_names_as_typed` (dg3py). It shows the Delete question, the taken-name failure and the unreadable-settings box with a tag in the name, and checks each is plain text with the name as typed. It failed with auto text on all 3, and passes with the fix. der2v and df3as still pass.
+		- Swept: every `QMessageBox` in `qt.cpp`. The rest are in test hooks.
+	- Closed reason: Done
+	- Acceptance signoff: Self-closed: its test failed before the fix and passes after.
+	- Closed: 20261202-170505
+
+- Code review 20261201 item 16: A greyed color chip's tip says "Pick a color." rather than why it's greyed
+	- ID: 2026120116022516
+	- Type: Bug
+	- Status: Closed
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Related IDs: 2026103115015700
+	- Origin: `daa7210` (2026-11-28) gave greyed rows a why-tip in `dialog.rs` only. The chip's fixed tip is from `f89e55e` (2026-10-23). Not a repeat of 2026103115015700. Confirmed.
+	- Steps to reproduce: untick "One border for every graph" on Outline, then hover the Border, Top or Bottom chip.
+	- Incorrect behavior: the chip says "Pick a color.", while its hex box says "Turn on One border for every graph to use this."
+	- Expected behavior: per design.md, a greyed row's tip starts with why.
+	- Reproduced: Yes, 20261201, in the window's code under the offscreen platform, with `border_all` and `back_all` off.
+	- Possible cause: `refresh()` never updates the chip's tip.
+	- Sweep: the chip is the only control in a row with a fixed tip.
+	- Estimated effort: Low
+	- Actual effort: Low
+	- Actual cause: as the possible cause says.
+	- Actual fix: `refresh()` sets the chip's tip to why the row is grayed, a blank line, then "Pick a color.", and back to "Pick a color." once it isn't. The why comes from `RowState.why`, which `Dialog::state` fills where it starts the row's tip.
+	- Branch: dec2-2026120116022506
+	- Commit: `a00be28`
+	- Test case: `bridge::tests::greyed_tips_start_with_why` (dg3pz), which turns every switch off and checks each tip in every grayed row starts with why. It failed on the Border, Top and Bottom chips with the fix taken out, and passes with it.
+		- Swept: every widget with a tip in a grayed row, by that test. Only the 3 chips were off.
+	- Closed reason: Done
+	- Acceptance signoff: Self-closed: its test failed before the fix and passes after.
+	- Closed: 20261202-170505
+
+- Code review 20261201 item 17: style-guide_ux.md disagrees with the window on its keys
+	- ID: 2026120116022517
+	- Type: Bug
+	- Status: Closed
+	- Closed reason: Done
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Origin: `4774e27` (2026-11-28, Alt+C and Alt+O) and `e8fa552` (2026-11-28, search) changed the window and design.md but not the guide. Confirmed.
+	- Steps to reproduce: compare the guide's Buttons and Keyboard sections with design.md's Settings window section.
+	- Incorrect behavior: the guide says only Apply has an accelerator, and that Esc is Cancel even from inside a field. Its Keyboard section leaves out Ctrl+F and the search box's Up, Down, Enter and Esc.
+	- Expected behavior: the guide matches design.md, which has Alt+C, Alt+A and Alt+O, and the first Esc emptying the search box. The guide says a disagreement between it and the window is a bug.
+	- Reproduced: Yes, 20261201. The footer keys test passes with Alt+C and Alt+O.
+	- Sweep: grep for `Alt+` and `Esc` in the guide finds only those lines.
+	- Estimated effort: Low
+	- Progress log:
+		- The Buttons section now gives Alt+C, Alt+A and Alt+O, and the search box's Esc as the exception to Esc being Cancel. The Keyboard section has Ctrl+F and the search box's Up, Down, Enter and Esc.
+	- Actual fix: `project/style-guide_ux.md`, Buttons and Keyboard.
+	- Branch: dec2-2026120116022517
+	- Test case: none, a doc edit. Verified: the markdown check passed, and design.md's Settings window lines match it.
+	- Swept: grep for `Alt+` and `Esc` in the guide finds only the lines now changed.
+	- Acceptance signoff: Self-closed: mechanical doc fix to match design.md.
+	- Closed: 20261203-024600
+
+- Code review 20261201 item 18: The settings window's place file can go in the panel's current folder when HOME is empty or XDG_STATE_HOME is relative
+	- ID: 2026120116022518
+	- Type: Bug
+	- Status: Closed
+	- Closed reason: Done
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Origin: `7f33404` (2026-11-29). That fix kept the file out of the current folder when neither variable is set, but not when one is empty or relative. A gap in an earlier fix. Confirmed.
+	- Steps to reproduce: start the window with `HOME=""` and no `XDG_STATE_HOME`, or with `XDG_STATE_HOME=rel/state`.
+	- Incorrect behavior: the path is relative, `.local/state/tukzmon/settings-window.shcl` or `rel/state/tukzmon/...`.
+	- Expected behavior: per the doc comment, nothing is written to the folder the panel started in. The XDG base directory spec says a relative value is ignored.
+	- Reproduced: Yes, 20261201, with a scratch test of `default_file` in each environment.
+	- Possible cause: `reopen.rs` checks only that the variables are set.
+	- Sweep: `keep.rs` and `config.rs` take relative values too, but fall back to the current folder on purpose.
+	- Actual cause: `reopen::default_file` checked only that the variables were set, and XDG_STATE_HOME that it wasn't empty.
+	- Estimated effort: Low
+	- Actual effort: Low
+	- Progress log:
+		- Verified: dg3rk failed on the old code, which gave `.local/state/tukzmon/settings-window.shcl` with an empty HOME, and passes now.
+	- Actual fix: `default_file` takes its folder from `tukzmon_core::xdg::base`, which takes only absolute paths, so it's None when neither XDG_STATE_HOME nor HOME is one. This is shared with 2026120217460321.
+	- Swept: `keep.rs` and `config.rs` use the same `xdg::base` now, under 2026120217460321, and ignore a relative value. They still fall back to `./tukzmon` when nothing is absolute, as before.
+	- Branch: dec2-2026120217460321
+	- Commit: bae0027
+	- Test case: `reopen::tests::never_in_the_current_folder` (dg3rk).
+	- Acceptance signoff: Self-closed: reproduced, its test failed before the fix and passes after.
+	- Closed: 20261202-180336
+
+- Code review 20261201 item 19: The direct install leaves its temp folder behind with a relative TMPDIR, and can't extract an rpm then
+	- ID: 2026120116022519
+	- Type: Bug
+	- Status: Closed
+	- Closed reason: Done
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Related IDs: 2026110310450005
+	- Origin: `da69d45` (2026-11-10). Not seen before. Confirmed.
+	- Steps to reproduce: `TMPDIR=reltmp bash install.bash --yes`.
+	- Incorrect behavior: with a .deb it installs but leaves `reltmp/tukzmon-install.XXXXXX` with the package and the unpacked tree. With an rpm it fails with "couldn't extract", and the folder stays.
+	- Expected behavior: it installs, and removes its temp folder.
+	- Reproduced: Yes, 20261201, with a fake HOME and stand-in tools, once with a .deb and once with an rpm.
+	- Possible cause: the cleanup guard matches only an absolute path, and the rpm branch changes folder before it opens the relative package path.
+	- Sweep: `mktemp` is called once in `install.bash`.
+	- Estimated effort: Low
+	- Actual effort: Low
+	- Actual cause: mktemp keeps a relative TMPDIR relative. The cleanup guard takes only an absolute path, and the rpm extract changes folder before it opens the package.
+	- Actual fix: `install.bash` resolves TMPDIR to an absolute path before mktemp, and fails with a plain reason when it can't.
+	- Progress log:
+		- Verified: dg3pe failed on the old script, which left `reltmp/tukzmon-install.*` with a .deb, and said "couldn't extract" with an rpm. It passes now, with both.
+		- Verified: the quick gate's lint and test areas passed.
+	- Swept: `mktemp` is called once in `install.bash`. XDG_DATA_HOME can be relative too, which is 2026120216575366.
+	- Test case: `installer_relative_tmpdir` (dg3pe), in `cicd/tests/guards.bash`.
+	- Branch: dec2-2026120116022505
+	- Commit: ab9c4fa
+	- Acceptance signoff: Self-closed: intent clear, tests pass.
+	- Closed: 20261202-165739
+
+- Code review 20261201 item 20: `curl | bash` with no terminal reads its answer from the script itself, and exits 0 having done nothing
+	- ID: 2026120116022520
+	- Type: Bug
+	- Status: Closed
+	- Closed reason: Done
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Related IDs: 2026110310450005
+	- Origin: the code is from `da69d45` (2026-11-10). The comment it breaks, "2 when there's nobody to ask ... with curl | bash the script itself is on stdin", is from `c51cec0` (2026-11-29). SilkTerm's `install.bash` has the same fault. Confirmed.
+	- Steps to reproduce: `cat install.bash | setsid -w bash`, with no `--yes`.
+	- Incorrect behavior: the question reads the blank line after `fi` from the script. It prints "Stopped. Nothing was touched." and exits 0, which a script reads as success.
+	- Expected behavior: it says there's no terminal to ask on and to run it with `--yes`, and exits 1, as `< /dev/null` already does (df4xb).
+	- Reproduced: Yes, 20261201, with a fake HOME and stand-in tools.
+	- Possible cause: the stdin fallback can't tell a script read from stdin from a person's answer.
+	- Sweep: the one question in `install.bash`. SilkTerm's copy belongs in its own backlog.
+	- Estimated effort: Low
+	- Actual effort: Low
+	- Actual cause: with no terminal, the question read stdin, which held the rest of the script.
+	- Actual fix: `install.bash` notes when bash reads the script from stdin, by `s` in `$-` on bash 4 and later, or an empty `BASH_SOURCE` with no `c` on bash 3.2. Then the question has nobody to ask, so it says to run it with `--yes`, and exits 1.
+	- Progress log:
+		- Verified: dg3pf failed on the old script, which said "Stopped. Nothing was touched." and exited 0, and passes now. `bash -s -- --yes` with the script on stdin still installs.
+		- Verified: the stdin test gave the same answer under bash 3.2.57 and bash 5, piped, with `-s`, from a file, with `-c` and from `<(...)`.
+		- Verified: the quick gate's lint and test areas passed.
+	- Swept: `fConfirm` is the one question in `install.bash`. SilkTerm's `install.bash` has the same fault, and belongs in its own backlog.
+	- Test case: `installer_script_on_stdin` (dg3pf), in `cicd/tests/guards.bash`.
+	- Branch: dec2-2026120116022505
+	- Commit: ab9c4fa
+	- Acceptance signoff: Self-closed: intent clear, tests pass.
+	- Closed: 20261202-165739
+
+- Code review 20261201 item 21: After `git gc`, every build reruns the settings build script and recompiles qt.cpp
+	- ID: 2026120116022521
+	- Type: Bug
+	- Status: Closed
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Origin: `7ab490d` (2026-10-25). Earlier rounds read the build script and missed it. Confirmed.
+	- Steps to reproduce: run `git pack-refs --all`, or start in a fresh repo with no packed refs, then run `cargo build -p tukzmon-settings` twice with no edits.
+	- Incorrect behavior: cargo says the branch ref or `packed-refs` is missing, reruns the build script and recompiles `qt.cpp`, 10 to 12 s on every build, clippy and test call, until a commit writes a loose ref again.
+	- Expected behavior: a build with nothing changed does no work.
+	- Reproduced: Yes, 20261201, in a scratch repo.
+	- Possible cause: `settings/build.rs` prints `rerun-if-changed` for git paths that may not exist, and cargo treats a missing path as always stale.
+	- Sweep: `xfce/build.rs` has no git paths. `packed-refs` appears only in `settings/build.rs`.
+	- Estimated effort: Low
+	- Closed reason: Done
+	- Actual cause: `settings/build.rs` watched `packed-refs` and the branch's loose ref whether or not they were there, and cargo reruns a build script on every build while a watched path is missing.
+	- Actual fix: a missing git path is watched through the nearest folder above it inside the git dir, such as `refs/heads`, which a commit changes. It never watches the git dir itself.
+	- Actual effort: Low
+	- Verified: dg3ry failed on the old build script, which watched a missing `packed-refs` in a fresh repo, and passes after, with loose refs and with all packed. A second `cargo build -p tukzmon-settings` here was Fresh in 0.05 s. The quick gate's format, build, lint and cargo tests passed, and its pipeline tests passed on a rerun after an unrelated dg3n1 failure, filed as 2026120218205495.
+	- Decisions: while the branch's ref is packed, a commit on any branch reruns the build script once, since cargo watches the whole folder. That costs one rebuild per commit, against one on every build before.
+	- Swept: `xfce/build.rs` has no git paths, and `HEAD` always exists. Grep for `rerun-if-changed` across the build scripts found no other git path.
+	- Test case: `settings_build_watches_only_what_exists` (dg3ry) in `cicd/tests/guards.bash`. It builds the real `settings/build.rs` without the qt feature and runs it in a scratch repo.
+	- Branch: dec2-2026120116022510
+	- Commit: 0c5a5c4
+	- Acceptance signoff: Self-closed: dg3ry fails before and passes after.
+	- Closed: 20261202-182137
+
+- Code review 20261201 item 22: Test dfh2z fails when another run of the same test binary overlaps it
+	- ID: 2026120116022522
+	- Type: Bug
+	- Status: Closed
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Origin: `ca4e6ee` (2026-11-19). Confirmed.
+	- Steps to reproduce: start 6 copies of the core test binary at once, each running only `remote::tests::stand_in_rustdesk_cm_seen`.
+	- Incorrect behavior: 14 of 18 runs failed at its `assert!(!after)`. A run alone passes.
+	- Expected behavior: it passes whatever else the user runs.
+	- Reproduced: Yes, 20261201.
+	- Possible cause: the stand-in's children run on a fixed display, :76, and the walk finds the other runs' children too, since builds of one commit share the binary's name.
+	- Sweep: df3p7 can pass on another run's child on :77, which hides a failure but never causes one. dfjwg follows only its own children.
+	- Estimated effort: Low
+	- Closed reason: Done
+	- Actual cause: the stand-in's child ran on the fixed display :76, and the probe's walk found other runs' children there too, since builds of one commit share the binary's name.
+	- Actual fix: `own_display` in the tests gives each run a display from its own process ID, and the odd one beside it, which no run uses, for the elsewhere check. dfh2z and df3p7 use it.
+	- Actual effort: Low
+	- Verified: 6 copies at once, 3 times over, failed 15 of 18 runs of dfh2z on the old code and 0 of 18 after. df3p7 passed 18 of 18 the same way. dg3rz failed with the display fixed at 76, 5 of 6, and passes after. The quick gate's format, build, lint and cargo tests passed, and its pipeline tests passed on a rerun after an unrelated dg3n1 failure, filed as 2026120218205495.
+	- Swept: df3p7 had the same fixed display, :77, and now uses its own. dfjwg follows only its own children, so its :74 stays.
+	- Test case: `remote::tests::stand_ins_pass_side_by_side` (dg3rz), which runs 6 copies of dfh2z and of df3p7 at once. dfh2z and df3p7 themselves are unchanged in what they assert.
+	- Branch: dec2-2026120116022510
+	- Commit: 930b219
+	- Acceptance signoff: Self-closed: dg3rz fails before and passes after.
+	- Closed: 20261202-182137
+
+- Code review 20261201 item 23: The arm64 box's check that its packages are back as found compares names only
+	- ID: 2026120116022523
+	- Type: Bug
+	- Status: Closed
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Related IDs: 2026112909315898
+	- Origin: `47fe3c9` (2026-11-29). Confirmed that `dpkg-query -W` lists packages left with only their config files (4782 against 4557 installed on b23). Plausible on vmDebARM64, whose package state wasn't checked.
+	- Steps to reproduce: on the box, leave a package removed but not purged, or one the install would upgrade, and run the step.
+	- Incorrect behavior: a package that comes back installed from config-only, or a dependency the install upgraded, still reads "ok". The purge list also takes anything else installed on the box meanwhile.
+	- Expected behavior: the box ends with the same packages, versions and states it started with, or the step says it doesn't.
+	- Possible cause: `arm64-box.bash` lists names only, not status, architecture and version.
+	- Estimated effort: Low
+	- Actual cause: the before and after lists held package names only, and the purge list was every name new since before, whoever installed it.
+	- Actual fix: `arm64-box.bash` lists each package with its state, name and version, leaving out the ones dpkg knows of but that aren't there. apt's dry run of the install says what it adds. One that would upgrade or remove a package fails before the install. The put-back purges only what the dry run named, and removes rather than purges one that had only its config files, so it goes back to that.
+	- Decisions:
+		- A dry run that would upgrade or remove a package on the box fails the step before anything is installed, since a purge can't put that back. A box with pending upgrades of the plugin's depends fails until someone upgrades it.
+		- A package someone else installed during the step stays, and fails the check, rather than being purged.
+	- Test case: `arm64_box_puts_back_as_found` (dg3ny), with stand-ins for ssh, scp, apt-get and dpkg-query: a package back from config-only, an upgrade in the dry run, and a package someone else installed meanwhile.
+		- Verified: each of the 3 cases failed on the old `arm64-box.bash`, which said "back as found" in all 3, and passes now, in `--backlog-run-quick lint test`.
+	- Needs external testing: No
+	- Branch: dec2-2026120116022504
+	- Commit: 781d603
+	- Actual effort: Low
+	- Swept: no other script lists or purges a box's packages. `install.bash` reads only tukzmon's own state, by `db:Status-Status`, by grep.
+	- Closed reason: Done
+	- Verified: 20261202, `cicd/cicd.bash --backlog-run-full` on dec2 `c6f6d05` passed the arm64 box step on vmDebARM64. It installed this run's .deb (build dg3tx), found no upgrade or removal in the dry run, and ended back as found. dfzk3 and dg3ny passed in the same run.
+
+- Code review 20261201 item 24: target-prune can't see the folders cargo's newer build layout makes
+	- ID: 2026120116022524
+	- Type: Bug
+	- Status: Closed
+	- Closed reason: Done
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Related IDs: 2026112909315899
+	- Origin: `5ce37ee` (2026-11-29). Confirmed.
+	- Steps to reproduce: list what target-prune walks in today's `target/`.
+	- Incorrect behavior: the nightly keeps its units under `build/<pkg>/<hash>/fingerprint`, with no `.fingerprint` folder, so `container/target/asan` (1.1 GB), `container/target/miri` and `target/miri` are never looked at. A nightly bump leaves the old units for good, and once stable moves to this layout the prune removes nothing, with no warning.
+	- Expected behavior: units from an older toolchain are removed in either layout, or the prune warns about a folder it can't read.
+	- Reproduced: Yes, 20261201, with a dry run over the real tree's folder list.
+	- Possible cause: the find in `target-prune.bash` looks only for `.fingerprint`.
+	- Estimated effort: Low
+	- Actual effort: Low
+	- Actual cause: as above. Once the newer layout was read, the crates that -Zbuild-std builds for std, such as libc 0.2.189, were judged by our Cargo.lock, so they and every unit built on them would have gone.
+	- Actual fix: `target-prune.bash` finds profile folders in both layouts, reads a unit from `build/<package>/<hash>/fingerprint`, and removes that whole folder. A crate built with the `rustc-dep-of-std` feature skips the lockfile rule. A folder with a `.cargo-lock` and neither layout gets a warning line. The toolchain probe in `fTargetPrune` in `cicd.bash` reads both layouts.
+	- Progress log:
+		- A dry run over b23's `target/` found 36 units in the newer layout's folders: 4 shcl 2.0.0 units, which Cargo.lock no longer has, and 32 built on them. Before the std rule, it also listed std's own crates, and the units built on them.
+		- Verified: the cleanup of a quick gate run on b23 then removed those 36 units, about 135 MB, in 3 folders.
+		- Verified: dg3r2 fails on the old script, which found no profile folders, and with the std rule taken out, and passes now. dfzm4 still passes.
+	- Decisions:
+		- 20261202: A crate built with the `rustc-dep-of-std` feature is part of std, at a version from the toolchain's own lockfile, so only the toolchain rule applies to it.
+		- 20261202: The warning for a folder it can't read doesn't change the exit code.
+	- Swept: the only other reader of a fingerprint folder is the probe in `fTargetPrune`, now on both layouts (grep for `fingerprint` over the bash, Python and workflow files).
+	- Branch: dec2-2026120216575366
+	- Test case: `target_prune_new_layout` (dg3r2), in `cicd/tests/guards.bash`.
+	- Acceptance signoff: Self-closed: its test failed before the fix and passes after.
+	- Closed: 20261202-174700
+	- Commit: a69ac68
+
+- Code review 20261201 item 25: The test ID check skips an ID written in backticks on a Test case row
+	- ID: 2026120116022525
+	- Type: Bug
+	- Status: Closed
+	- Closed reason: Done
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Origin: `f18b3d7` (2026-11-10). Confirmed.
+	- Steps to reproduce: add 2 items whose Test case row names an unknown ID, one as `` `zzzzz` `` and one bare, and run `test-ids.bash`.
+	- Incorrect behavior: only the bare one is reported.
+	- Expected behavior: both are.
+	- Reproduced: Yes, 20261201.
+	- Possible cause: the check drops every backticked span before it looks for IDs.
+	- Estimated effort: Low
+	- Actual effort: Low
+	- Actual cause: as above. The check drops spans in backticks since 2026111020033357, so a test name such as `narrow_gap_slide_depth` doesn't read as the ID "depth".
+	- Actual fix: a span in backticks is still dropped, unless it is one word 5 characters long, which is checked as an ID.
+	- Progress log:
+		- Verified: dezap, with rows naming `` `dek07` `` and `` `dek00` `` added, fails on the old script, which passed the unknown one, and passes now. `test-ids.bash check` passes on the tree.
+	- Decisions:
+		- 20261202: A test name in backticks that is one 5-letter word decoding to a sane time, such as `` `depth` ``, now reads as an ID. No row has one today.
+	- Swept: `fBacklog` in `test-ids.bash` is the only place that reads backlog text for IDs (grep for gsub on backticks in `cicd/`).
+	- Branch: dec2-2026120216575366
+	- Test case: `backlog_test_case_rows` (dezap), in `cicd/tests/guards.bash`.
+	- Acceptance signoff: Self-closed: its test failed before the fix and passes after.
+	- Closed: 20261202-174700
+	- Commit: 5ef8781
+
 - The Nix package's tests fail on df3qt, since the build has no dbus-daemon
 	- ID: 2026112919584750
 	- Type: Bug
@@ -9834,6 +9804,40 @@ Sorted per the notes in [Template](#template).
 	- Superseded by ID: 2026110709261106, which takes out the shcl 2 rewrite.
 	- Test case: None, since nothing was changed.
 	- Closed: 20261107-092134
+
+- Code review 20261201 item 26: The GPU graph keeps an Intel GPU from going to sleep
+	- ID: 2026120116022526
+	- Type: Enhancement
+	- Status: Closed
+	- Closed reason: Done
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261201-160225
+	- Opened by: t00mietum
+	- Related IDs: 2026110709074426
+	- Origin: `025daed` (2026-11-09). The AMD fix for 2026110709074426, `cc56d5a`, came a day later and swept only the AMD reads. Plausible: the read of a suspended card was shown with a stand-in sysfs, and the wake was read in the kernel source, not seen on hardware.
+	- Requirements:
+		- An Intel card that's asleep reads as 0 without touching its counter, and an idle one gets the same rest the AMD path gives, as design.md says for NVIDIA and AMD.
+	- Progress log:
+		- 20261201: i915's `rc6_residency_ms` and xe's `idle_residency_ms` both wake the device on read and restart its autosuspend timer, in kernel 6.12. A read each second keeps the GPU awake.
+		- An Intel card's power files come from its `device` folder, the PCI device's own. Where `power/control` is `auto`, the GPU graph reads 0 without reading the RC6 count while `power/runtime_status` is `suspended`.
+		- It gets the AMD path's idle rest. After 5 s idle, the count isn't read for the autosuspend delay plus 5 s, or until the card sleeps.
+		- The first read after a sleep or a rest primes the count again and reads 0, so the graph has no gap.
+		- `design.md` Data sources on Linux, GPU, has it.
+		- Verified: dg3t4 passed, and failed with the asleep check taken out, with the idle rest taken out, with the 2% idle line taken out, and with the gap after a sleep put back. The gpu tests and the quick gate passed.
+		- Unverified on a real Intel card, since no box here has one.
+	- Estimated effort: Low
+	- Actual effort: Low
+	- Decisions:
+		- An Intel card counts as idle under 2% awake, rather than at 0 as NVIDIA and AMD do. The share is time out of RC6, and each read wakes the card for a moment, so an idle card never reads 0. 2% is a guess, not measured on a real card.
+		- The rest is the one `REST_UNTIL` the other paths share, through `rest_after_idle`.
+		- The count isn't read during a sleep or a rest, and the next read starts over, rather than spreading that stretch over one sample.
+	- Actual fix: `Intel::busy_at` checks `Power` before reading the RC6 count, and rests after `IDLE_FOR` under 2% awake. `intel_in` now gives the card's folder too.
+	- Branch: dec2-2026120116022526
+	- Test case: `gpu::tests::sleeping_intel_card_left_alone` (dg3t4), with stand-in sysfs files. It fails with the asleep check, the idle rest or the idle line taken out.
+		- Swept: every `Card::Intel` read, `intel_in` and its callers (`Card::find`, df3kx), `Intel::new` in df3kw and the fuzz test df4gx, and `design.md` for "Intel" and "amdgpu card that's asleep". Intel has no GPU memory read, so only the GPU graph reads it.
+	- Acceptance signoff: Self-closed 20261202: dg3t4's stand-in files stand in for an Intel card, as the issue asked.
+	- Closed: 20261202-185025
 
 - CICD gap: Most pipeline tests run git under the box's own git config
 	- ID: 2026112913314639
