@@ -35,6 +35,8 @@ apiBase="https://api.github.com/repos/${ownerRepo}"
 dlBase="https://github.com/${ownerRepo}/releases/download"
 rawBase="https://raw.githubusercontent.com/${ownerRepo}/main"
 diyUrl="https://github.com/${ownerRepo}#diy"
+## Older panels don't look for plugins under ~/.local/lib.
+minPanel="4.20"
 
 
 fFail() {
@@ -204,12 +206,15 @@ fCleanup() {
 	fi
 }
 
-## Returns 0 for yes, 1 for no, and 2 when there's nobody to ask. It reads the terminal first, since with curl | bash the script itself is on stdin.
+## Returns 0 for yes, 1 for no, and 2 when there's nobody to ask. It reads the terminal first, since with curl | bash the script itself is on stdin. With no terminal it reads stdin only when bash isn't reading the script from it, or the answer would be the script's next line.
+scriptOnStdin=0
 fConfirm() {
 	local answer=""
 	printf '%s [y/N]: ' "${1}"
 	if { : < /dev/tty; } 2> /dev/null; then
 		read -r answer < /dev/tty || { echo; return 2; }
+	elif ((scriptOnStdin)); then
+		echo; return 2
 	else
 		read -r answer || { echo; return 2; }
 	fi
@@ -230,7 +235,27 @@ fUnpack() {   ## fUnpack PACKAGE DIR
 	esac
 }
 
+## Prints the panel's version, such as 4.20.7, or nothing when it can't tell. xfce4-panel --version needs a display, so the package's version comes next.
+fPanelVersion() {
+	local v=""
+	if command -v xfce4-panel > /dev/null 2>&1; then v="$(xfce4-panel --version 2> /dev/null | sed -n '1s/^xfce4-panel \([0-9][0-9.]*\).*/\1/p' || true)"; fi
+	if [[ -z "${v}" ]] && command -v dpkg-query > /dev/null 2>&1; then
+		v="$(dpkg-query -W -f '${db:Status-Status} ${Version}' xfce4-panel 2> /dev/null || true)"
+		case "${v}" in "installed "*) v="${v#installed }"; v="${v#*:}" ;; *) v="" ;; esac
+	fi
+	if [[ -z "${v}" ]] && command -v rpm > /dev/null 2>&1; then v="$(rpm -q --qf '%{VERSION}' xfce4-panel 2> /dev/null || true)"; fi
+	echo "${v}" | sed -n '1s/^\([0-9][0-9]*\(\.[0-9][0-9]*\)*\).*/\1/p'
+}
+
+## Prints "library version" for each symbol version ldd says the system lacks, such as "libc.so.6 GLIBC_2.39". The loader can't load a file that needs one.
+fLddTooOld() {
+	awk 'match($0, /version .[^ ]+. not found/) { so = substr($0, 1, RSTART - 1); sub(/: $/, "", so); sub(/.*: /, "", so); sub(/.*\//, "", so); print so, substr($0, RSTART + 9, RLENGTH - 20) }' | sort -u
+}
+
 fShown() { if [[ "${1}" == "${HOME}"/* ]]; then echo "~${1#"${HOME}"}"; else echo "${1}"; fi; }
+
+## The XDG spec says to ignore a relative XDG_DATA_HOME, which would otherwise put the plugin under the current folder.
+fDataHome() { if [[ "${XDG_DATA_HOME:-}" == /* ]]; then echo "${XDG_DATA_HOME}"; else echo "${HOME}/.local/share"; fi; }
 
 ## Copy then rename, so a running panel keeps the old file it has open.
 fPut() {   ## fPut FILE DIR MODE
@@ -299,12 +324,22 @@ fMain() {
 			sudoCmd=sudo
 		fi
 	fi
+	local panelVer=""
+	if [[ "${target}" == user ]]; then
+		panelVer="$(fPanelVersion)"
+		if [[ -n "${panelVer}" ]] && fNewer "${minPanel}" "${panelVer}"; then
+			fFail "${appName} needs the XFCE ${minPanel} panel or later, and this one is ${panelVer}" "XFCE ${minPanel} is in Debian 13, Ubuntu 25.04, and Fedora 42 or later."
+		fi
+	fi
 
 	trap fCleanup EXIT
 	trap 'exit 129' HUP
 	trap 'exit 130' INT
 	trap 'exit 143' TERM
-	tmpDir="$(mktemp -d "${TMPDIR:-/tmp}/tukzmon-install.XXXXXX" 2> /dev/null)" || { tmpDir=""; fFail "couldn't make a temp folder"; }
+	## Absolute, since fCleanup takes only an absolute path, and the rpm extract runs in another folder.
+	local tmpBase=""
+	tmpBase="$(cd -- "${TMPDIR:-/tmp}" 2> /dev/null && pwd -P)" || fFail "couldn't make a temp folder in ${TMPDIR:-/tmp}"
+	tmpDir="$(mktemp -d "${tmpBase%/}/tukzmon-install.XXXXXX" 2> /dev/null)" || { tmpDir=""; fFail "couldn't make a temp folder in ${tmpBase}"; }
 	fAuthInit
 
 	## A failed call is an error, never "no release".
@@ -355,7 +390,8 @@ fMain() {
 	local i=0 panelUp=0 shareDir="" libDir="" have="" want=""
 	if pgrep -x -u "$(id -u)" xfce4-panel > /dev/null 2>&1; then panelUp=1; fi
 	if [[ "${target}" == user ]]; then
-		local dataHome="${XDG_DATA_HOME:-${HOME}/.local/share}" panelLib="" libTail="" unpacked="${tmpDir}/unpacked" lib="" missing=""
+		local dataHome="" panelLib="" libTail="" unpacked="${tmpDir}/unpacked" lib="" missing="" lddOut="" so="" ver="" needGlibc="" newer="" haveGlibc=""
+		dataHome="$(fDataHome)"
 		[[ "${dataHome}" == */share ]] || fFail "XDG_DATA_HOME is '${dataHome}', and the panel doesn't read any user plugins unless it ends in /share"
 		## The panel looks for user plugins in a lib folder under the data
 		## folder's prefix, with the same tail as its own lib folder, such as
@@ -384,7 +420,20 @@ fMain() {
 			if [[ ! -f "${have}" || "$(fSha256 "${have}")" != "$(fSha256 "${1}")" ]]; then todo+=("${1}" "${2}" "${3}"); fi
 			shift 3
 		done
-		missing="$(ldd "${lib}" "${unpacked}/usr/bin/tukzmon-settings" 2> /dev/null | awk '/not found/ { print $1 }' | sort -u | tr '\n' ' ' || true)"
+		## A symbol version the system lacks, such as GLIBC_2.39 on Debian 12, means the panel can't load the plugin at all, so it's refused. A missing library is only noted, since it can be installed after.
+		lddOut="$(ldd "${lib}" "${unpacked}/usr/bin/tukzmon-settings" 2>&1 || true)"
+		while read -r so ver; do
+			case "${ver}" in
+				GLIBC_[0-9]*) ver="${ver#GLIBC_}"; if [[ -z "${needGlibc}" ]] || fNewer "${ver}" "${needGlibc}"; then needGlibc="${ver}"; fi ;;
+				?*)           newer="${newer}${newer:+, }${ver} in ${so}" ;;
+			esac
+		done <<< "$(fLddTooOld <<< "${lddOut}")"
+		if [[ -n "${needGlibc}" ]]; then
+			haveGlibc="$(getconf GNU_LIBC_VERSION 2> /dev/null || true)"; haveGlibc="${haveGlibc#glibc }"
+			fFail "${appName} ${tag} needs glibc ${needGlibc} or later, and this system has ${haveGlibc:-an older one}" "It needs a system with XFCE ${minPanel}, such as Debian 13, Ubuntu 25.04, or Fedora 42 or later." "To build it yourself: ${diyUrl}"
+		fi
+		[[ -z "${newer}" ]] || fFail "${appName} ${tag} needs newer libraries than this system has: ${newer}" "It needs a system with XFCE ${minPanel}, such as Debian 13, Ubuntu 25.04, or Fedora 42 or later."
+		missing="$(awk '$2 == "=>" && $3 == "not" && $4 == "found" { print $1 }' <<< "${lddOut}" | sort -u | tr '\n' ' ' || true)"
 		[[ -z "${missing}" ]] || notes+=("These libraries aren't installed: ${missing}tukzmon needs the XFCE 4.20 panel and Qt 6.")
 		if command -v dpkg-query > /dev/null 2>&1 && [[ "$(dpkg-query -W -f '${db:Status-Status}' tukzmon 2> /dev/null || true)" == installed ]] \
 			|| { command -v rpm > /dev/null 2>&1 && rpm -q tukzmon > /dev/null 2>&1; }; then
@@ -403,7 +452,7 @@ fMain() {
 		[[ -n "${pkgVer}" ]] || fFail "couldn't read the version in ${asset}"
 		[[ "${haveVer}" == "${pkgVer}" ]] || todo+=("${pkg}")
 		## For that user, the panel loads a user install ahead of the package.
-		for want in "${XDG_DATA_HOME:-${HOME}/.local/share}/xfce4/panel/plugins/tukzmon.desktop" "${HOME}"/.local/lib*/xfce4/panel/plugins/libtukzmon.so "${HOME}"/.local/lib/*/xfce4/panel/plugins/libtukzmon.so; do
+		for want in "$(fDataHome)/xfce4/panel/plugins/tukzmon.desktop" "${HOME}"/.local/lib*/xfce4/panel/plugins/libtukzmon.so "${HOME}"/.local/lib/*/xfce4/panel/plugins/libtukzmon.so; do
 			[[ ! -e "${want}" ]] || notes+=("$(fShown "${want}") is a user install, which the panel loads ahead of the package. Remove it to use the package.")
 		done
 	fi
@@ -468,6 +517,8 @@ set -Eeuo pipefail
 shopt -s inherit_errexit 2> /dev/null || true
 ## When sourced, it only defines the functions.
 if [[ "${BASH_SOURCE[0]:-}" == "${0}" || -z "${BASH_SOURCE[0]:-}" ]]; then
+	## Whether bash reads the script from stdin, as with curl | bash. bash 4 and later put s in $-, and 3.2 only leaves BASH_SOURCE empty, as bash -c does too.
+	case "$-" in *s*) scriptOnStdin=1 ;; *c*|*i*) ;; *) [[ -n "${BASH_SOURCE[0]:-}" ]] || scriptOnStdin=1 ;; esac
 	## "$@" with nothing in it is unbound under set -u in bash 3.2.
 	if (($#)); then fMain "${@}"; else fMain; fi
 fi
@@ -478,3 +529,8 @@ fi
 ##		  extract the package into the folders dev-install.bash uses, and
 ##		  system installs hand it to the package manager.
 ##		- 2026-11-29: The plan names the release page.
+##		- 2026-12-02: A user install refuses a panel older than 4.20, and a
+##		  glibc or library older than the build needs. A relative TMPDIR
+##		  works. With the script on stdin and no terminal, it doesn't read
+##		  its answer from the script.
+##		- 2026-12-02: A relative XDG_DATA_HOME is ignored, as the XDG spec says.

@@ -129,6 +129,8 @@ pub mod ffi {
 		counts: bool,
 		/// The flyover text.
 		tip: String,
+		/// Why it's grayed, which starts `tip`, or empty while it isn't.
+		why: String,
 		/// What a dropdown shows.
 		choice: String,
 		/// The theme chooser's keys, which change as themes are saved. Empty for
@@ -281,6 +283,9 @@ pub mod ffi {
 		fn say_unreadable(text: &str);
 		#[allow(dead_code, reason = "only the tests ask")]
 		fn greyed_rows(d: &mut Dialog) -> Vec<String>;
+		/// "id|tip" for each tip in a grayed row that doesn't start with why it's grayed.
+		#[allow(dead_code, reason = "only the tests ask")]
+		fn greyed_tips_without_why(d: &mut Dialog) -> Vec<String>;
 		/// Each graph list row's graph width and x, and its width box's x.
 		#[allow(dead_code, reason = "only the tests ask")]
 		fn graph_list_places(d: &mut Dialog) -> Vec<i32>;
@@ -369,6 +374,12 @@ pub mod ffi {
 		/// when that drag left a selection.
 		#[allow(dead_code, reason = "only the tests ask")]
 		fn click_selects(d: &mut Dialog) -> Vec<String>;
+		/// For the search box and a number box, whether a click in the text selected all of it after a press on the clear button or an arrow focused it.
+		#[allow(dead_code, reason = "only the tests ask")]
+		fn click_aside_selects(d: &mut Dialog) -> Vec<String>;
+		/// "title|text format|text" of each message box that names what was typed, given a name with a tag in it.
+		#[allow(dead_code, reason = "only the tests ask")]
+		fn boxes_as_typed(d: &mut Dialog) -> Vec<String>;
 		/// Per control that takes Tab, "class|name" with the name a screen
 		/// reader gives it, and "|label" for each label it has, then "title|"
 		/// and the first color picker's title.
@@ -533,7 +544,7 @@ fn dialog_rows(d: &Dialog) -> Vec<ffi::RowInfo> {
 fn row_state(d: &Dialog, id: &str) -> ffi::RowState {
 	let s = d.state(id);
 	let (options, option_labels) = s.options.into_iter().unzip();
-	ffi::RowState { text: s.text, on: s.on, number: s.number, slider: s.slider, can_reset: s.can_reset, counts: s.counts, tip: s.tip, choice: s.choice, shown: s.shown, options, option_labels }
+	ffi::RowState { text: s.text, on: s.on, number: s.number, slider: s.slider, can_reset: s.can_reset, counts: s.counts, tip: s.tip, why: s.why, choice: s.choice, shown: s.shown, options, option_labels }
 }
 
 fn row_shown(d: &Dialog, id: &str) -> bool {
@@ -946,6 +957,22 @@ mod tests {
 				assert!(!off.iter().any(|o| o == id), "{id}");
 			}
 			assert_eq!(ffi::greyed_rows(&mut d), off);
+		});
+	}
+
+	// Test ID: dg3pz
+	#[test]
+	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
+	fn greyed_tips_start_with_why() {
+		on_qt(|| {
+			let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_greyed_tips_never_written.shcl", std::process::id()));
+			let mut d = Dialog::open(path).unwrap();
+			let gates: Vec<String> = d.spec().settings.iter().filter_map(|s| s.gate.clone()).collect();
+			for g in &gates {
+				d.set(g, &Value::Bool(false));
+			}
+			assert!(!d.state("border_color").counts && !d.state("max_days").counts);
+			assert_eq!(ffi::greyed_tips_without_why(&mut d), Vec::<String>::new());
 		});
 	}
 
@@ -1553,6 +1580,18 @@ mod tests {
 		});
 	}
 
+	// Test ID: dg3py
+	#[test]
+	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
+	fn boxes_show_names_as_typed() {
+		on_qt(|| {
+			let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_boxes_as_typed_never_written.shcl", std::process::id()));
+			let mut d = Dialog::open(path).unwrap();
+			// 0 is Qt::PlainText
+			assert_eq!(ffi::boxes_as_typed(&mut d), ["Delete theme|0|Delete the theme <u>Mine</u>?", "Theme wasn't saved|0|There's already a theme called <u>Mine</u>.\n\nNothing was changed.", "Settings can't be read|0|/tmp/<b>x</b>.shcl: Permission denied\n\nNothing was changed."]);
+		});
+	}
+
 	// Test ID: des4d
 	#[test]
 	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
@@ -1807,6 +1846,17 @@ mod tests {
 			let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_click_selects_never_written.shcl", std::process::id()));
 			let mut d = Dialog::open(path).unwrap();
 			assert_eq!(ffi::click_selects(&mut d), ["search click 1 again 0 drag 0 kept 1", "number click 1 again 0 drag 0 kept 1", "color click 1 again 0 drag 0 kept 1",]);
+		});
+	}
+
+	// Test ID: dg3px
+	#[test]
+	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
+	fn click_after_arrow_places_caret() {
+		on_qt(|| {
+			let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_click_aside_never_written.shcl", std::process::id()));
+			let mut d = Dialog::open(path).unwrap();
+			assert_eq!(ffi::click_aside_selects(&mut d), ["search cleared all 0", "number stepped all 0"]);
 		});
 	}
 

@@ -77,7 +77,9 @@
 ##	                      go to cicd/artifacts/codeql/
 ##	  17. Miri            a leak check that takes hours, so the last of them. It
 ##	                      runs the tests under Miri on the same nightly, one
-##	                      Miri per module. TUKZMON_MIRI_FILTER=<part of a name>
+##	                      Miri per module, longest first by the last log's
+##	                      times, and a module past TUKZMON_MIRI_SPLIT_MINUTES
+##	                      split. TUKZMON_MIRI_FILTER=<part of a name>
 ##	                      runs only those. A test that stops Miri fails, and a
 ##	                      new Miri runs the rest of its module. A module past
 ##	                      TUKZMON_MIRI_MINUTES fails. The log, with each
@@ -101,11 +103,12 @@
 ##	                      the synced exec folder for dogfood_tukzmon on other
 ##	                      boxes
 ##	  22. Publish         commit the tracked files this run changed, such as
-##	                      a format fix or assets/demo.gif, then sync again and
-##	                      push. A file that was already edited before the step
-##	                      that changed it is left out, since it may be someone
-##	                      else's work. Only the default run, --quick and --long
-##	                      publish
+##	                      a format fix, assets/demo.gif or Cargo.lock, then
+##	                      sync again and push. A file edited before the step
+##	                      that changed it, or after, is left out, since it may
+##	                      be someone else's work. So is Cargo.lock while a
+##	                      Cargo.toml has edits. Only the default run, --quick
+##	                      and --long publish
 ##	  A step that's off isn't counted, and the first section says why it's off.
 ##	  A run whose options leave no check on fails, with exit 2.
 ##	  Cleanup comes last, on failure and Ctrl+C too.
@@ -161,6 +164,7 @@
 ##	   --no-remote         skip the arm64 box step
 ##	   --no-sync           skip the remote sync
 ##	   --no-demo           skip the demo
+##	   --no-dogfood        skip the dogfood step
 ##	   --no-publish        skip the publish step
 ##	   --keep-temp         keep the run's temp folder and containers, and print
 ##	                       where they are
@@ -277,7 +281,7 @@ fGitRemote() { if command -v gitsby > /dev/null 2>&1; then gitsby raw git "$@"; 
 
 ## Each container step runs this script again in the image, with these.
 cliArgs=("$@")
-mode="default"; areas=(); aliasNote=""; quiet=0; keepTemp=0; listOnly=0; syncOn=1; demoOn=1; leakOpt=""; noRemote=0; noContainer=0; cliMessage=""; publishOn=1
+mode="default"; areas=(); aliasNote=""; quiet=0; keepTemp=0; listOnly=0; syncOn=1; demoOn=1; dogfoodOpt=1; leakOpt=""; noRemote=0; noContainer=0; cliMessage=""; publishOn=1
 fMode() { [[ "${mode}" == default || "${mode}" == "$1" ]] || fUsage "${mode/#/--} and --$1 are separate runs, so give one"; mode="$1"; }
 while (($#)); do case "$1" in
 	--quick)              fMode quick; shift ;;
@@ -297,6 +301,7 @@ while (($#)); do case "$1" in
 	--no-remote)          noRemote=1; shift ;;
 	--no-sync)            syncOn=0; shift ;;
 	--no-demo)            demoOn=0; shift ;;
+	--no-dogfood)         dogfoodOpt=0; shift ;;
 	--no-publish)         publishOn=0; shift ;;
 	--keep-temp)          keepTemp=1; shift ;;
 	--list)               listOnly=1; shift ;;
@@ -405,6 +410,7 @@ elif [[ "${mode}" == quick ]]; then offLines+=("Demo: --quick")
 elif ((! demoOn)); then offLines+=("Demo: --no-demo")
 else fPlan "Demo" fStepDemo ""; fi
 if ((handsOff)); then offLines+=("Dogfood: --${mode} never dogfoods")
+elif ((! dogfoodOpt)); then offLines+=("Dogfood: --no-dogfood")
 else fPlan "Dogfood" fStepDogfood ""; fi
 if ((handsOff)); then offLines+=("Publish: --${mode} never publishes")
 elif ((! publishOn)); then offLines+=("Publish: --no-publish${cliMessage:+, so --message goes unused}")
@@ -455,7 +461,7 @@ fi
 ## is off in it, and every command that can fail needs || return 1.
 
 fStepSync() {
-	local branch='' upstream='' out='' ahead=0 behind=0 dirty=0 ok=0
+	local branch='' upstream='' out='' popOut='' ahead=0 behind=0 dirty=0 ok=0
 	branch="$(git symbolic-ref --quiet --short HEAD || true)"
 	upstream="$(git rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' 2> /dev/null || true)"
 	if [[ -z "${branch}" ]]; then fEcho_Clean "WARNING: detached HEAD, so there's nothing to sync"; return 0; fi
@@ -478,10 +484,16 @@ fStepSync() {
 	if ((ahead)); then
 		if out="$(git merge --no-ff --no-edit --quiet "${upstream}" 2>&1)"; then ok=1; else git merge --abort > /dev/null 2>&1 || true; fi
 	elif git merge --ff-only --quiet "${upstream}"; then ok=1; fi
-	## git keeps the entry when a pop conflicts.
-	if ((dirty)) && ! git stash pop --quiet; then
-		fEcho_Clean "the local changes conflict with ${upstream}, but they're safe in the stash. Resolve the conflict, then run 'git stash drop'"
-		return 1
+	## --index puts back what was staged. It refuses, touching nothing, when upstream moved the staged lines, and then a plain pop brings the edits back unstaged. git keeps the entry when a pop conflicts.
+	if ((dirty)); then
+		if popOut="$(git stash pop --index --quiet 2>&1)"; then :
+		elif git diff --quiet && git diff --cached --quiet && [[ -z "$(git ls-files --others --exclude-standard)" ]] && git stash pop --quiet; then
+			fEcho_Clean "WARNING: upstream changed lines near what was staged, so those edits are back in the tree but no longer staged"
+		else
+			[[ -z "${popOut}" ]] || fEcho_Clean "${popOut}"
+			fEcho_Clean "the local changes conflict with ${upstream}, but they're safe in the stash. Resolve the conflict, then run 'git stash drop'"
+			return 1
+		fi
 	fi
 	if ((! ok && ahead)); then
 		[[ -z "${out}" ]] || fEcho_Clean "${out}"
@@ -793,18 +805,22 @@ fStepPackage() {
 ## a box that's off and won't boot, or held past ARM64_BOX_WAIT, is told apart
 ## from a check that failed. Those, and a box that doesn't answer ssh, are a
 ## SKIP, which stepSkip says why.
+## Only a .deb this run's Packages step made goes on the box. A .deb an earlier run left in PACKAGE_DIR isn't in this run's sums, in the Packages step's work folder under TMPDIR, which the image shares.
 fStepArm64Box() {
-	local ver='' deb='' out="${TMPDIR}/arm64-box" rc=0
+	local ver='' deb='' out="${TMPDIR}/arm64-box" rc=0 name='' sums='' want='' got=''
 	if [[ -z "${VM_STATE:-}" || ! -x "${VM_STATE}" ]]; then
 		stepSkip="VM_STATE doesn't name the VM state script, which takes ${ARM64_BOX} for the step"; fEcho_Clean "SKIP: ${stepSkip}"; return 0
 	fi
 	ver="$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version *= *"\(.*\)"/\1/p' "${root}/Cargo.toml")"
-	deb="${root}/${PACKAGE_DIR}/tukzmon-${ver}-linux-arm64.deb"
-	if [[ -z "${ver}" || ! -f "${deb}" ]]; then
-		fEcho_Clean "no arm64 .deb at ${deb#"${root}/"}"
+	name="tukzmon-${ver}-linux-arm64.deb"; deb="${root}/${PACKAGE_DIR}/${name}"; sums="${TMPDIR}/packages/tukzmon-${ver}-sha256sums.txt"
+	[[ -z "${ver}" || ! -f "${sums}" ]] || want="$(awk -v n="${name}" '$2 == n { print $1 }' "${sums}")"
+	if [[ -z "${want}" ]]; then
+		fEcho_Clean "this run made no arm64 .deb, by the sums in ${sums#"${TMPDIR}/"}"
 		((! handsOff)) || return 1
-		stepSkip="no arm64 .deb, since there's no arm64 build"; fEcho_Clean "SKIP: ${stepSkip}"; return 0
+		stepSkip="no arm64 .deb from this run, since there's no arm64 build"; fEcho_Clean "SKIP: ${stepSkip}"; return 0
 	fi
+	[[ ! -f "${deb}" ]] || got="$(sha256sum < "${deb}")"
+	[[ "${got%% *}" == "${want}" ]] || { fEcho_Clean "${deb#"${root}/"} isn't the one this run made, by its sum"; return 1; }
 	mkdir -p -- "${out}" || return 1
 	fEcho_Clean "${VM_STATE##*/} wrap ${ARM64_BOX} -- cicd/utility/arm64-box.bash ${deb#"${root}/"}"
 	"${VM_STATE}" wrap "${ARM64_BOX}" --wait "${ARM64_BOX_WAIT}" --why "${projectName}: the arm64 .deb on ${ARM64_BOX}" -- \
@@ -883,13 +899,20 @@ fStepSanitizers() {
 	fEcho_Clean "sanitizers: nothing reported, and ${pics} snapshot(s) drawn"
 }
 
-## Lists the tests of each of MIRI_TARGETS into DIR/list, a line per module as
-## "NUM PKG KIND NAME...", biggest first so the longest Miris start first. The
-## test count goes into DIR/count. A target that won't build or list fails the
-## call, with its errors, once every target has had its try. fStepMiri calls
-## it, and it reads fStepMiri's miriEnv.
-fMiriList() {   ## fMiriList DIR
-	local dir="$1" sel pkg kind i=0 code bad=0
+## Lists the tests of each of MIRI_TARGETS into DIR/list, a line per Miri as
+## "NUM PKG KIND [--part I/K] NAME...", longest first, so the long ones don't
+## start late and leave one slot busy for hours at the end. A module's time is
+## from the newest log in PAST that has it, its CPU time where the log gives
+## one, since load sets the wall time. A module with no time yet goes first,
+## by test count, as every module does with no log. One that took over
+## MIRI_SPLIT_MINUTES is split into enough Miris, every Kth test each, to
+## take about that long. A filtered run's log is left out. The test count
+## goes into DIR/count. A target that won't build or list fails the call,
+## with its errors, once every target has had its try. fStepMiri calls it,
+## and it reads fStepMiri's miriEnv.
+fMiriList() {   ## fMiriList DIR [PAST]
+	local dir="$1" past="${2:-}" sel pkg kind i=0 code bad=0
+	local -a pastLogs=()
 	: > "${dir}/modules" || return 1
 	for sel in "${MIRI_TARGETS[@]}"; do
 		read -r pkg kind <<< "${sel}"
@@ -908,13 +931,45 @@ fMiriList() {   ## fMiriList DIR
 			END { for (i = 1; i <= k; i++) print count[order[i]], sel names[order[i]] }' "${dir}/target-${i}.out" >> "${dir}/modules" || return 1
 	done
 	((! bad)) || return 1
-	sort -s -k1,1nr -- "${dir}/modules" | awk '{ n += $1; $1 = sprintf("%04d", NR); print } END { print n + 0 > "/dev/stderr" }' > "${dir}/list" 2> "${dir}/count"
+	[[ -z "${past}" || ! -d "${past}" ]] || mapfile -t pastLogs < <(find "${past}" -maxdepth 1 -type f -name 'miri_*.log' | sort -r)
+	## A log names its crate only on each Miri's Running line, as a path that
+	## ends in the crate with - as _ and a hash. "tests" is a module of more
+	## than one crate, so the crate is part of the key.
+	awk -v cap="${MIRI_SPLIT_MINUTES:-240}" -v mods="${dir}/modules" '
+		function crateOf(p) { gsub(/_/, "-", p); return p }
+		function minutes(s,  a) { split(s, a, /[ms]/); return a[1] + a[2] / 60 }
+		FNR == 1 { f++; crate = "" }
+		FILENAME != mods && /^## filter/ { skipped[f] = 1; next }
+		FILENAME != mods && / Running / { crate = $NF; sub(/\)$/, "", crate); sub(/.*\//, "", crate); sub(/-[0-9a-f]+$/, "", crate); crate = crateOf(crate); next }
+		FILENAME != mods && /^## / {
+			line = substr($0, 4); i = index(line, ": "); if (!i) next
+			key = crate " " substr(line, 1, i - 1)
+			if (match(line, /CPU [0-9]+m [0-9]+s/)) t = minutes(substr(line, RSTART + 4, RLENGTH - 4))
+			else if (match(line, /[0-9]+m [0-9]+s/)) t = minutes(substr(line, RSTART, RLENGTH))
+			else next
+			took[f, key] += t; next
+		}
+		FILENAME != mods { next }
+		{
+			m = $4; if (sub(/::[^:]+$/, "", m) == 0) m = $2 " top level"
+			key = crateOf($2) " " m; known = 0
+			for (g = 1; g < f; g++) if (!(g in skipped) && ((g, key) in took)) { known = 1; t = took[g, key]; break }
+			k = 1
+			if (known && t > cap) { k = int(t / cap); if (k * cap < t) k++ }
+			if (k > $1) k = $1
+			for (p = 1; p <= k; p++) {
+				names = ""; c = 0
+				for (j = 3 + p; j <= NF; j += k) { names = names " " $j; c++ }
+				printf "%d %.3f %d %s %s%s%s\n", !known, (known ? t / k : $1), c, $2, $3, (k > 1 ? " --part " p "/" k : ""), names
+			}
+		}' "${pastLogs[@]}" "${dir}/modules" > "${dir}/plan" || return 1
+	sort -s -k1,1nr -k2,2gr -- "${dir}/plan" | awk '{ n += $3; sub(/^[^ ]+ [^ ]+ [^ ]+ /, ""); printf "%04d %s\n", NR, $0 } END { print n + 0 > "/dev/stderr" }' > "${dir}/list" 2> "${dir}/count"
 }
 
 ## Runs the tests under Miri on the same nightly, with isolation off, since
 ## the collectors and the history file read the host's files and clock. Miri
 ## runs a test binary on one core, so each module gets a Miri of its own
-## through miri-group.bash, the step's jobs at a time. A Miri per test would
+## through miri-group.bash, or a few for a long one, the step's jobs at a time. A Miri per test would
 ## parse the settings spec every time, at minutes each. A test Miri can't
 ## run, such as one that calls C, gets cfg_attr(miri, ignore) with the
 ## reason. One that slips through fails, and a new Miri runs the tests after
@@ -941,17 +996,19 @@ fStepMiri() {
 	env "${miriEnv[@]}" cargo "+${RUST_NIGHTLY}" miri setup > "${logs}/setup.log" 2>&1 || { cat -- "${logs}/setup.log"; return 1; }
 	fEcho_Clean "cargo +${RUST_NIGHTLY} miri test --no-run -j ${jobs}"
 	env -u DISPLAY -u WAYLAND_DISPLAY "${miriEnv[@]}" cargo "+${RUST_NIGHTLY}" miri test --workspace "${locked[@]}" --no-run -j "${jobs}" || return 1
-	fMiriList "${logs}" || return 1
+	fMiriList "${logs}" "${art}" || return 1
 	read -r n < "${logs}/count" || n=0
 	[[ -z "${TUKZMON_MIRI_FILTER:-}" ]] || fEcho_Clean "only the tests with '${TUKZMON_MIRI_FILTER}' in their name"
 	((n > 0)) || { fEcho_Clean "Miri found no tests"; return 1; }
-	fEcho_Clean "${n} test(s) in $(wc -l < "${logs}/list") module(s), one Miri each, ${jobs} at a time, ${MIRI_MINUTES} min at most"
+	fEcho_Clean "${n} test(s) in $(wc -l < "${logs}/modules") module(s), as $(wc -l < "${logs}/list") Miri(s), longest first by the last log, ${jobs} at a time, ${MIRI_MINUTES} min at most each"
 	env -u DISPLAY -u WAYLAND_DISPLAY -u CARGO_TERM_QUIET "${miriEnv[@]}" NIGHTLY="${RUST_NIGHTLY}" LOCKED="${locked[*]}" MINUTES="${MIRI_MINUTES}" \
 		xargs -P "${jobs}" -L 1 bash "${here}/utility/miri-group.bash" "${logs}" < "${logs}/list" || rc=1
 	## Kept, since a failure hours in is no use once the run folder is gone.
 	stamp="$(printf '%(%Y%m%d-%H%M%S)T' -1)"
 	mkdir -p -- "${art}" || return 1
-	cat -- "${logs}"/[0-9]*.log | "${here}/utility/test-ids.bash" annotate > "${art}/miri_${stamp}.log" || rc=1
+	## A filtered run's times aren't its modules' whole times, so fMiriList
+	## leaves its log out.
+	{ [[ -z "${TUKZMON_MIRI_FILTER:-}" ]] || printf '## filter: %s\n' "${TUKZMON_MIRI_FILTER}"; cat -- "${logs}"/[0-9]*.log; } | "${here}/utility/test-ids.bash" annotate > "${art}/miri_${stamp}.log" || rc=1
 	awk '
 		/^PASS / { n++; next }
 		/^ *(Running|Finished|Blocking waiting for file lock) |^running [0-9]+ tests?$|^test result: ok\.|has been running for over 60 seconds$|^## |^$/ { next }
@@ -1212,52 +1269,79 @@ fStepDogfood() {
 	"${here}/utility/dogfood-sync.bash" "${hostTarget}/release" || return 1
 }
 
-## What each step may change that the publish step commits. Format rewrites
-## the sources, Demo the gif, and a build without --locked Cargo.lock.
+## What each step may change that the publish step commits. Format rewrites the sources and Demo the gif. Build is the run's first cargo build, so it's the one that brings Cargo.lock in line with the manifests, and a later step that changes it is building on a manifest edited since.
 fPublishPaths() {   ## fPublishPaths FUNCTION
 	case "$1" in
 		fStepFormat) printf '%s\n' '*.rs' '*.cpp' '*.h' '*.py' ;;
-		fStepDemo)   printf '%s\n' assets/demo.gif Cargo.lock ;;
-		fStepSync|fStepPublish) ;;
-		*)           printf '%s\n' Cargo.lock ;;
+		fStepBuild)  printf '%s\n' Cargo.lock ;;
+		fStepDemo)   printf '%s\n' assets/demo.gif ;;
 	esac
 }
 
-## Runs the command, then puts in runChanged the tracked files under the
-## pathspecs that it changed and that matched HEAD before it ran. A file
-## edited before can be another session's work, so it's never taken.
+## Puts in the SUMS array the blob hash of each tracked path in the PATHS array, or - for one that's gone.
+fBlobSums() {   ## fBlobSums SUMS PATHS
+	local -n sums_fbs="$1" paths_fbs="$2"
+	local -a present=() at=() hashes=()
+	local i=0 j=0
+	sums_fbs=()
+	for i in "${!paths_fbs[@]}"; do
+		sums_fbs[i]="-"
+		[[ ! -f "${root}/${paths_fbs[i]}" ]] || { present+=("${paths_fbs[i]}"); at+=("${i}"); }
+	done
+	((${#present[@]})) || return 0
+	mapfile -t hashes < <(git -C "${root}" hash-object -- "${present[@]}")
+	wait "$!" || return 1
+	((${#hashes[@]} == ${#present[@]})) || return 1
+	for j in "${!at[@]}"; do sums_fbs[at[j]]="${hashes[j]}"; done
+}
+
+## Runs the command, then puts in runChanged each tracked file under the pathspecs that it changed, with the hash of what it left there. A file counts only when it matched HEAD before the step, or still had the bytes an earlier step of the run left. Anything else was edited by someone else, so it's never taken. Neither is Cargo.lock while a Cargo.toml has edits, since the lock then goes with a manifest Publish doesn't commit.
 declare -A runChanged=()
 fRunChanged() {   ## fRunChanged PATHSPEC... -- COMMAND...
-	local -a specs=() list=()
+	local -a specs=() list=() sums=()
 	local -A before=()
-	local f='' rc=0
+	local rc=0 i=0 manifests=''
 	while (($#)) && [[ "$1" != -- ]]; do specs+=("$1"); shift; done
 	shift
 	((${#specs[@]})) || { "$@"; return; }
 	## A failed list would count someone else's edits as the run's, so it stops the step.
 	mapfile -d '' list < <(git -C "${root}" diff -z --name-only HEAD -- "${specs[@]}")
 	wait "$!" || { fEcho_Clean "git couldn't list the edits before the step"; return 1; }
-	for f in "${list[@]}"; do before["${f}"]=1; done
+	fBlobSums sums list || { fEcho_Clean "git couldn't hash the edits before the step"; return 1; }
+	for i in "${!list[@]}"; do [[ "${runChanged["${list[i]}"]:-}" == "${sums[i]}" ]] || before["${list[i]}"]=1; done
+	manifests="$(git -C "${root}" diff --name-only HEAD -- ':(glob)**/Cargo.toml')" || { fEcho_Clean "git couldn't list the Cargo.toml edits before the step"; return 1; }
 	"$@" || rc=$?
 	mapfile -d '' list < <(git -C "${root}" diff -z --name-only HEAD -- "${specs[@]}")
 	wait "$!" || { fEcho_Clean "git couldn't list the edits after the step"; return 1; }
-	for f in "${list[@]}"; do [[ -n "${before["${f}"]:-}" ]] || runChanged["${f}"]=1; done
+	fBlobSums sums list || { fEcho_Clean "git couldn't hash the edits after the step"; return 1; }
+	for i in "${!list[@]}"; do [[ -n "${before["${list[i]}"]:-}" ]] || runChanged["${list[i]}"]="${sums[i]}"; done
+	if [[ -n "${runChanged[Cargo.lock]:-}" ]]; then
+		[[ -n "${manifests}" ]] || manifests="$(git -C "${root}" diff --name-only HEAD -- ':(glob)**/Cargo.toml')" || { fEcho_Clean "git couldn't list the Cargo.toml edits after the step"; return 1; }
+		if [[ -n "${manifests}" ]]; then
+			unset 'runChanged[Cargo.lock]'
+			fEcho_Clean "Publish leaves out Cargo.lock, since a manifest has edits that aren't committed: $(printf '%s' "${manifests}" | tr '\n' ' ')"
+		fi
+	fi
 	return "${rc}"
 }
 
-## Commits only runChanged, then syncs, so the push doesn't race upstream, and
-## pushes. --only leaves anything else that's staged as it was.
+## Commits only the files in runChanged that still have the bytes the run left there, then syncs, so the push doesn't race upstream, and pushes. --only leaves anything else that's staged as it was.
 fStepPublish() {
-	local upstream='' out='' ahead=0 behind=0
-	local -a files=()
+	local upstream='' out='' ahead=0 behind=0 i=0
+	local -a list=() sums=() files=()
 	if ((${#runChanged[@]})); then
-		mapfile -d '' files < <(git -C "${root}" diff -z --name-only HEAD -- "${!runChanged[@]}")
+		mapfile -d '' list < <(git -C "${root}" --literal-pathspecs diff -z --name-only HEAD -- "${!runChanged[@]}")
 		wait "$!" || { fEcho_Clean "git couldn't list what the run changed"; return 1; }
+		fBlobSums sums list || { fEcho_Clean "git couldn't hash what the run changed"; return 1; }
+		for i in "${!list[@]}"; do
+			if [[ "${sums[i]}" == "${runChanged["${list[i]}"]}" ]]; then files+=("${list[i]}")
+			else fEcho_Clean "left out ${list[i]}, since it was edited after the step that changed it"; fi
+		done
 	fi
 	if ((${#files[@]})); then
 		mapfile -t files < <(printf '%s\n' "${files[@]}" | LC_ALL=C sort)
 		fEcho_Clean "commit \"${publishMsg}\": ${files[*]}"
-		git -C "${root}" commit --quiet --only -m "${publishMsg}" -- "${files[@]}" || return 1
+		git -C "${root}" --literal-pathspecs commit --quiet --only -m "${publishMsg}" -- "${files[@]}" || return 1
 	else
 		fEcho_Clean "this run changed nothing to commit"
 	fi
@@ -1382,7 +1466,8 @@ fTargetPrune() {
 	local -a toolchain=(); [[ -z "${want}" ]] || toolchain=("RUSTUP_TOOLCHAIN=${want}")
 	if mkdir -p -- "${probe}/src" && printf '[package]\nname = "probe"\nversion = "0.0.0"\nedition = "2021"\n\n[workspace]\n' > "${probe}/Cargo.toml" && : > "${probe}/src/lib.rs" \
 		&& (cd "${probe}" && env "${toolchain[@]}" cargo build -q --offline --target-dir "${probe}/target" > /dev/null 2>&1); then
-		hash="$(grep -oh '"rustc":[0-9]*' "${probe}"/target/debug/.fingerprint/*/*.json 2> /dev/null | head -n 1 | cut -d : -f 2 || true)"
+		## Either of cargo's 2 build layouts.
+		hash="$(grep -oh '"rustc":[0-9]*' "${probe}"/target/debug/.fingerprint/*/*.json "${probe}"/target/debug/build/*/*/fingerprint/*.json 2> /dev/null | head -n 1 | cut -d : -f 2 || true)"
 		ver="$(cd "${probe}" && env "${toolchain[@]}" rustc -V 2> /dev/null || true)"
 	fi
 	[[ -z "${hash}" ]] || keep+=(--rustc "${hash}")
@@ -1598,7 +1683,7 @@ fCtrStep() {   ## fCtrStep FUNCTION
 	env=(-e "TUKZMON_IN_IMAGE=${fn}" -e "TUKZMON_JOBS=${jobs}" -e "HOME=${runTmp}/home"
 		-e "TMPDIR=${runTmp}" -e "TEMP=${runTmp}" -e "TMP=${runTmp}"
 		-e "CARGO_HOME=${ctrBase}/cargo-home" -e "CARGO_TARGET_DIR=${ctrBase}/target" -e CARGO_NET_OFFLINE=true
-		-e CARGO_TERM_QUIET -e SOURCE_DATE_EPOCH -e TUKZMON_RELEASE -e TUKZMON_MIRI_FILTER -e TUKZMON_MIRI_MINUTES
+		-e CARGO_TERM_QUIET -e SOURCE_DATE_EPOCH -e TUKZMON_RELEASE -e TUKZMON_MIRI_FILTER -e TUKZMON_MIRI_MINUTES -e TUKZMON_MIRI_SPLIT_MINUTES
 		-e TUKZMON_FUZZ_SECONDS -e TUKZMON_FUZZ_SEED)
 	[[ ! -t 1 ]] || env+=(-e CARGO_TERM_COLOR=always)
 	## The content scrub is outside the repo, so Lint gets its folder too.
@@ -1795,3 +1880,9 @@ exit 0
 ##		- 2026-11-29: The arm64 box step installs the arm64 .deb on the arm64
 ##		  test box, with the arm64-box area, and a step can end as a SKIP.
 ##		- 2026-11-29: Cleanup prunes what an older toolchain or Cargo.lock built from the target folders.
+##		- 2026-12-02: --no-dogfood.
+##		- 2026-12-02: Miri starts its modules longest first by the last log,
+##		  and splits a long one.
+##		- 2026-12-02: Remote sync puts back what was staged.
+##		- 2026-12-02: Publish leaves out a file edited after the step that changed it, and takes Cargo.lock only from Build, and only while no Cargo.toml has edits.
+##		- 2026-12-02: The prune's toolchain probe reads cargo's newer build layout too.

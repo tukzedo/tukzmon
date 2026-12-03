@@ -18,9 +18,11 @@
 ##		A test that fails its asserts already has its own FAILED line. Each
 ##		Miri's stdout and stderr stay in NUM.PASS.out and NUM.PASS.err, and
 ##		NUM.log is what the step reads. Its last line, from "## ", gives the
-##		module's time.
+##		module's wall and CPU time, and the part, when it's one of a module
+##		cicd.bash split. Under nice and a busy box the wall time swings, so
+##		cicd.bash orders the next run by the CPU time.
 ##	Syntax:
-##		miri-group.bash LOGDIR NUM PKG KIND NAME...
+##		miri-group.bash LOGDIR NUM PKG KIND [--part I/K] NAME...
 ##		NIGHTLY, LOCKED and MINUTES come from the environment, with Miri's own.
 ##		MINUTES is for the whole module, every Miri it takes included.
 ##	Exit: 0 when Miri ran every test and finished clean, else 1.
@@ -35,8 +37,12 @@ set -uo pipefail
 ## Arithmetic would run a command hidden in an array subscript.
 [[ "${MINUTES:-}" =~ ^[1-9][0-9]{0,3}$ ]] || { echo "miri-group: MINUTES isn't whole minutes: '${MINUTES:-}'" >&2; exit 2; }
 
-logs="$1" num="$2" pkg="$3" kind="$4"; shift 4
-log="${logs}/${num}.log" out='' err='' module='' rc=0 bad=0 pass=0 left=0 name='' gone='' finished=''
+logs="$1" num="$2" pkg="$3" kind="$4" part=''; shift 4
+if [[ "${1:-}" == --part ]]; then
+	[[ "${2:-}" =~ ^[1-9][0-9]{0,2}/[1-9][0-9]{0,2}$ ]] || { echo "miri-group: --part isn't I/K: '${2:-}'" >&2; exit 2; }
+	part=", part ${2%/*} of ${2#*/}"; shift 2
+fi
+log="${logs}/${num}.log" out='' err='' module='' rc=0 bad=0 pass=0 left=0 name='' gone='' finished='' cpu=0
 declare -a rest=("$@") next=()
 module="${1%::*}"; [[ "${module}" != "${1}" ]] || module="${pkg} top level"
 deadline=$((SECONDS + MINUTES * 60))
@@ -89,9 +95,14 @@ while ((${#rest[@]})); do
 	((${#next[@]} == 0)) || printf 'a new Miri runs the %d test(s) after it\n' "${#next[@]}" >> "${log}"
 	rest=("${next[@]}")
 done
+## The children's user and system time, from times' second line, such as
+## "12m3.456s 0m7.890s". Not in a subshell, which would start its own count.
+times > "${logs}/${num}.times"
+cpu="$(awk 'NR == 2 { split($1, u, /[ms]/); split($2, s, /[ms]/); printf "%d", u[1] * 60 + u[2] + s[1] * 60 + s[2] }' "${logs}/${num}.times")"
+[[ "${cpu}" =~ ^[0-9]+$ ]] || cpu=0
 ## The step leaves "## " lines out of what it prints, and keeps them in the
 ## log it saves.
-printf '## %s: %d test(s), %d Miri(s), %dm %02ds\n' "${module}" "$#" "${pass}" $((SECONDS / 60)) $((SECONDS % 60)) >> "${log}"
+printf '## %s: %d test(s), %d Miri(s), %dm %02ds, CPU %dm %02ds%s\n' "${module}" "$#" "${pass}" $((SECONDS / 60)) $((SECONDS % 60)) $((cpu / 60)) $((cpu % 60)) "${part}" >> "${log}"
 exit "${bad}"
 
 
@@ -103,3 +114,4 @@ exit "${bad}"
 ##		  rest of its module unrun. A new Miri runs them, in the same time
 ##		  limit.
 ##		- 2026-11-29: MINUTES is checked before any arithmetic.
+##		- 2026-12-02: --part, and the CPU time on the time line.

@@ -33,17 +33,18 @@ fn pack_alpha(c: [f32; 3], alpha: f32) -> u32 {
 	byte(alpha * 255.0) << 24 | byte(c[0]) << 16 | byte(c[1]) << 8 | byte(c[2])
 }
 
-/// The most blur drawn, in pixels each way, whatever the look says.
+/// The most blur drawn, in logical pixels each way, whatever the look says.
 const MOST_BLUR: f32 = 4.0;
 
 // a box 2r + 1 wide centered on each pixel, so r = 0.5 mixes 1:2:1. Center
 // first, then each step out. Empty for no blur.
-fn blur_taps(radius: f32, taps: &mut Vec<f32>) {
+// The cap goes on the logical radius before the scale, or at scale 2 every radius past MOST_BLUR / 2 drew the same. NaN is checked first, since f32::min drops it.
+fn blur_taps(radius: f32, scale: usize, taps: &mut Vec<f32>) {
 	taps.clear();
-	if radius.is_nan() || radius <= 0.0 {
+	if radius.is_nan() || radius <= 0.0 || scale == 0 {
 		return;
 	}
-	let r = radius.min(MOST_BLUR);
+	let r = radius.min(MOST_BLUR) * scale as f32;
 	let total = 2.0 * r + 1.0;
 	let n = (r + 1.0).ceil() as usize;
 	taps.extend((0..n).map(|k| if k == 0 { 1.0 } else { (r + 1.0 - k as f32).min(1.0) } / total));
@@ -545,8 +546,8 @@ impl<const N: usize> Frame<'_, N> {
 			}
 		}
 		// shimmer blur, off with config::BLUR
-		blur_taps(self.look.blur_x * scale as f32, &mut taps.0);
-		blur_taps(self.look.blur_y * scale as f32, &mut taps.1);
+		blur_taps(self.look.blur_x, scale, &mut taps.0);
+		blur_taps(self.look.blur_y, scale, &mut taps.1);
 		if taps.0.is_empty() && taps.1.is_empty() {
 			return;
 		}
@@ -1132,7 +1133,7 @@ mod tests {
 	fn blur_taps_box() {
 		let taps = |r: f32| {
 			let mut t = Vec::new();
-			blur_taps(r, &mut t);
+			blur_taps(r, 1, &mut t);
 			t
 		};
 		assert_eq!(taps(0.5), [0.5, 0.25]);
@@ -1164,7 +1165,7 @@ mod tests {
 		let ch = |p: u32, sh: u32| f64::from((p >> sh) & 0xff);
 		for (r, most) in [(0.33, 1.0), (0.5, 0.5), (1.0, 1.0), (1.2, 1.0), (2.5, 3.0), (4.0, 3.0)] {
 			let (mut taps, mut weights) = (Vec::new(), Vec::new());
-			blur_taps(r, &mut taps);
+			blur_taps(r, 1, &mut taps);
 			blur_weights(&taps, &mut weights);
 			assert_eq!(weights[0] + 2 * weights[1..].iter().sum::<u32>(), 256, "{r}");
 			for across in [true, false] {
@@ -1187,6 +1188,38 @@ mod tests {
 					}
 				}
 			}
+		}
+	}
+
+	// 28 draws, too slow under Miri, where dfh89 runs the same blur
+	// Test ID: dg3rx
+	#[test]
+	#[cfg_attr(miri, ignore)]
+	fn blur_radius_is_logical_at_every_scale() {
+		// a spike over a steady level, so there are edges both ways
+		let mut h = steady([0.25, 0.25], 60.0);
+		h.add(60.0, 61.0, &[0.25, 0.7]);
+		h.add(61.0, 70.0, &[0.25, 0.25]);
+		let axis = Axis::linear(20.0);
+		let radii = [0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0];
+		for scale in 1..=3 {
+			let (w, ht) = (40 * scale, 12 * scale);
+			let draw = |r: f32| {
+				let l = Look { blur_x: r, ..look() };
+				let f = Frame { hist: &h, axis: &axis, now: 70.0, sample: 1.0, look: &l, paint: Paint::Stack(&COLORS), outline: OUTLINE, vertical: Vertical::Linear };
+				let mut px = Vec::new();
+				f.draw(&mut px, w, ht, scale);
+				px
+			};
+			let drawn: Vec<_> = radii.iter().map(|&r| draw(r)).collect();
+			// how far each draw is from the sharp one, summed over every channel, so a wider blur moves more
+			let moved = |px: &[u32]| -> u32 { px.iter().zip(&drawn[0]).map(|(&a, &b)| (0..4).map(|i| ((a >> (8 * i)) & 0xff).abs_diff((b >> (8 * i)) & 0xff)).sum::<u32>()).sum() };
+			for k in 1..radii.len() {
+				let (was, now) = (moved(&drawn[k - 1]), moved(&drawn[k]));
+				assert!(now > was, "scale {scale}: {} moved {was}, {} moved {now}", radii[k - 1], radii[k]);
+			}
+			// past the cap draws as the cap does
+			assert_eq!(draw(9.0), drawn[radii.len() - 1], "scale {scale}");
 		}
 	}
 

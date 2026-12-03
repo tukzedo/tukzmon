@@ -5,7 +5,8 @@
 ##	Purpose:
 ##		Installs the newest dogfood build of tukzmon for this user, from the
 ##		synced app/linux/tukzmon folder that cicd.bash's Dogfood step fills, and
-##		restarts the panel so it loads it. The same user plugin folders as
+##		restarts the panel so it loads it, when the library or the .desktop file
+##		changed. The same user plugin folders as
 ##		utility/dev-install.bash, so no root is needed. Does nothing when the
 ##		installed build is already that one.
 ##		- cicd.bash puts it in util/linux/bash as dogfood_tukzmon.
@@ -64,7 +65,8 @@ done
 
 ## The panel looks for user plugins in a lib dir under the data dir's prefix,
 ## with the same tail as its own lib dir. The same as dev-install.bash.
-dataHome="${XDG_DATA_HOME:-${HOME}/.local/share}"
+## The XDG spec says to ignore a relative XDG_DATA_HOME.
+dataHome="${HOME}/.local/share"; [[ "${XDG_DATA_HOME:-}" != /* ]] || dataHome="${XDG_DATA_HOME}"
 if [[ "${dataHome}" != */share ]]; then
 	fDie "XDG_DATA_HOME is '${dataHome}', and the panel doesn't read any user plugins unless it ends in /share."
 fi
@@ -88,6 +90,10 @@ if ((same)); then
 	exit 0
 fi
 
+## The plugin looks up tukzmon-settings each time Properties opens, so only the library or the .desktop file needs a restart.
+changed=0
+for f in libtukzmon.so tukzmon.desktop; do cmp -s -- "${src}/${f}" "$(fDest "${f}")/${f}" || changed=1; done
+
 mkdir -p -- "${shareDir}" "${libDir}"
 ## copy then rename, so a running panel keeps the old file it has open
 fPut() {
@@ -98,8 +104,8 @@ for f in "${files[@]}"; do fPut "${f}" "$(fDest "${f}")"; done
 fEcho "Installed ${build} to ${libDir} and ${shareDir}"
 
 if ((restart)) && pgrep -x -u "${UID}" xfce4-panel > /dev/null; then
-	fEcho "Restarting the panel"
-	xfce4-panel --restart
+	if ((changed)); then fEcho "Restarting the panel"; xfce4-panel --restart
+	else fEcho "The panel's library and .desktop file are unchanged, so the panel isn't restarted"; fi
 fi
 if ! grep -q 'tukzmon$' <<< "$(xfconf-query -c xfce4-panel -lv 2> /dev/null || true)"; then
 	fEcho "tukzmon isn't in a panel yet. Add it with the panel's right-click menu, Panel, Add New Items, tukzmon."
@@ -108,3 +114,6 @@ fi
 
 ##	History:
 ##		- 2026-11-20: Created, from dev-install.bash's install half.
+##		- 2026-12-02: Restarts the panel only when the library or the .desktop
+##		  file changed.
+##		- 2026-12-02: A relative XDG_DATA_HOME is ignored, as the XDG spec says.

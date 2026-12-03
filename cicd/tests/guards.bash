@@ -113,6 +113,37 @@ fTest_run_pids_vanished_process() {
 	[[ "${out}" == "${live}" ]] || { fWhy "got '${out}' in place of the live pid ${live}"; return 1; }
 }
 
+## Test ID: dg3ry
+fTest_settings_build_watches_only_what_exists() {
+	local t="${work}/build-rs" ok=0
+	mkdir -p -- "${t}/repo/settings"
+	## Without the qt feature, so it builds with no crates.
+	rustc --edition 2024 --crate-name build_script -o "${t}/bs" "${cicd}/../settings/build.rs" 2> "${t}/rustc.log" || { fWhy "build.rs didn't build: $(tail -n 5 "${t}/rustc.log")"; return 1; }
+	(
+		fGitAlone || exit 1
+		local p='' ref='' covered=0 common='' state=''
+		local -a watched=()
+		cd "${t}/repo" && git init --quiet -b dev . && echo 1 > settings/a && git add settings/a && git commit --quiet -m a || { fWhy "setup failed"; exit 1; }
+		common="$(git rev-parse --path-format=absolute --git-common-dir)"
+		ref="${common}/refs/heads/dev"
+		## Cargo reruns a build script on every build while a path it watches is missing. Loose refs only, then all packed.
+		for state in loose packed; do
+			[[ "${state}" == loose ]] || git pack-refs --all || exit 1
+			mapfile -t watched < <(cd settings && env -u SOURCE_DATE_EPOCH "${t}/bs" | sed -n 's/^cargo:rerun-if-changed=\(\/.*\)$/\1/p')
+			((${#watched[@]})) || { fWhy "${state}: watched no git path"; exit 1; }
+			covered=0
+			for p in "${watched[@]}"; do
+				[[ -e "${p}" ]] || { fWhy "${state}: watched ${p}, which isn't there"; exit 1; }
+				[[ "${p%/}" != "${common%/}" ]] || { fWhy "${state}: watched the whole git dir"; exit 1; }
+				[[ "${ref}" == "${p}" || "${ref}" == "${p}/"* ]] && covered=1
+			done
+			## A commit writes the loose ref, so it has to be at or under a watched path.
+			((covered)) || { fWhy "${state}: no watched path covers ${ref}: ${watched[*]}"; exit 1; }
+		done
+	) && ok=1
+	((ok))
+}
+
 ## Test ID: deqrc
 fTest_file_lists_fail_with_git() {
 	local t="${work}/tree" ok=0
@@ -476,6 +507,9 @@ fTest_dev_install_copies_build() {
 	done
 	[[ -s "${t}/home/.local/share/xfce4/panel/plugins/tukzmon.desktop" ]] || { fWhy "no .desktop file"; return 1; }
 	[[ " $(cat -- "${t}/build-args") " == *' --locked '* ]] || { fWhy "built without --locked: $(cat -- "${t}/build-args")"; return 1; }
+	## A relative XDG_DATA_HOME is ignored. It would be read from the repo, since the script changes to it.
+	out="$(env -u CARGO_TARGET_DIR XDG_DATA_HOME=xrel/share HOME="${t}/home" PATH="${t}/bin:${PATH}" bash "${cicd}/../utility/dev-install.bash" --no-restart 2>&1)" || { fWhy "a relative XDG_DATA_HOME failed: ${out}"; return 1; }
+	[[ "${out}" == *"Installed to ${lib} and ${t}/home/.local/share/xfce4/panel/plugins"* ]] || { fWhy "took a relative XDG_DATA_HOME: ${out}"; return 1; }
 	## Again with a Debian user's PATH and the box's own ldconfig, if that
 	## ldconfig knows the panel's library.
 	mv -- "${t}/bin/ldconfig" "${t}/ldconfig.off"
@@ -558,6 +592,9 @@ fTest_dogfood_installs_synced() {
 	[[ "$(wc -l < "${t}/restarts")" -eq 1 ]] || { fWhy "b2 with --no-restart restarted the panel"; return 1; }
 	fRun --bogus && { fWhy "took --bogus"; return 1; }
 	[[ "${out}" == *"unknown option"* ]] || { fWhy "--bogus: ${out}"; return 1; }
+	## A relative XDG_DATA_HOME is ignored, so it finds b2 in ~/.local, and puts nothing under the current folder.
+	out="$(cd "${t}" && env XDG_DATA_HOME=xrel/share HOME="${t}/home" PATH="${t}/bin:${PATH}" bash "${exec}/util/linux/bash/dogfood_tukzmon" --no-restart 2>&1)" || { fWhy "a relative XDG_DATA_HOME failed: ${out}"; return 1; }
+	[[ "${out}" == *"Already installed"* && ! -e "${t}/xrel" ]] || { fWhy "took a relative XDG_DATA_HOME: ${out}"; return 1; }
 }
 
 ## Test ID: dezax
@@ -585,6 +622,89 @@ fTest_dev_install_cargo_choice() {
 	mv -- "${t}/home/.cargo/bin/rustc" "${t}/rustc.off"
 	out="$(cd / && env -u XDG_DATA_HOME -u CARGO_TARGET_DIR HOME="${t}/home" PATH="${t}/bin:${PATH}" bash "${repo}/utility/dev-install.bash" --no-restart 2>&1)" || { fWhy "failed off the pin: ${out}"; return 1; }
 	[[ "${out}" == *"building with 'rustc 1.95.0 (debian)' in place of the pinned ${pin}"* ]] || { fWhy "no warning off the pin: ${out}"; return 1; }
+}
+
+## Test ID: dg3mr
+fTest_dev_install_restarts_on_change() {
+	local t="${work}/dev-install-restart" out='' lib=''
+	lib="${t}/home/.local/lib/aarch64-linux-gnu/xfce4/panel/plugins"
+	mkdir -p -- "${t}/home" "${t}/bin" "${t}/target"
+	## A cargo that builds what ${t}/lib and ${t}/settings say, and a live panel that only logs.
+	printf '%s\n' '#!/bin/sh' 'case "$1" in' \
+		"metadata) printf '{\"target_directory\":\"%s\"}\\n' '${t}/target' ;;" \
+		"build) mkdir -p '${t}/target/release'; cp '${t}/lib' '${t}/target/release/libtukzmon.so'; cp '${t}/settings' '${t}/target/release/tukzmon-settings' ;;" \
+		'*) exit 1 ;;' 'esac' > "${t}/bin/cargo"
+	printf '%s\n' '#!/bin/sh' 'printf "\tlibxfce4panel-2.0.so.4 (libc6,AArch64) => /usr/lib/aarch64-linux-gnu/libxfce4panel-2.0.so.4\n"' > "${t}/bin/ldconfig"
+	printf '#!/bin/sh\n' > "${t}/bin/xfconf-query"
+	printf '#!/bin/sh\nexit 0\n' > "${t}/bin/pgrep"
+	printf '#!/bin/sh\necho "$*" >> "%s"\n' "${t}/restarts" > "${t}/bin/xfce4-panel"
+	chmod +x -- "${t}/bin/"*
+	fRun() { out="$(cd / && env -u XDG_DATA_HOME -u CARGO_TARGET_DIR HOME="${t}/home" PATH="${t}/bin:${PATH}" bash "${cicd}/../utility/dev-install.bash" "$@" 2>&1)"; }
+	fRestarts() { if [[ -e "${t}/restarts" ]]; then wc -l < "${t}/restarts"; else echo 0; fi; }
+	echo "lib 1" > "${t}/lib"; echo "settings 1" > "${t}/settings"
+	fRun || { fWhy "first install failed: ${out}"; return 1; }
+	(($(fRestarts) == 1)) || { fWhy "a first install restarted the panel $(fRestarts) times: ${out}"; return 1; }
+	fRun || { fWhy "same bytes failed: ${out}"; return 1; }
+	(($(fRestarts) == 1)) || { fWhy "the same bytes restarted the panel: ${out}"; return 1; }
+	## Only the settings program: installed, and no restart, since the plugin looks it up at each Properties.
+	echo "settings 2" > "${t}/settings"
+	fRun || { fWhy "a new settings program failed: ${out}"; return 1; }
+	cmp -s -- "${t}/settings" "${lib}/tukzmon-settings" || { fWhy "the new settings program wasn't installed: ${out}"; return 1; }
+	(($(fRestarts) == 1)) || { fWhy "a new settings program alone restarted the panel: ${out}"; return 1; }
+	[[ "${out}" == *"isn't restarted"* ]] || { fWhy "didn't say why it left the panel alone: ${out}"; return 1; }
+	echo "lib 2" > "${t}/lib"
+	fRun --no-restart || { fWhy "a new library with --no-restart failed: ${out}"; return 1; }
+	(($(fRestarts) == 1)) || { fWhy "--no-restart restarted the panel: ${out}"; return 1; }
+	echo "lib 3" > "${t}/lib"
+	fRun || { fWhy "a new library failed: ${out}"; return 1; }
+	(($(fRestarts) == 2)) || { fWhy "a new library didn't restart the panel: ${out}"; return 1; }
+	## A changed .desktop file, here one edited in place.
+	echo "edited" >> "${t}/home/.local/share/xfce4/panel/plugins/tukzmon.desktop"
+	fRun || { fWhy "a changed .desktop file failed: ${out}"; return 1; }
+	(($(fRestarts) == 3)) || { fWhy "a changed .desktop file didn't restart the panel: ${out}"; return 1; }
+}
+
+## Test ID: dg3ms
+fTest_dogfood_restarts_on_change() {
+	local t="${work}/dogfood-restart" out='' exec='' app='' lib=''
+	exec="${t}/home/synced/0-0/common/exec"; app="${exec}/app/linux/tukzmon"
+	lib="${t}/home/.local/lib/aarch64-linux-gnu/xfce4/panel/plugins"
+	mkdir -p -- "${exec}" "${t}/bin"
+	printf '%s\n' '#!/bin/sh' 'printf "\tlibxfce4panel-2.0.so.4 (libc6,AArch64) => /usr/lib/aarch64-linux-gnu/libxfce4panel-2.0.so.4\n"' > "${t}/bin/ldconfig"
+	printf '#!/bin/sh\n' > "${t}/bin/xfconf-query"
+	printf '#!/bin/sh\nexit 0\n' > "${t}/bin/pgrep"
+	printf '#!/bin/sh\necho "$*" >> "%s"\n' "${t}/restarts" > "${t}/bin/xfce4-panel"
+	chmod +x -- "${t}/bin/"*
+	fSync() { HOME="${t}/home" bash "${cicd}/utility/dogfood-sync.bash" "${t}/rel" > /dev/null 2>&1; }
+	fRun() { out="$(cd / && env -u XDG_DATA_HOME HOME="${t}/home" PATH="${t}/bin:${PATH}" bash "${exec}/util/linux/bash/dogfood_tukzmon" "$@" 2>&1)"; }
+	fRestarts() { if [[ -e "${t}/restarts" ]]; then wc -l < "${t}/restarts"; else echo 0; fi; }
+	fDogfoodRelease "${t}/rel" b1
+	fSync || { fWhy "dogfood-sync of b1 failed"; return 1; }
+	fRun || { fWhy "b1 failed: ${out}"; return 1; }
+	(($(fRestarts) == 1)) || { fWhy "b1 restarted the panel $(fRestarts) times: ${out}"; return 1; }
+	## A new settings program with the same library: installed, and no restart.
+	printf '#!/bin/sh\necho "tukzmon-settings v0.0.0 build b2 (2026-12-02)"\n' > "${t}/rel/tukzmon-settings"
+	fSync || { fWhy "dogfood-sync of b2 failed"; return 1; }
+	fRun || { fWhy "b2 failed: ${out}"; return 1; }
+	cmp -s -- "${t}/rel/tukzmon-settings" "${lib}/tukzmon-settings" || { fWhy "b2's settings program wasn't installed: ${out}"; return 1; }
+	(($(fRestarts) == 1)) || { fWhy "a new settings program alone restarted the panel: ${out}"; return 1; }
+	[[ "${out}" == *"isn't restarted"* ]] || { fWhy "didn't say why it left the panel alone: ${out}"; return 1; }
+	fDogfoodRelease "${t}/rel" b3
+	fSync || { fWhy "dogfood-sync of b3 failed"; return 1; }
+	fRun || { fWhy "b3 failed: ${out}"; return 1; }
+	(($(fRestarts) == 2)) || { fWhy "a new library didn't restart the panel: ${out}"; return 1; }
+	cmp -s -- "${app}/libtukzmon.so" "${lib}/libtukzmon.so" || { fWhy "b3's library wasn't installed: ${out}"; return 1; }
+}
+
+## Test ID: dg3mq
+fTest_no_dogfood_flag() {
+	local out='' rc=0
+	out="$(env -u TUKZMON_IN_IMAGE bash "${cicd}/cicd.bash" --no-dogfood -m x --list 2>&1)" || rc=$?
+	((rc == 0)) || { fWhy "exit ${rc}: ${out}"; return 1; }
+	[[ "${out}" == *"Dogfood: --no-dogfood"* ]] || { fWhy "didn't list Dogfood as off: ${out}"; return 1; }
+	[[ "$(sed -n '/^Steps:/,/^Off:/p' <<< "${out}")" != *Dogfood* ]] || { fWhy "still plans Dogfood: ${out}"; return 1; }
+	out="$(env -u TUKZMON_IN_IMAGE bash "${cicd}/cicd.bash" --help 2>&1)" || { fWhy "--help failed"; return 1; }
+	[[ "${out}" == *"--no-dogfood"* ]] || { fWhy "--help doesn't name --no-dogfood"; return 1; }
 }
 
 ## Test ID: df50f
@@ -680,7 +800,7 @@ fTest_miri_names_stuck_test() {
 	((rc == 1)) || { fWhy "a failed test gave ${rc}"; return 1; }
 	## the Running line, 3 results and the stand-in's error line, then the time
 	(($(grep -vc '^## ' "${log}") == 5)) || { fWhy "a failed test got more lines: $(cat -- "${log}")"; return 1; }
-	[[ "$(tail -n 1 -- "${log}")" =~ ^'## m: 3 test(s), 1 Miri(s), '[0-9]+m\ [0-9]{2}s$ ]] || { fWhy "no time line last: $(cat -- "${log}")"; return 1; }
+	[[ "$(tail -n 1 -- "${log}")" =~ ^'## m: 3 test(s), 1 Miri(s), '[0-9]+m\ [0-9]{2}s,\ CPU\ [0-9]+m\ [0-9]{2}s$ ]] || { fWhy "no time line last: $(cat -- "${log}")"; return 1; }
 }
 
 ## Test ID: dfsfv
@@ -750,6 +870,77 @@ fTest_miri_list_failure() {
 	((ok))
 }
 
+## Test ID: dg3n0
+fTest_miri_plan_by_last_times() {
+	local t="${work}/miri-plan" ok=0
+	mkdir -p -- "${t}/bin" "${t}/past"
+	## cargo lists the tests in STUB/<package>.
+	printf '#!/usr/bin/env bash\nwhile [[ "$1" != -p ]]; do shift; done\nsed "s/$/: test/" "${STUB}/$2"\n' > "${t}/bin/cargo"
+	chmod +x -- "${t}/bin/cargo"
+	printf '%s\n' a::t1 a::t2 big::b1 big::b2 big::b3 big::b4 big::b5 big::b6 tests::c1 > "${t}/core-x"
+	printf '%s\n' new::n1 new::n2 new::n3 new::n4 tests::k1 tests::k2 tests::k3 > "${t}/kn"
+	## The newest log has big in 2 parts, 500 min of CPU in all, and a and
+	## the tests in the older form with only the wall time. kn's tests and
+	## core-x's share a module name. The older log and a filtered one, newer
+	## still, would each split big another way.
+	printf '%s\n' '     Running unittests src/lib.rs (target/debug/deps/core_x-0123abcd)' '## big: 3 test(s), 1 Miri(s), 999m 00s, CPU 1000m 00s' > "${t}/past/miri_20261201-000000_first.log"
+	printf '%s\n' '     Running unittests src/lib.rs (t/build/core-x/99/out/core_x-0123abcd)' '## big: 3 test(s), 1 Miri(s), 400m 00s, CPU 250m 00s, part 1 of 2' \
+		'## a: 2 test(s), 1 Miri(s), 10m 00s' '## tests: 1 test(s), 1 Miri(s), 1m 00s' '     Running unittests src/lib.rs (t/build/kn/c0/out/kn-c03f1030)' '## tests: 3 test(s), 1 Miri(s), 300m 00s' \
+		'     Running unittests src/lib.rs (target/debug/deps/core_x-0123abcd)' '## big: 3 test(s), 1 Miri(s), 400m 00s, CPU 250m 00s, part 2 of 2' > "${t}/past/miri_20261202-000000_latest.log"
+	printf '%s\n' '## filter: big' '     Running unittests src/lib.rs (target/debug/deps/core_x-0123abcd)' '## big: 6 test(s), 1 Miri(s), 1m 00s, CPU 1m 00s' > "${t}/past/miri_20261203-000000.log"
+	(
+		eval "$(awk '/^fMiriList\(\)/, /^}/' "${cicd}/cicd.bash")"
+		fEcho_Clean() { printf '%s\n' "$*"; }
+		# shellcheck disable=2034  ## Read by fMiriList, from cicd.bash.
+		{ MIRI_TARGETS=("core-x --lib" "kn --lib"); miriEnv=(X=1); locked=(); RUST_NIGHTLY=x; MIRI_SPLIT_MINUTES=240; }
+		local d="${t}/out" n='' want=''
+		mkdir -- "${d}"
+		PATH="${t}/bin:${PATH}" STUB="${t}" fMiriList "${d}" "${t}/past" > /dev/null 2>&1 || { fWhy "failed: $(cat -- "${d}"/*.err 2> /dev/null)"; exit 1; }
+		## kn's new module has no time, so it goes first. Then big, at 500 min
+		## of CPU, as 3 Miris of every third test, kn's tests at 300 min as
+		## 2, then a, then core-x's tests.
+		want="$(printf '%s\n' '0001 kn --lib new::n1 new::n2 new::n3 new::n4' \
+			'0002 core-x --lib --part 1/3 big::b1 big::b4' '0003 core-x --lib --part 2/3 big::b2 big::b5' '0004 core-x --lib --part 3/3 big::b3 big::b6' \
+			'0005 kn --lib --part 1/2 tests::k1 tests::k3' '0006 kn --lib --part 2/2 tests::k2' '0007 core-x --lib a::t1 a::t2' '0008 core-x --lib tests::c1')"
+		[[ "$(cat -- "${d}/list")" == "${want}" ]] || { fWhy "the plan: $(cat -- "${d}/list")"; exit 1; }
+		read -r n < "${d}/count"
+		[[ "${n}" == 16 ]] || { fWhy "${n} test(s), not 16"; exit 1; }
+		## With no log, by test count, as before.
+		d="${t}/none"; mkdir -- "${d}"
+		PATH="${t}/bin:${PATH}" STUB="${t}" fMiriList "${d}" "${t}/nowhere" > /dev/null 2>&1 || { fWhy "failed with no log"; exit 1; }
+		[[ "$(head -n 2 -- "${d}/list")" == "0001 core-x --lib big::b1 big::b2 big::b3 big::b4 big::b5 big::b6"$'\n'"0002 kn --lib new::n1 new::n2 new::n3 new::n4" ]] || { fWhy "with no log: $(cat -- "${d}/list")"; exit 1; }
+	) && ok=1
+	((ok))
+}
+
+## Test ID: dg3n1
+fTest_miri_part_and_cpu_time() {
+	local dir="${work}/miri-part" log='' rc=0 cpu=''
+	mkdir -p -- "${dir}/bin"
+	## A cargo stand-in that spins until /proc shows it has used 1.05 s of CPU, then passes its tests. On a busy box 2 s of wall time can be well under 1 s of CPU. The 5 min limit is for a starved box, where 1 s of CPU at nice 19 took 40 s.
+	cat > "${dir}/bin/cargo" <<- 'EOF'
+		#!/usr/bin/env bash
+		printf '     Running unittests (x/pkg-0a1b)\n' >&2
+		echo "args: $*" >&2
+		want=$(($(getconf CLK_TCK) * 21 / 20)) used=0 st='' f=()
+		while ((used < want)); do
+			for _ in {1..2000}; do :; done
+			st="$(< "/proc/$$/stat")"; read -r -a f <<< "${st##*) }"; used=$((f[11] + f[12]))
+		done
+		for t in "$@"; do [[ "${t}" != m::* ]] || printf 'test %s ... ok\n' "${t}"; done
+	EOF
+	chmod +x -- "${dir}/bin/cargo"
+	log="${dir}/0002.log"
+	PATH="${dir}/bin:${PATH}" NIGHTLY=x LOCKED='' MINUTES=5 bash "${cicd}/utility/miri-group.bash" "${dir}" 0002 pkg --lib --part 2/3 m::b m::e || rc=$?
+	((rc == 0)) || { fWhy "a clean part gave ${rc}: $(cat -- "${log}")"; return 1; }
+	[[ "$(tail -n 1 -- "${log}")" =~ ^'## m: 2 test(s), 1 Miri(s), '[0-9]+m\ [0-9]{2}s,\ CPU\ 0m\ ([0-9]{2})s,\ part\ 2\ of\ 3$ ]] || { fWhy "the time line: $(tail -n 1 -- "${log}")"; return 1; }
+	cpu="${BASH_REMATCH[1]#0}"
+	((cpu >= 1)) || { fWhy "the stand-in's CPU time isn't counted: $(tail -n 1 -- "${log}")"; return 1; }
+	grep -qx -- 'args: .* --exact --test-threads=1 m::b m::e' "${dir}/0002.1.err" || { fWhy "Miri was given: $(cat -- "${dir}/0002.1.err")"; return 1; }
+	rc=0; PATH="${dir}/bin:${PATH}" NIGHTLY=x LOCKED='' MINUTES=1 bash "${cicd}/utility/miri-group.bash" "${dir}" 0003 pkg --lib --part 'x[$(id)]' m::b > /dev/null 2>&1 || rc=$?
+	((rc == 2)) || { fWhy "a bad --part gave ${rc}"; return 1; }
+}
+
 ## A tree of one crate in a repo of its own, for test-ids.bash check.
 fIdsTree() {   ## fIdsTree DIR LIB_RS
 	mkdir -p -- "$1/cicd/utility" "$1/a/src" "$1/project"
@@ -800,10 +991,11 @@ fTest_backlog_test_case_rows() (
 	## A queued or moot item needs no row, and nothing under the template counts.
 	## A test name's words, such as "depth", aren't IDs.
 	{ fItem Named 1001 Closed:Done '`one` (dek00)'; fItem Asked 1002 Closed:Done 'none, since it was a question.'; fItem Later 1003 Queued ''
-		fItem Deep 1006 Closed:Done '`keeps_its_depth` (dek00)'; fItem Gone 1007 Closed:Moot ''
+		fItem Deep 1006 Closed:Done '`keeps_its_depth` (dek00)'; fItem Gone 1007 Closed:Moot ''; fItem Ticked 1008 Closed:Done '`one` (`dek00`)'
 		printf '\n## Template\n\n'; fItem Title 1004 Closed:Done ''; } > "${t}/project/backlog.md"
 	out="$(bash "${t}/cicd/utility/test-ids.bash" check 2>&1)" || { fWhy "a good backlog failed: ${out}"; return 1; }
-	for row in '' dek07; do
+	## An ID in backticks is checked as one written bare is.
+	for row in '' dek07 '`dek07`'; do
 		## The last item, with no template under it, so the end of the file closes it.
 		{ fItem Named 1001 Closed:Done '`one` (dek00)'; fItem Bad 1005 Closed:Done "${row:+\`two\` (${row})}"; } > "${t}/project/backlog.md"
 		if out="$(bash "${t}/cicd/utility/test-ids.bash" check 2>&1)"; then fWhy "passed with row '${row}': ${out}"; return 1; fi
@@ -1416,10 +1608,10 @@ fTest_installer_version_order() {
 	((ok))
 }
 
-## Test ID: df4xb
-fTest_installer_installs() {
-	local t="${work}/installer" out='' rc=0 f='' lib='' share='' pkgRoot='' sums=''
-	local tag=v1.0.0-beta.10 deb=tukzmon-1.0.0-beta.10-linux-x86_64.deb
+## The installer's stand-in release, tools and box, in folder T. Sets the caller's tag, deb and pkgRoot.
+fInstallerRig() {
+	local t="${1}" sums=''
+	tag=v1.0.0-beta.10; deb=tukzmon-1.0.0-beta.10-linux-x86_64.deb
 	mkdir -p -- "${t}/bin" "${t}/home" "${t}/tmp" "${t}/srv/${tag}"
 	## A release list with only a draft and prereleases, served by a curl
 	## that reads files.
@@ -1443,10 +1635,15 @@ SHIM
 	printf '#!/bin/sh\ncase "$1" in -s) echo Linux ;; *) echo x86_64 ;; esac\n' > "${t}/bin/uname"
 	printf '#!/bin/sh\nprintf "\\tlibxfce4panel-2.0.so.4 (libc6,x86-64) => /usr/lib64/libxfce4panel-2.0.so.4\\n"\n' > "${t}/bin/ldconfig"
 	printf '#!/bin/sh\nexit 0\n' > "${t}/bin/pgrep"
-	printf '#!/bin/sh\necho "$*" >> "%s/panel.log"\n' "${t}" > "${t}/bin/xfce4-panel"
+	## The panel says it's 4.20.7, or FAKE_PANEL's version, or nothing when that's empty.
+	printf '#!/bin/sh\nif [ "$1" = --version ]; then [ -z "${FAKE_PANEL-4.20.7}" ] || echo "xfce4-panel ${FAKE_PANEL-4.20.7} (Xfce x)"; exit 0; fi\necho "$*" >> "%s/panel.log"\n' "${t}" > "${t}/bin/xfce4-panel"
 	printf '#!/bin/sh\n' > "${t}/bin/xfconf-query"
 	printf '#!/bin/sh\nexit 1\n' > "${t}/bin/rpm"
-	printf '#!/bin/sh\n[ -f "%s/dpkg-state" ] || exit 1\ncat "%s/dpkg-state"\n' "${t}" "${t}" > "${t}/bin/dpkg-query"
+	## dpkg-query prints dpkg-<package> for the package it's asked about.
+	printf '#!/bin/sh\nfor a; do p="$a"; done\n[ -f "%s/dpkg-$p" ] || exit 1\ncat "%s/dpkg-$p"\n' "${t}" "${t}" > "${t}/bin/dpkg-query"
+	## ldd prints ldd.out when there is one, as glibc's ldd does on a system that's too old.
+	printf '#!/bin/sh\nif [ -f "%s/ldd.out" ]; then cat "%s/ldd.out"; else exec %s "$@"; fi\n' "${t}" "${t}" "$(command -v ldd)" > "${t}/bin/ldd"
+	printf '#!/bin/sh\necho "glibc 2.36"\n' > "${t}/bin/getconf"
 	printf '#!/bin/sh\necho "$*" >> "%s/apt.log"\n' "${t}" > "${t}/bin/apt-get"
 	printf '#!/bin/sh\nexec "$@"\n' > "${t}/bin/sudo"
 	chmod +x "${t}/bin/"*
@@ -1459,6 +1656,12 @@ SHIM
 	dpkg-deb --root-owner-group -b "${pkgRoot}" "${t}/srv/${tag}/${deb}" > /dev/null || { fWhy "couldn't build the stand-in .deb"; return 1; }
 	sums="${t}/srv/${tag}/tukzmon-1.0.0-beta.10-sha256sums.txt"
 	(cd "${t}/srv/${tag}" && sha256sum -- "${deb}" > "${sums}")
+}
+
+## Test ID: df4xb
+fTest_installer_installs() {
+	local t="${work}/installer" out='' rc=0 f='' lib='' share='' pkgRoot='' tag='' deb=''
+	fInstallerRig "${t}" || return 1
 	## setsid, so a run by hand doesn't ask on its terminal.
 	fRun() { rc=0; out="$(cd / && env -u XDG_DATA_HOME FAKE_SRV="${t}/srv" HOME="${1}" TMPDIR="${t}/tmp" PATH="${t}/bin:${PATH}" setsid -w bash "${cicd}/../install.bash" "${@:2}" < "${feed}" 2>&1)" || rc=$?; }
 	local feed=/dev/null
@@ -1488,11 +1691,11 @@ SHIM
 
 	## The system install goes through apt-get, once, and names the user copy
 	## that shadows it.
-	echo 'installed 1.0.0~beta.2' > "${t}/dpkg-state"
+	echo 'installed 1.0.0~beta.2' > "${t}/dpkg-tukzmon"
 	fRun "${t}/home" --target system --yes
 	((rc == 0)) && [[ "${out}" == *"over 1.0.0~beta.2"* && "${out}" == *"is a user install"* ]] || { fWhy "the system install (${rc}): ${out}"; return 1; }
 	[[ "$(cat -- "${t}/apt.log")" == "install -y "*"/${deb}" ]] || { fWhy "apt-get got: $(cat -- "${t}/apt.log")"; return 1; }
-	echo 'installed 1.0.0~beta.10' > "${t}/dpkg-state"
+	echo 'installed 1.0.0~beta.10' > "${t}/dpkg-tukzmon"
 	fRun "${t}/home" --target system --yes
 	((rc == 0)) && [[ "${out}" == *"Already up to date"* ]] || { fWhy "a second system run (${rc}): ${out}"; return 1; }
 	[[ "$(wc -l < "${t}/apt.log")" -eq 1 ]] || { fWhy "a second system run ran apt-get"; return 1; }
@@ -1503,6 +1706,89 @@ SHIM
 	fRun "${t}/home2" --yes
 	((rc == 1)) && [[ "${out}" == *"checksum doesn't match"* && ! -e "${t}/home2/.local" ]] || { fWhy "a bad sum (${rc}): ${out}"; return 1; }
 	[[ -z "$(ls -A -- "${t}/tmp")" ]] || { fWhy "left in its temp folder: $(ls -A -- "${t}/tmp")"; return 1; }
+}
+
+## Test ID: dg3pd
+fTest_installer_refuses_what_cant_load() {
+	local t="${work}/installer-old" out='' rc=0 pkgRoot='' tag='' deb='' at='/x/unpacked/usr/lib/x86_64-linux-gnu/xfce4/panel/plugins/libtukzmon.so' bin='/x/unpacked/usr/bin/tukzmon-settings'
+	fInstallerRig "${t}" || return 1
+	fRun() { rc=0; out="$(cd / && env -u XDG_DATA_HOME FAKE_SRV="${t}/srv" HOME="${t}/${1}" TMPDIR="${t}/tmp" PATH="${t}/bin:${PATH}" setsid -w bash "${cicd}/../install.bash" --yes < /dev/null 2>&1)" || rc=$?; }
+	## As glibc 2.36's ldd prints it for this build.
+	printf '%s:\n%s: /lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.38'"'"' not found (required by %s)\n%s: /lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.39'"'"' not found (required by %s)\n\tlibc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x00007f9cde460000)\n%s:\n%s: /lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.34'"'"' not found (required by %s)\n\tlibQt6Core.so.6 => not found\n' \
+		"${at}" "${at}" "${at}" "${at}" "${at}" "${bin}" "${bin}" "${bin}" > "${t}/ldd.out"
+	fRun home1
+	((rc == 1)) && [[ "${out}" == *"needs glibc 2.39 or later, and this system has 2.36"* && ! -e "${t}/home1/.local" && ! -e "${t}/panel.log" ]] || { fWhy "an old glibc (${rc}): ${out}"; return 1; }
+	printf '%s:\n%s: /lib/x86_64-linux-gnu/libstdc++.so.6: version `GLIBCXX_3.4.32'"'"' not found (required by %s)\n' "${bin}" "${bin}" "${bin}" > "${t}/ldd.out"
+	fRun home1
+	((rc == 1)) && [[ "${out}" == *"needs newer libraries than this system has: GLIBCXX_3.4.32 in libstdc++.so.6"* && ! -e "${t}/home1/.local" ]] || { fWhy "an old libstdc++ (${rc}): ${out}"; return 1; }
+	## A missing library is only noted, by its own name.
+	printf '%s:\n\tlibc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x00007f9cde460000)\n%s:\n\tlibQt6Core.so.6 => not found\n' "${at}" "${bin}" > "${t}/ldd.out"
+	fRun home1
+	((rc == 0)) && [[ "${out}" == *"These libraries aren't installed: libQt6Core.so.6 tukzmon needs"* && -e "${t}/home1/.local" ]] || { fWhy "a missing library (${rc}): ${out}"; return 1; }
+	: > "${t}/ldd.out"
+	## The panel's version, from the panel or from dpkg when it can't say.
+	FAKE_PANEL=4.18.6 fRun home2
+	((rc == 1)) && [[ "${out}" == *"needs the XFCE 4.20 panel or later, and this one is 4.18.6"* && ! -e "${t}/home2/.local" ]] || { fWhy "a 4.18 panel (${rc}): ${out}"; return 1; }
+	echo 'installed 4.18.6-1' > "${t}/dpkg-xfce4-panel"
+	FAKE_PANEL='' fRun home2
+	((rc == 1)) && [[ "${out}" == *"this one is 4.18.6"* && ! -e "${t}/home2/.local" ]] || { fWhy "a 4.18 panel by dpkg (${rc}): ${out}"; return 1; }
+	echo 'installed 1:4.20.4-1' > "${t}/dpkg-xfce4-panel"
+	FAKE_PANEL='' fRun home2
+	((rc == 0)) && [[ -e "${t}/home2/.local" ]] || { fWhy "a 4.20 panel by dpkg (${rc}): ${out}"; return 1; }
+	FAKE_PANEL=4.20 fRun home3
+	((rc == 0)) || { fWhy "a 4.20 panel (${rc}): ${out}"; return 1; }
+	[[ -z "$(ls -A -- "${t}/tmp")" ]] || { fWhy "left in its temp folder: $(ls -A -- "${t}/tmp")"; return 1; }
+}
+
+## Test ID: dg3pe
+fTest_installer_relative_tmpdir() {
+	local t="${work}/installer-reltmp" out='' rc=0 pkgRoot='' tag='' deb='' rpm='' c=''
+	fInstallerRig "${t}" || return 1
+	: > "${t}/ldd.out"
+	mkdir -- "${t}/reltmp" "${t}/rbin"
+	fRun() { rc=0; out="$(cd "${t}" && env -u XDG_DATA_HOME FAKE_SRV="${t}/srv" HOME="${t}/${1}" TMPDIR=reltmp PATH="${2}" setsid -w bash "${cicd}/../install.bash" --yes < /dev/null 2>&1)" || rc=$?; }
+	fRun home1 "${t}/bin:${PATH}"
+	((rc == 0)) && [[ -e "${t}/home1/.local/share/xfce4/panel/plugins/tukzmon.desktop" ]] || { fWhy "a .deb with a relative TMPDIR (${rc}): ${out}"; return 1; }
+	[[ -z "$(ls -A -- "${t}/reltmp")" ]] || { fWhy "left in its relative temp folder: $(ls -A -- "${t}/reltmp")"; return 1; }
+	## The rpm, with no dpkg-deb on the PATH. It extracts in another folder, and the stand-in rpm is a tar.
+	rpm="${deb%.deb}.rpm"
+	tar -C "${pkgRoot}" -cf "${t}/srv/${tag}/${rpm}" usr
+	(cd "${t}/srv/${tag}" && sha256sum -- "${rpm}" >> "tukzmon-${tag#v}-sha256sums.txt")
+	printf '#!/bin/sh\nexec cat "$1"\n' > "${t}/bin/rpm2cpio"
+	printf '#!/bin/sh\nexec %s -xf -\n' "$(command -v tar)" > "${t}/bin/cpio"
+	chmod +x -- "${t}/bin/rpm2cpio" "${t}/bin/cpio"
+	for c in bash env setsid sha256sum mktemp tr sed awk grep cp chmod mv mkdir find head sort id rm cat; do ln -s -- "$(command -v "${c}")" "${t}/rbin/${c}"; done
+	fRun home2 "${t}/bin:${t}/rbin"
+	((rc == 0)) && [[ "${out}" == *"${rpm}"* && -e "${t}/home2/.local/share/xfce4/panel/plugins/tukzmon.desktop" ]] || { fWhy "an rpm with a relative TMPDIR (${rc}): ${out}"; return 1; }
+	[[ -z "$(ls -A -- "${t}/reltmp")" ]] || { fWhy "the rpm left in its relative temp folder: $(ls -A -- "${t}/reltmp")"; return 1; }
+}
+
+## Test ID: dg3r3
+fTest_installer_relative_data_home() {
+	local t="${work}/installer-reldata" out='' rc=0 pkgRoot='' tag='' deb=''
+	fInstallerRig "${t}" || return 1
+	: > "${t}/ldd.out"
+	fRun() { rc=0; out="$(cd "${t}" && env XDG_DATA_HOME=x/share FAKE_SRV="${t}/srv" HOME="${t}/home" TMPDIR="${t}/tmp" PATH="${t}/bin:${PATH}" setsid -w bash "${cicd}/../install.bash" "$@" < /dev/null 2>&1)" || rc=$?; }
+	## The XDG spec says a relative path is ignored, so the plugin goes to ~/.local, where the panel looks, rather than under the current folder.
+	fRun --yes
+	((rc == 0)) && [[ -e "${t}/home/.local/share/xfce4/panel/plugins/tukzmon.desktop" && ! -e "${t}/x" ]] || { fWhy "a relative XDG_DATA_HOME (${rc}): ${out}"; return 1; }
+	## The system install names that user copy as the one the panel loads first.
+	echo 'installed 1.0.0~beta.2' > "${t}/dpkg-tukzmon"
+	fRun --target system --yes
+	((rc == 0)) && [[ "${out}" == *"~/.local/share/xfce4/panel/plugins/tukzmon.desktop is a user install"* ]] || { fWhy "the system install (${rc}): ${out}"; return 1; }
+}
+
+## Test ID: dg3pf
+fTest_installer_script_on_stdin() {
+	local t="${work}/installer-stdin" out='' rc=0 pkgRoot='' tag='' deb=''
+	fInstallerRig "${t}" || return 1
+	: > "${t}/ldd.out"
+	## As curl | bash with no terminal, so the next line of the script is all there is to read.
+	fRun() { rc=0; out="$(cd / && cat -- "${cicd}/../install.bash" | env -u XDG_DATA_HOME FAKE_SRV="${t}/srv" HOME="${t}/home" TMPDIR="${t}/tmp" PATH="${t}/bin:${PATH}" setsid -w bash "$@" 2>&1)" || rc=$?; }
+	fRun
+	((rc == 1)) && [[ "${out}" == *"no terminal to ask on"* && ! -e "${t}/home/.local" ]] || { fWhy "with the script on stdin (${rc}): ${out}"; return 1; }
+	fRun -s -- --yes
+	((rc == 0)) && [[ -e "${t}/home/.local/share/xfce4/panel/plugins/tukzmon.desktop" ]] || { fWhy "with the script on stdin and --yes (${rc}): ${out}"; return 1; }
 }
 
 ## Test ID: dfz1s
@@ -1542,7 +1828,7 @@ fTest_publish_takes_run_files() {
 	mkdir -p -- "${t}"
 	(
 		fGitAlone || exit 1
-		for fn in fStepSync fRunChanged fStepPublish; do eval "$(awk "/^${fn}\\(\\)/, /^}/" "${cicd}/cicd.bash")"; done
+		for fn in fBlobSums fStepSync fRunChanged fStepPublish; do eval "$(awk "/^${fn}\\(\\)/, /^}/" "${cicd}/cicd.bash")"; done
 		declare -A runChanged=()
 		fGitRemote() { git "$@"; }
 		fEcho_Clean() { printf '%s\n' "$*"; }
@@ -1571,6 +1857,87 @@ fTest_publish_takes_run_files() {
 	((ok))
 }
 
+## Test ID: dg3nc
+fTest_publish_takes_only_what_the_run_wrote() {
+	local t="${work}/publish-bytes" ok=0
+	mkdir -p -- "${t}"
+	(
+		fGitAlone || exit 1
+		for fn in fPublishPaths fBlobSums fStepSync fRunChanged fStepPublish; do eval "$(awk "/^${fn}\\(\\)/, /^}/" "${cicd}/cicd.bash")"; done
+		declare -A runChanged=()
+		fGitRemote() { git "$@"; }
+		fEcho_Clean() { printf '%s\n' "$*"; }
+		fNow() { echo now; }
+		fCommit() { printf '%s\n' "$2" > "$1" && git add -- "$1" && git commit --quiet -m "$1"; }
+		fFormat() { echo fmt >> early.rs && echo fmt >> twice.rs; }
+		fAgain() { echo again >> twice.rs; }
+		fResolve() { echo resolved >> Cargo.lock; }
+		#  shellcheck disable=2034  ## 'appears unused.' The eval'd fStepPublish reads publishMsg and runChanged.
+		local out='' fn='' n=0 root="${t}/a" publishMsg="cicd run"
+		## Only Format, Build and Demo write files the repo keeps, and only Build is the run's first resolve of Cargo.lock.
+		while read -r fn; do
+			n=$((n + 1)); out="$(fPublishPaths "${fn}" | xargs)"
+			case "${fn}" in
+				fStepBuild) [[ "${out}" == Cargo.lock ]] || { fWhy "${fn} gives '${out}'"; exit 1; } ;;
+				fStepFormat|fStepDemo) [[ -n "${out}" && "${out}" != *Cargo.lock* ]] || { fWhy "${fn} gives '${out}'"; exit 1; } ;;
+				*) [[ -z "${out}" ]] || { fWhy "${fn} gives '${out}'"; exit 1; } ;;
+			esac
+		done < <(sed -n 's/^\(fStep[A-Za-z0-9_]*\)().*/\1/p' "${cicd}/cicd.bash")
+		((n >= 15)) || { fWhy "found only ${n} steps"; exit 1; }
+		git init --quiet -b dev "${root}" && cd "${root}" && fCommit Cargo.toml 1 && fCommit Cargo.lock 1 && fCommit early.rs 1 && fCommit twice.rs 1 \
+			&& git clone --quiet --bare . "${t}/up.git" && git remote add origin "${t}/up.git" && git fetch --quiet origin \
+			&& git branch --quiet -u origin/dev || { fWhy "setup failed"; exit 1; }
+		## Format fixes 2 files, someone types into one of them, and a later step changes the other again.
+		fRunChanged '*.rs' -- fFormat > /dev/null || { fWhy "Format failed"; exit 1; }
+		echo typed >> early.rs
+		fRunChanged '*.rs' -- fAgain > /dev/null || { fWhy "the later step failed"; exit 1; }
+		## A Cargo.toml edit from before the run, which the build resolves the lock against.
+		echo dep >> Cargo.toml
+		fRunChanged Cargo.lock -- fResolve > "${t}/lock.txt" || { fWhy "the build failed"; exit 1; }
+		[[ -z "${runChanged[Cargo.lock]:-}" && "$(< "${t}/lock.txt")" == *"leaves out Cargo.lock"*"Cargo.toml"* ]] || { fWhy "took the lock with its manifest edited: $(< "${t}/lock.txt")"; exit 1; }
+		out="$(fStepPublish 2>&1)" || { fWhy "publish failed: ${out}"; exit 1; }
+		[[ "$(git show --name-only --format= HEAD)" == twice.rs && "$(git show HEAD:twice.rs | xargs)" == "1 fmt again" ]] || { fWhy "committed $(git show --name-only --format=%s HEAD | xargs): ${out}"; exit 1; }
+		[[ "${out}" == *"left out early.rs"* && "$(git -C "${t}/up.git" rev-parse dev)" == "$(git rev-parse HEAD)" ]] || { fWhy "publish said: ${out}"; exit 1; }
+		[[ "$(git diff --name-only HEAD | xargs)" == "Cargo.lock Cargo.toml early.rs" && "$(xargs < early.rs)" == "1 fmt typed" ]] || { fWhy "the other edits: $(git status --short | xargs)"; exit 1; }
+		## Once the manifest is committed, the lock Build resolves is the run's.
+		git add -- Cargo.toml && git commit --quiet -m dep && git show HEAD:Cargo.lock > Cargo.lock || { fWhy "couldn't commit the manifest"; exit 1; }
+		runChanged=()
+		fRunChanged Cargo.lock -- fResolve > /dev/null || { fWhy "the second build failed"; exit 1; }
+		out="$(fStepPublish 2>&1)" || { fWhy "the second publish failed: ${out}"; exit 1; }
+		[[ "$(git show --name-only --format= HEAD)" == Cargo.lock ]] || { fWhy "the lock wasn't committed: ${out}"; exit 1; }
+	) && ok=1
+	((ok))
+}
+
+## Test ID: dg3nd
+fTest_sync_keeps_what_was_staged() {
+	local t="${work}/sync-index" ok=0
+	mkdir -p -- "${t}"
+	(
+		fGitAlone || exit 1
+		eval "$(awk '/^fStepSync\(\)/, /^}/' "${cicd}/cicd.bash")"
+		fGitRemote() { git "$@"; }
+		fEcho_Clean() { printf '%s\n' "$*"; }
+		fNow() { echo now; }
+		fCommit() { printf '%b' "$2" > "$1" && git add -- "$1" && git commit --quiet -m "$1"; }
+		local out=''
+		git init --quiet -b dev "${t}/a" && cd "${t}/a" && fCommit f '1\n2\n3\n4\n5\n' && fCommit g 'g\n' && git clone --quiet --bare . "${t}/up.git" \
+			&& git remote add origin "${t}/up.git" && git fetch --quiet origin && git branch --quiet -u origin/dev \
+			&& git clone --quiet "${t}/up.git" "${t}/b" && fCommit u 'up\n' && git push --quiet origin dev || { fWhy "setup failed"; exit 1; }
+		## A staged edit with an unstaged one on top, and a new file, while upstream is ahead.
+		cd "${t}/b" && echo staged >> g && git add -- g && echo unstaged >> g && echo wip > new.txt || exit 1
+		out="$(fStepSync 2>&1)" || { fWhy "the sync failed: ${out}"; exit 1; }
+		[[ "${out}" == *"fast-forwarded 1"* && -f u && -z "$(git stash list)" ]] || { fWhy "no fast-forward: ${out}"; exit 1; }
+		[[ "$(git diff --cached --name-only | xargs)" == g && "$(git show :g | xargs)" == "g staged" && "$(xargs < g)" == "g staged unstaged" && -f new.txt ]] || { fWhy "the index after: $(git status --short | xargs)"; exit 1; }
+		## Upstream changes a line near a staged one, so the index can't go back as it was. The edits come back unstaged, with a warning.
+		git add -- g && git commit --quiet -m g && git push --quiet origin dev && cd "${t}/a" && git pull --quiet --ff-only && fCommit f '1\n2\nU\n4\n5\n' && git push --quiet origin dev || { fWhy "setup 2 failed"; exit 1; }
+		cd "${t}/b" && printf 'S\n2\n3\n4\n5\n' > f && git add -- f || exit 1
+		out="$(fStepSync 2>&1)" || { fWhy "the second sync failed: ${out}"; exit 1; }
+		[[ "${out}" == *"no longer staged"* && -z "$(git stash list)" && -z "$(git diff --cached --name-only)" && "$(xargs < f)" == "S 2 U 4 5" ]] || { fWhy "the second sync: ${out}: $(git status --short | xargs)"; exit 1; }
+	) && ok=1
+	((ok))
+}
+
 ## Test ID: dfzk3
 fTest_arm64_box_skips_or_fails() {
 	local t="${work}/arm64-box" ok=0
@@ -1583,6 +1950,9 @@ fTest_arm64_box_skips_or_fails() {
 			ARM64_BOX=box ARM64_BOX_SSH=box ARM64_BOX_ROOT_SSH=root@box ARM64_BOX_WAIT=5 stepSkip='' rc=0 out='' c=''
 		printf '[workspace.package]\nversion = "1.2.3"\n' > "${root}/Cargo.toml"
 		: > "${root}/pkg/tukzmon-1.2.3-linux-arm64.deb"
+		## This run's Packages step lists what it made in its work folder.
+		mkdir -p -- "${TMPDIR}/packages"
+		printf '%s  tukzmon-1.2.3-linux-arm64.deb\n' "$(sha256sum < /dev/null | cut -d ' ' -f 1)" > "${TMPDIR}/packages/tukzmon-1.2.3-sha256sums.txt"
 		## The check stands in for the box, exiting CHECK_RC once it wrote ran.
 		printf '#!/usr/bin/env bash\n: > "$2/ran"; exit "${CHECK_RC}"\n' > "${here}/utility/arm64-box.bash"
 		## The wrap runs the command unless WRAP_RC says it never got that far.
@@ -1600,14 +1970,77 @@ fTest_arm64_box_skips_or_fails() {
 			if ((skips)); then [[ -n "${stepSkip}" ]] || { fWhy "${c}: no SKIP: ${out}"; exit 1; }
 			else [[ -z "${stepSkip}" ]] || { fWhy "${c}: a SKIP: ${stepSkip}"; exit 1; }; fi
 		done
-		## A hands-off run with no arm64 .deb fails, and any other skips.
-		rm -f -- "${root}/pkg/tukzmon-1.2.3-linux-arm64.deb"
 		#  shellcheck disable=2034  ## As above.
 		VM_STATE="${t}/vm-state"; WRAP_RC=''; CHECK_RC=0; stepSkip=''
-		fStepArm64Box > /dev/null 2>&1 && [[ -n "${stepSkip}" ]] || { fWhy "no .deb didn't skip"; exit 1; }
-		#  shellcheck disable=2034  ## As above.
-		handsOff=1; stepSkip=''
-		if fStepArm64Box > /dev/null 2>&1; then fWhy "no .deb passed a hands-off run"; exit 1; fi
+		## A .deb in the package folder that isn't the one this run's sums list fails, and never reaches the box.
+		printf 'old' > "${root}/pkg/tukzmon-1.2.3-linux-arm64.deb"; rm -f -- "${TMPDIR}/arm64-box/ran"
+		if fStepArm64Box > /dev/null 2>&1 || [[ -e "${TMPDIR}/arm64-box/ran" ]]; then fWhy "a .deb this run didn't make went on the box"; exit 1; fi
+		## An earlier run's .deb with this run's sums listing none skips, as no .deb at all does, and neither reaches the box. A hands-off run fails on both.
+		: > "${TMPDIR}/packages/tukzmon-1.2.3-sha256sums.txt"
+		for c in old none; do
+			[[ "${c}" == old ]] || rm -f -- "${root}/pkg/tukzmon-1.2.3-linux-arm64.deb"
+			handsOff=0; stepSkip=''; rm -f -- "${TMPDIR}/arm64-box/ran"
+			fStepArm64Box > /dev/null 2>&1 && [[ -n "${stepSkip}" && ! -e "${TMPDIR}/arm64-box/ran" ]] || { fWhy "${c}: this run's lack of a .deb didn't skip"; exit 1; }
+			#  shellcheck disable=2034  ## As above.
+			handsOff=1; stepSkip=''
+			if fStepArm64Box > /dev/null 2>&1; then fWhy "${c}: no .deb from this run passed a hands-off run"; exit 1; fi
+		done
+	) && ok=1
+	((ok))
+}
+
+## Test ID: dg3ny
+fTest_arm64_box_puts_back_as_found() {
+	local t="${work}/arm64-box-put-back" ok=0
+	mkdir -p -- "${t}/bin"
+	(
+		## Stand-ins for the box: ssh and scp run here with the box's /tmp/tukzmon under BOX, and apt-get and dpkg-query work on BOX/status, as "state<TAB>name<TAB>version" lines.
+		cat > "${t}/bin/ssh" <<-'EOS'
+			#!/usr/bin/env bash
+			set -o pipefail
+			while [[ "$1" == -* ]]; do if [[ "$1" == -o ]]; then shift 2; else shift; fi; done; shift
+			c="$*"; bash -c "${c//\/tmp\/tukzmon/${BOX}/tmp/tukzmon}" | sed "s#${BOX}##g"
+		EOS
+		cat > "${t}/bin/scp" <<-'EOS'
+			#!/usr/bin/env bash
+			a=(); for x in "$@"; do case "${x}" in -o) skip=1 ;; -*) ;; *) if ((${skip:-0})); then skip=0; else [[ "${x}" != *:* ]] || x="${BOX}${x#*:}"; a+=("${x}"); fi ;; esac; done
+			exec cp -- "${a[@]}"
+		EOS
+		printf '#!/usr/bin/env bash\nexit 1\n' > "${t}/bin/pgrep"
+		printf '#!/usr/bin/env bash\nif [[ "$*" == *Status-Abbrev* ]]; then cat "${BOX}/status"; else cut -f 2 "${BOX}/status"; fi\n' > "${t}/bin/dpkg-query"
+		cat > "${t}/bin/apt-get" <<-'EOS'
+			#!/usr/bin/env bash
+			a=(); for x in "$@"; do case "${x}" in -o) skip=1 ;; -*) [[ "${x}" != -s ]] || dry=1 ;; *) if ((${skip:-0})); then skip=0; else a+=("${x}"); fi ;; esac; done
+			if ((${dry:-0})); then cat "${BOX}/dry-run"; exit 0; fi
+			case "${a[0]}" in
+				install) : > "${BOX}/installed"; awk -F '\t' 'NR == FNR { n[$2] = 1; print; next } !($2 in n)' "${BOX}/adds" "${BOX}/status" > "${BOX}/s"; mv "${BOX}/s" "${BOX}/status"; exit 1 ;;
+				purge) for p in "${a[@]:1}"; do awk -F '\t' -v p="${p}" '$2 != p' "${BOX}/status" > "${BOX}/s"; mv "${BOX}/s" "${BOX}/status"; done ;;
+				remove) for p in "${a[@]:1}"; do awk -F '\t' -v OFS='\t' -v p="${p}" '$2 == p { $1 = "rc " } 1' "${BOX}/status" > "${BOX}/s"; mv "${BOX}/s" "${BOX}/status"; done ;;
+			esac
+		EOS
+		chmod +x "${t}/bin/"*
+		export PATH="${t}/bin:${PATH}"
+		: > "${t}/tukzmon.deb"
+		local before c box out rc
+		before="$(printf '%s\t%s\t%s\n' 'ii ' base 1.0 'ii ' libdep 1.0 'rc ' libcfg 2.0 'un ' ghost '')"
+		## "case|extra dry run line|extra package the install adds"
+		for c in "clean||" "upgrade|Inst libdep [1.0] (2.0 Debian [arm64])|" "meanwhile||ii 	intruder	1.0"; do
+			IFS='|' read -r c extra adds <<< "${c}"
+			box="${t}/${c}"; out="${t}/${c}-out"; mkdir -p -- "${box}" "${out}"; export BOX="${box}"
+			printf '%s\n' "${before}" > "${box}/status"
+			printf '%s\n' 'Inst tukzmon (1.2.3 local-deb [arm64])' 'Inst libnew (1.0 Debian [arm64])' 'Inst libcfg (2.0 Debian [arm64])' ${extra:+"${extra}"} > "${box}/dry-run"
+			printf '%s\t%s\t%s\n' 'ii ' tukzmon 1.2.3 'ii ' libnew 1.0 'ii ' libcfg 2.0 > "${box}/adds"; [[ -z "${adds}" ]] || printf '%s\n' "${adds}" >> "${box}/adds"
+			rc=0; env ARM64_BOX_SSH=u@box ARM64_BOX_ROOT_SSH=root@box bash "${cicd}/utility/arm64-box.bash" "${t}/tukzmon.deb" "${out}" > /dev/null 2>&1 || rc=$?
+			[[ "${rc}" == 1 ]] || { fWhy "${c}: exit ${rc}, not 1: $(tr '\n' ' ' < "${out}/box.log")"; exit 1; }
+			[[ -z "$(find "${box}/tmp/tukzmon" -mindepth 1 -print -quit 2> /dev/null)" ]] || { fWhy "${c}: left its run folder on the box"; exit 1; }
+			case "${c}" in
+				clean) [[ "$(sort "${box}/status")" == "$(sort <<< "${before}")" ]] && grep -q '^ok: the box.s packages' "${out}/box.log" \
+					|| { fWhy "clean: not back as found: $(tr '\n' ' ' < "${box}/status") / $(tr '\n' ' ' < "${out}/box.log")"; exit 1; } ;;
+				upgrade) [[ ! -e "${box}/installed" ]] && grep -q 'would change packages' "${out}/box.log" || { fWhy "upgrade: installed anyway: $(tr '\n' ' ' < "${out}/box.log")"; exit 1; } ;;
+				meanwhile) grep -q 'intruder' "${box}/status" && ! grep -q '^ok: the box.s packages' "${out}/box.log" \
+					|| { fWhy "meanwhile: took or passed over what someone else installed: $(tr '\n' ' ' < "${out}/box.log")"; exit 1; } ;;
+			esac
+		done
 	) && ok=1
 	((ok))
 }
@@ -1684,6 +2117,41 @@ fTest_target_prune_keeps_current() {
 	[[ "${out}" != *aa-00000000000000a8* && -d "${t}/target/busy/.fingerprint/aa-00000000000000a8" ]] || { fWhy "a given rustc wasn't kept: ${out}"; return 1; }
 }
 
+## Test ID: dg3r2
+fTest_target_prune_new_layout() {
+	local t="${work}/prune-new" p="${work}/prune-new/target/nl/debug" out='' rc=0 left=''
+	local -a kept=(aa/00000000000000a1 bb/00000000000000b5 cc/00000000000000c7) gone=(aa/00000000000000a2 aa/00000000000000a3 bb/00000000000000b4)
+	## fUnit PROFILE PKG HASH RUSTC OWN_HEX DEPS [REGISTRY_DIR] [FEATURES], in cargo's newer layout, with all of a unit in build/<package>/<hash>/.
+	fUnit() {
+		local d="$1/build/$2/$3"
+		mkdir -p -- "${d}/fingerprint" "${d}/out"
+		printf '%s' "$5" > "${d}/fingerprint/lib-$2"
+		printf '{"rustc":%s,"features":"[%s]","declared_features":"[\\"rustc-dep-of-std\\"]","deps":[%s],"local":[]}' "$4" "${8:-}" "$6" > "${d}/fingerprint/lib-$2.json"
+		: > "${d}/out/lib$2-$3.rlib"
+		printf '%s/out/lib%s-%s.rlib: %s\n' "${d}" "$2" "$3" "${7:+/x/registry/src/idx/$7/src/lib.rs}" > "${d}/out/$2-$3.d"
+	}
+	printf '[[package]]\nname = "aa"\nversion = "1.0.0"\n\n[[package]]\nname = "bb"\nversion = "0.1.0"\n' > "${t}.lock"
+	## Kept: the current aa, bb built on it, and a crate of std at a version only the toolchain's own lockfile has. Gone: an older toolchain's aa, an aa the lockfile has moved past, and bb built on that one.
+	fUnit "${p}" aa 00000000000000a2 999 0200000000000000 '' aa-1.0.0
+	touch -d '10 days ago' "${p}/build/aa/00000000000000a2/fingerprint/lib-aa.json"
+	fUnit "${p}" aa 00000000000000a1 111 0100000000000000 '' aa-1.0.0
+	fUnit "${p}" aa 00000000000000a3 111 0300000000000000 '' aa-0.9.0
+	fUnit "${p}" bb 00000000000000b4 111 0400000000000000 '[7,"aa",false,3]'
+	fUnit "${p}" bb 00000000000000b5 111 0500000000000000 '[7,"aa",false,1]'
+	fUnit "${p}" cc 00000000000000c7 111 0700000000000000 '' cc-9.9.9 '\"core\", \"rustc-dep-of-std\"'
+	## A folder cargo locked, in a layout it doesn't know, gets a warning.
+	mkdir -p -- "${t}/target/odd/debug/build/zz-units/zz"; : > "${t}/target/odd/debug/.cargo-lock"
+	[[ "${TUKZMON_TARGET_PRUNE:-}" == 0 ]] || { fWhy "the cicd.bash runs these tests start would prune the live target folder"; return 1; }
+	out="$(bash "${cicd}/utility/target-prune.bash" "${t}/target" "${t}.lock" 2>&1)" || rc=$?
+	((rc == 0)) && [[ "${out}" == *"removed 3 unit(s)"* && "${out}" == *"warning: can't read the build layout in ${t}/target/odd/debug"* ]] || { fWhy "exit ${rc}: ${out}"; return 1; }
+	for left in "${kept[@]}"; do [[ -e "${p}/build/${left}/fingerprint/lib-${left%/*}.json" && -e "${p}/build/${left}/out/lib${left%/*}-${left#*/}.rlib" ]] || { fWhy "removed ${left}: ${out}"; return 1; }; done
+	for left in "${gone[@]}"; do [[ ! -e "${p}/build/${left}" ]] || { fWhy "kept ${left}: ${out}"; return 1; }; done
+	[[ -d "${t}/target/odd/debug/build/zz-units/zz" ]] || { fWhy "removed from the folder it can't read"; return 1; }
+	## A second run finds nothing more.
+	out="$(bash "${cicd}/utility/target-prune.bash" --dry-run "${t}/target" "${t}.lock" 2>&1)" || { fWhy "the dry run failed: ${out}"; return 1; }
+	[[ "${out}" != *"a unit"* ]] || { fWhy "a second run found more: ${out}"; return 1; }
+}
+
 failed=0
 while read -r id fn; do
 	if "${fn}"; then echo "PASS ${id} ${fn#fTest_}"; else echo "FAIL ${id} ${fn#fTest_}"; failed=1; fi
@@ -1743,3 +2211,16 @@ exit "${failed}"
 ##		- 2026-11-29: The installer's plan names the release page.
 ##		- 2026-11-29: The arm64 box step's SKIP and FAIL cases.
 ##		- 2026-11-29: Every test that makes a repo runs git without the box's config.
+##		- 2026-12-02: The panel restarts only for a new library or .desktop file,
+##		  and --no-dogfood.
+##		- 2026-12-02: Miri's plan by the last log's times, and a module's parts.
+##		- 2026-12-02: dg3n1's stand-in spins to a CPU time.
+##		- 2026-12-02: Remote sync keeps what was staged.
+##		- 2026-12-02: Publish takes only the bytes the run wrote, and Cargo.lock only from Build with no manifest edits.
+##		- 2026-12-02: The installer refuses an old panel, glibc or library,
+##		  takes a relative TMPDIR, and doesn't read its answer from the script
+##		  on stdin.
+##		- 2026-12-02: An ID in backticks on a Test case row.
+##		- 2026-12-02: target-prune in cargo's newer build layout.
+##		- 2026-12-02: The installers ignore a relative XDG_DATA_HOME.
+##		- 2026-12-02: The settings build script watches only git paths that are there.

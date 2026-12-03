@@ -206,8 +206,14 @@ fBacklog() {   ## fBacklog FIRST NOW KNOWN-IDS-FILE
 		/^\t- Status: / { status = $0; sub(/^\t- Status: */, "", status) }
 		/^\t- Closed reason: / { reason = $0; sub(/^\t- Closed reason: */, "", reason) }
 		/^\t- Test case:/ {
-			## a test name in backticks can contain a word such as "depth"
-			tc = 1; row = $0; gsub(/`[^`]*`/, " ", row); n = split(row, w, /[^0-9a-z]+/)
+			## A test name in backticks can contain a word such as "depth", so a span in backticks is dropped, unless it is one word the length of an ID.
+			tc = 1; rest = $0; row = ""
+			while (match(rest, /`[^`]*`/)) {
+				span = substr(rest, RSTART + 1, RLENGTH - 2)
+				row = row substr(rest, 1, RSTART - 1) " " ((length(span) == 5 && span ~ /^[0-9a-z]+$/) ? span : "") " "
+				rest = substr(rest, RSTART + RLENGTH)
+			}
+			row = row rest; n = split(row, w, /[^0-9a-z]+/)
 			for (i = 1; i <= n; i++) {
 				if (length(w[i]) != 5) continue
 				m = 0; ok = 1
@@ -299,3 +305,4 @@ esac
 ##		- 2026-10-30: No fork per ID or per file: decode and encode set a
 ##		  variable, and one awk reads every file.
 ##		- 2026-11-01: check fails when git can't list the .rs files.
+##		- 2026-12-02: An ID in backticks on a Test case row is checked.

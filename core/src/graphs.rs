@@ -394,7 +394,8 @@ impl Graphs {
 	}
 
 	/// Takes a new look and adds or drops graphs to match. An added graph
-	/// loads its history from `history`, if given.
+	/// loads its history when `history` is given: from the sections kept in
+	/// memory once a load has run, or else from that file.
 	///
 	/// # Errors
 	///
@@ -409,7 +410,11 @@ impl Graphs {
 			}
 		}
 		let added = self.slots.switch(look, shown_here);
-		let (sections, res) = match history.filter(|_| !added.is_empty()).map(keep::read) {
+		let path = history.filter(|_| !added.is_empty());
+		// the kept copy is as new as the file or newer, as when a save failed
+		let kept = if path.is_some() { self.kept.take() } else { None };
+		let from_kept = kept.is_some();
+		let (mut sections, res) = match kept.map(Ok).or_else(|| path.map(keep::read)) {
 			Some(Ok(sections)) => (sections, Ok(())),
 			Some(Err(e)) if e.kind() != io::ErrorKind::NotFound => (Vec::new(), Err(e)),
 			Some(Err(_)) | None => (Vec::new(), Ok(())),
@@ -418,6 +423,11 @@ impl Graphs {
 			if let Some(g) = self.slot_mut(w) {
 				g.adopt(&sections);
 			}
+		}
+		if from_kept {
+			// as load leaves them, only the sections no graph here owns
+			sections.retain(|(name, _)| !added.iter().any(|&w| self.slot(w).is_some() && w.key() == name));
+			self.kept = Some(sections);
 		}
 		self.order = order_of(&self.look().order);
 		if !self.cpu_shown()
@@ -1194,6 +1204,36 @@ mod tests {
 		assert_eq!(g.the::<MemoryReader, 3>().hist.last(), None);
 		std::fs::remove_file(&path).unwrap();
 		assert!(!Graphs::new(two().with(Which::Mem, |e| e.show = false)).has(Which::Mem));
+	}
+
+	// Test ID: dg3qf
+	#[test]
+	fn reshown_takes_kept_history() {
+		let path = scratch("reshow");
+		let mut g = both();
+		g.save(&path).unwrap();
+		g.load(&path).unwrap();
+		// newer than the file, as when the saves since have failed
+		let now = g.cpu().now();
+		g.the_mut::<MemoryReader, 3>().hist.add(now, now + 30.0, &[0.5, 0.25, 0.25]);
+		let had = g.the::<MemoryReader, 3>().hist.last();
+		let hide = two().with(Which::Mem, |e| e.show = false);
+		g.set_look(hide.clone(), Some(&path)).unwrap();
+		g.set_look(two(), Some(&path)).unwrap();
+		assert_eq!(g.the::<MemoryReader, 3>().hist.last(), had, "not the file's older copy");
+		// nor nothing, with the file gone
+		std::fs::remove_file(&path).unwrap();
+		g.set_look(hide, Some(&path)).unwrap();
+		g.set_look(two(), Some(&path)).unwrap();
+		assert_eq!(g.the::<MemoryReader, 3>().hist.last(), had, "not an empty history");
+		// and a save writes it, with no second copy
+		g.save(&path).unwrap();
+		let names: Vec<String> = keep::read(&path).unwrap().into_iter().map(|(n, _)| n).collect();
+		assert_eq!(names, ["cpu", "mem"]);
+		let mut back = both();
+		back.load(&path).unwrap();
+		assert_eq!(back.the::<MemoryReader, 3>().hist.last(), had);
+		std::fs::remove_file(&path).unwrap();
 	}
 
 	// Test ID: denbb

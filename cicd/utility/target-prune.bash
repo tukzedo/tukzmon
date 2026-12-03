@@ -3,13 +3,13 @@
 #  shellcheck enable=require-variable-braces  ## Every expansion braced: "${var}", not "$var".
 
 ##	Purpose:
-##		Removes what an older toolchain or lockfile built, from every cargo profile folder (each one with a .fingerprint/) under one target folder. The warm cache for the current toolchain and Cargo.lock stays.
+##		Removes what an older toolchain or lockfile built, from every cargo profile folder under one target folder. A profile folder keeps its units in .fingerprint/, deps/ and build/<unit>/, or, in cargo's newer layout, each one whole in build/<package>/<hash>/. One with a .cargo-lock and neither layout gets a warning line and is left alone. The warm cache for the current toolchain and Cargo.lock stays.
 ##		A toolchain counts as current in a folder when it's one given with --rustc or --version, built the folder's newest entry, or built anything there in the last 7 days. So a person's own cargo beside the pinned one keeps its cache too.
 ##		A build unit goes when any of these is true:
 ##		- Its rustc isn't current in its folder.
-##		- It's a registry crate at a version Cargo.lock no longer has, read from its dep-info.
+##		- It's a registry crate at a version Cargo.lock no longer has, read from its dep-info. A crate built as part of std, with the rustc-dep-of-std feature, follows the toolchain's own lockfile, so this rule skips it.
 ##		- A unit it was built against is gone, or was rebuilt since, so cargo would build it again anyway.
-##		With a unit go its .fingerprint/, build/, deps/ and examples/ entries.
+##		With a unit go its .fingerprint/, build/, deps/ and examples/ entries, or its build/<package>/<hash>/ folder.
 ##		An incremental/ folder goes when the rustc named in its newest session's header isn't current in its profile folder. One with no header it can read stays.
 ##		A profile folder that a cargo build has locked is read but not touched.
 ##	Syntax: target-prune.bash [--dry-run] [--rustc HASH]... [--version TEXT]... TARGET CARGO_LOCK
@@ -45,13 +45,13 @@ recentSince=$(($(date +%s) - recentDays * 86400))
 [[ -d "${parent}" && ! -L "${parent}" && "$(realpath -e -- "${parent}")" == "${parent}" ]] || { echo "target-prune: TARGET isn't a folder, or goes through a link: ${parent}" >&2; exit 2; }
 [[ -r "${lock}" ]] || { echo "target-prune: can't read ${lock}" >&2; exit 2; }
 
-## The one parent it may remove under, and only a unit's own entry in one of the 4 folders cargo keeps them in, or an incremental folder.
+## The one parent it may remove under, and only a unit's own entry in one of the 4 folders cargo keeps them in, a unit's own folder in the newer layout, or an incremental folder.
 fTargetRm() {
 	local p="${1:-}" real=''
 	if [[ "${#}" -ne 1 || "${p}" == *..* || "${p}" == *//* || "${p}" == *$'\n'* || "${p}" != "${parent}"/* ]]; then
 		printf 'target-prune: refused, not under %s: "%s"\n' "${parent}" "${p}" >&2; return 1
 	fi
-	if ! [[ "${p#"${parent}"/}" =~ ^(.+/)?(\.fingerprint|build|deps|examples)/[^/]+-[0-9a-f]{16}(\.[A-Za-z0-9_.]+)?$ || "${p#"${parent}"/}" =~ ^(.+/)?incremental/[A-Za-z0-9_]+-[0-9a-z]{6,}$ ]]; then
+	if ! [[ "${p#"${parent}"/}" =~ ^(.+/)?(\.fingerprint|build|deps|examples)/[^/]+-[0-9a-f]{16}(\.[A-Za-z0-9_.]+)?$ || "${p#"${parent}"/}" =~ ^(.+/)?build/[A-Za-z0-9_.-]+/[0-9a-f]{16}$ || "${p#"${parent}"/}" =~ ^(.+/)?incremental/[A-Za-z0-9_]+-[0-9a-z]{6,}$ ]]; then
 		printf 'target-prune: refused, an entry of no build unit: %s\n' "${p}" >&2; return 1
 	fi
 	if [[ -L "${p}" ]]; then printf 'target-prune: refused, a link: %s\n' "${p}" >&2; return 1; fi
@@ -66,8 +66,23 @@ while read -r pv; do [[ -z "${pv}" ]] || inLock["${pv}"]=1; done < <(awk '/^\[\[
 ## A lockfile it can't read would make every registry crate look stale.
 ((${#inLock[@]})) || { echo "target-prune: read no packages from ${lock}" >&2; exit 2; }
 
-mapfile -t profiles < <(find "${parent}" -xdev -type d -name .fingerprint -not -path '*/cargo-home/*' -prune -printf '%h\n' | LC_ALL=C sort)
-((${#profiles[@]})) || { echo "target: no cargo profile folders under ${parent}"; exit 0; }
+## A profile folder is one with a .fingerprint/, or, in the newer layout, a build/<package>/<hash>/fingerprint/. A folder cargo has locked with neither is one it can't read.
+declare -A isProfile=() locked=()
+while IFS=$'\t' read -r kind p; do
+	case "${kind}" in
+		o) isProfile["${p}"]=1 ;;
+		n) isProfile["${p%/build/*/*}"]=1 ;;
+		l) locked["${p}"]=1 ;;
+	esac
+done < <(find "${parent}" -xdev -regextype posix-extended \( -type d -name cargo-home -prune \) -o \( -type d -name .fingerprint -prune -printf 'o\t%h\n' \) \
+	-o \( -type d -regex '.*/build/[A-Za-z0-9_.-]+/[0-9a-f]{16}/fingerprint' -prune -printf 'n\t%h\n' \) -o \( -type f -name .cargo-lock -printf 'l\t%h\n' \))
+for p in "${!locked[@]}"; do
+	[[ -z "${isProfile["${p}"]:-}" ]] || continue
+	[[ -n "$(find "${p}/build" "${p}/deps" -mindepth 1 -maxdepth 1 -print -quit 2> /dev/null)" ]] || continue
+	echo "target: warning: can't read the build layout in ${p}, so nothing there was pruned"
+done
+mapfile -t profiles < <(printf '%s\n' "${!isProfile[@]}" | LC_ALL=C sort)
+[[ -n "${profiles[0]:-}" ]] || { echo "target: no cargo profile folders under ${parent}"; exit 0; }
 
 ## A profile folder a build has locked is left alone. This keeps the locks until it exits.
 declare -A busy=()
@@ -80,12 +95,12 @@ for p in "${profiles[@]}"; do
 	done
 done
 
-## One line per unit: profile, unit dir name, rustc, mtime of its newest .json, its own fingerprints, the fingerprints it was built against, and the registry pkg-version its dep-info names.
+## One line per unit: its key (its .fingerprint/ entry, or its build/<package>/<hash>/ folder), profile, package-hash name, rustc, mtime of its newest .json, its own fingerprints, the fingerprints it was built against, and the registry pkg-version its dep-info names.
 fUnits() {
 	local p="$1"
 	(
 		shopt -s nullglob
-		local -a jsons=("${p}"/.fingerprint/*/*.json) dinfo=("${p}"/deps/*.d "${p}"/examples/*.d "${p}"/build/*/*.d)
+		local -a jsons=("${p}"/.fingerprint/*/*.json "${p}"/build/*/*/fingerprint/*.json) dinfo=("${p}"/deps/*.d "${p}"/examples/*.d "${p}"/build/*/*.d "${p}"/build/*/*/out/*.d)
 		((${#jsons[@]})) || exit 0
 		## Dep-info first, keyed by the unit's hash.
 		awk -v prof="${p}" '
@@ -99,27 +114,36 @@ fUnits() {
 				nextfile
 			}
 			FILENAME ~ /\.json$/ {
-				dir = FILENAME; sub(/\/[^\/]+$/, "", dir); name = dir; sub(/.*\//, "", name)
+				dir = FILENAME; sub(/\/[^\/]+$/, "", dir)
+				if (index(FILENAME, prof "/.fingerprint/") == 1) { key = dir; name = dir; sub(/.*\//, "", name) }
+				else {
+					key = dir; sub(/\/fingerprint$/, "", key); h = key; sub(/.*\//, "", h); name = key; sub(/\/[^\/]+$/, "", name); sub(/.*\//, "", name)
+					if (h !~ /^[0-9a-f]{16}$/ || key != prof "/build/" name "/" h) { nextfile }
+					name = name "-" h
+				}
 				own = FILENAME; sub(/\.json$/, "", own); hex = ""
-				if ((getline hex < own) > 0) mine[name] = mine[name] " " hex
+				if ((getline hex < own) > 0) mine[key] = mine[key] " " hex
 				close(own)
-				if (match($0, /"rustc":[0-9]+/)) rustc[name] = substr($0, RSTART + 8, RLENGTH - 8)
+				if (match($0, /"rustc":[0-9]+/)) rustc[key] = substr($0, RSTART + 8, RLENGTH - 8)
+				## Part of std, built by -Zbuild-std, at a version from the lockfile of the toolchain rather than Cargo.lock.
+				if ($0 ~ /"features":"\[[^\]]*rustc-dep-of-std/) ofStd[key] = 1
 				rest = $0
 				if (match(rest, /"deps":\[/)) {
 					rest = substr(rest, RSTART + RLENGTH)
 					while (match(rest, /^\[[0-9]+,"[^"]*",(true|false),[0-9]+\],?/)) {
 						d = substr(rest, 1, RLENGTH); rest = substr(rest, RLENGTH + 1)
-						sub(/\],?$/, "", d); sub(/.*,/, "", d); deps[name] = deps[name] " " d
+						sub(/\],?$/, "", d); sub(/.*,/, "", d); deps[key] = deps[key] " " d
 					}
 				}
-				names[name] = 1
+				names[key] = name
 			}
 			END {
-				for (n in names) {
-					h = n; sub(/.*-/, "", h); pkg = n; sub(/-[0-9a-f]{16}$/, "", pkg); reg = ""
+				for (k in names) {
+					n = names[k]; h = n; sub(/.*-/, "", h); pkg = n; sub(/-[0-9a-f]{16}$/, "", pkg); reg = ""
+					if (k in ofStd) delete pv[h]
 					split(pv[h], segs, " ")
 					for (i in segs) if (index(segs[i], pkg "-") == 1 && substr(segs[i], length(pkg) + 2, 1) ~ /[0-9]/) reg = segs[i]
-					printf "%s\037%s\037%s\037%s\037%s\037%s\n", prof, n, rustc[n], mine[n], deps[n], reg
+					printf "%s\037%s\037%s\037%s\037%s\037%s\037%s\n", k, prof, n, rustc[k], mine[k], deps[k], reg
 				}
 			}' "${dinfo[@]}" "${jsons[@]}"
 	)
@@ -136,21 +160,24 @@ fCurrent() {
 }
 
 ## Each unit's toolchain, and when each toolchain last built anything in each folder, by the mtime of the unit's fingerprint .json.
-declare -A stale=() ownOf=() depsOf=() ownLive=() rustcOf=() regOf=() mtimeOf=() newestRustc=()
+declare -A stale=() ownOf=() depsOf=() ownLive=() rustcOf=() regOf=() mtimeOf=() newestRustc=() profOf=()
 units=()
 for p in "${profiles[@]}"; do
-	while read -r mt dir; do mt="${mt%.*}"; ((mt <= ${mtimeOf["${dir}"]:-0})) || mtimeOf["${dir}"]="${mt}"; done < <(find "${p}/.fingerprint" -mindepth 2 -maxdepth 2 -name '*.json' -printf '%T@ %h\n' 2> /dev/null)
+	while read -r mt dir; do mt="${mt%.*}"; dir="${dir%/fingerprint}"; ((mt <= ${mtimeOf["${dir}"]:-0})) || mtimeOf["${dir}"]="${mt}"; done < <(
+		## A folder has one layout or both, so a find of the missing one fails, and the other still runs.
+		find "${p}/.fingerprint" -mindepth 2 -maxdepth 2 -name '*.json' -printf '%T@ %h\n' 2> /dev/null || true
+		find "${p}/build" -mindepth 4 -maxdepth 4 -path '*/fingerprint/*.json' -printf '%T@ %h\n' 2> /dev/null || true)
 	## Not a tab between fields, since read folds empty ones between tabs.
-	while IFS=$'\037' read -r prof name rustc mine deps reg; do
+	while IFS=$'\037' read -r key prof name rustc mine deps reg; do
 		[[ "${name}" =~ -[0-9a-f]{16}$ ]] || continue
-		key="${prof}/.fingerprint/${name}"; units+=("${key}")
+		units+=("${key}"); profOf["${key}"]="${prof}"
 		ownOf["${key}"]="${mine}"; depsOf["${key}"]="${deps}"; rustcOf["${key}"]="${rustc}"; regOf["${key}"]="${reg}"
 		[[ -z "${rustc}" ]] || ((${mtimeOf["${key}"]:-0} <= ${newestRustc["${prof}*${rustc}"]:-0})) || newestRustc["${prof}*${rustc}"]="${mtimeOf["${key}"]:-0}"
 	done < <(fUnits "${p}")
 done
 fCurrent keepRustc newestRustc
 for key in "${units[@]}"; do
-	p="${key%/.fingerprint/*}"; rustc="${rustcOf["${key}"]}"; reg="${regOf["${key}"]}"
+	p="${profOf["${key}"]}"; rustc="${rustcOf["${key}"]}"; reg="${regOf["${key}"]}"
 	[[ -n "${rustc}" ]] || continue
 	if [[ -z "${keepRustc["*${rustc}"]:-}" && -z "${keepRustc["${p}*${rustc}"]:-}" ]]; then stale["${key}"]="an older toolchain"; continue; fi
 	if [[ -n "${reg}" && -z "${inLock["${reg}"]:-}" ]]; then stale["${key}"]="${reg}, not in Cargo.lock"; fi
@@ -213,11 +240,14 @@ for d in "${incs[@]}"; do
 done
 for key in "${units[@]}"; do
 	[[ -n "${stale["${key}"]:-}" ]] || continue
-	p="${key%/.fingerprint/*}"; name="${key##*/}"; h="${name##*-}"
+	p="${profOf["${key}"]}"; name="${key##*/}"; h="${name##*-}"
 	if [[ -n "${busy["${p}"]:-}" ]]; then nSkipped=$((nSkipped + 1)); continue; fi
 	paths=("${key}")
-	[[ ! -e "${p}/build/${name}" ]] || paths+=("${p}/build/${name}")
-	for f in "${p}"/deps/*-"${h}" "${p}"/deps/*-"${h}".* "${p}"/examples/*-"${h}" "${p}"/examples/*-"${h}".*; do [[ ! -e "${f}" && ! -L "${f}" ]] || paths+=("${f}"); done
+	## In the newer layout the unit's own folder has all of it.
+	if [[ "${key}" == "${p}/.fingerprint/"* ]]; then
+		[[ ! -e "${p}/build/${name}" ]] || paths+=("${p}/build/${name}")
+		for f in "${p}"/deps/*-"${h}" "${p}"/deps/*-"${h}".* "${p}"/examples/*-"${h}" "${p}"/examples/*-"${h}".*; do [[ ! -e "${f}" && ! -L "${f}" ]] || paths+=("${f}"); done
+	fi
 	if ((dryRun)); then printf '%s: %s\n' "${stale["${key}"]}" "${paths[*]#"${parent}/"}"; continue; fi
 	doomed+=("${paths[@]}"); nUnits=$((nUnits + 1)); folders["${p}"]=1
 done
@@ -235,3 +265,5 @@ exit "${failed}"
 
 ##	History:
 ##		- 2026-11-29: Created.
+##		- 2026-12-02: Reads cargo's newer build layout, and warns about a
+##		  locked folder it can't read.

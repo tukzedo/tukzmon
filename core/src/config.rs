@@ -985,9 +985,9 @@ pub fn graph_order(text: &str) -> Vec<String> {
 	names
 }
 
-/// `$XDG_CONFIG_HOME/tukzmon`, else `~/.config/tukzmon`.
+/// `$XDG_CONFIG_HOME/tukzmon`, else `~/.config/tukzmon`, per [`crate::xdg::base`]. `./tukzmon` with no usable folder.
 pub fn config_dir() -> PathBuf {
-	let base = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()).map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config"))).unwrap_or_else(|| PathBuf::from("."));
+	let base = crate::xdg::base("XDG_CONFIG_HOME", ".config").unwrap_or_else(|| PathBuf::from("."));
 	base.join("tukzmon")
 }
 
@@ -1162,6 +1162,23 @@ mod tests {
 		// a bare value with a comma in it reads as a list, which shows up quoted
 		for s in &spec().settings {
 			assert!(!s.label.contains('"') && !s.tip.contains('"'), "{}: quote its label or tip", s.id);
+		}
+	}
+
+	// Test ID: dg3pw
+	#[test]
+	fn no_escapes_kept() {
+		// in a double-quoted shcl string `\'` keeps its backslash
+		let spec = spec();
+		let mut texts: Vec<(&str, &str)> = spec.tabs.iter().map(|t| ("tab", t.label.as_str())).collect();
+		for s in &spec.settings {
+			texts.extend([(s.id.as_str(), s.label.as_str()), (s.id.as_str(), s.tip.as_str())]);
+			texts.extend(s.options.iter().map(|(_, l)| (s.id.as_str(), l.as_str())));
+			texts.extend(aliases(&s.id).iter().map(|a| (s.id.as_str(), a.as_str())));
+		}
+		assert!(texts.len() > 500, "{}", texts.len());
+		for (id, text) in texts {
+			assert!(!text.contains('\\'), "{id}: {text}");
 		}
 	}
 

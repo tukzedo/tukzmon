@@ -145,9 +145,9 @@ These are the rules for the settings window. They were taken from how it already
 - The bottom strip has Reset history on the left, under the pages. Cancel, Apply, and OK are on the right, with Cancel set a little apart from the other 2.
 
 - OK saves and closes. Apply saves and stays. Cancel discards and closes.
-	- Enter is OK and Esc is Cancel, even from inside a field.
+	- Enter is OK and Esc is Cancel, even from inside a field. The exception is the search box, where the first Esc empties it.
 	- Apply turns on as soon as a box is typed in.
-	- Apply has the accelerator Alt+A. The other 2 don't have one.
+	- The buttons have the accelerators Alt+C for Cancel, Alt+A for Apply, and Alt+O for OK. No other control in the window uses them.
 
 - A button has a tip that says what it does in one sentence.
 
@@ -168,6 +168,8 @@ These are the rules for the settings window. They were taken from how it already
 - Ctrl+Tab and Ctrl+Shift+Tab, and Ctrl+PgDn and Ctrl+PgUp, step through the pages. Themes itself isn't a stop, since it only shows Colors.
 
 - In the graph list, Up and Down on a graph's grip move it.
+
+- Ctrl+F goes to the search box with its text selected. In the box, Up and Down walk the results, and Enter opens the one picked. Esc empties the box, and only an Esc in an empty box cancels.
 
 ## Wording
 

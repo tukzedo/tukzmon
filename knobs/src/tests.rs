@@ -814,3 +814,94 @@ fn default_value_not_stored() {
 	m.set("strength", &int(50), &DESK);
 	assert_eq!(m.values.own.get("strength"), Some(&int(50)));
 }
+
+// A preset's "*" mark goes with its last change, however the change went, so
+// a save and a load give back the same marks (2026120116022501).
+// Test ID: dg3k9
+#[test]
+#[cfg_attr(miri, ignore = "too slow under Miri")]
+fn star_mark_goes_with_last_change() {
+	let mut m = demo();
+	m.set("strength", &int(80), &DESK);
+	assert_eq!(m.values.changed_on.get("perf").map(String::as_str), Some("high"));
+	m.reset("strength", &DESK);
+	assert_eq!(m.values.changed_on.get("perf"), None, "the reset arrow");
+	m.set("strength", &int(80), &DESK);
+	m.set("strength", &int(50), &DESK);
+	assert_eq!(m.values.changed_on.get("perf"), None, "set back to High's own value");
+	m.set("bg", &text("#101014"), &DESK);
+	assert_eq!(m.values.changed_on.get("theme"), None, "set to Dark's own value");
+	// a reset under a temporary preset leaves the other changes it hides
+	m.set("strength", &int(80), &DESK);
+	m.set("radius", &int(9), &DESK);
+	m.set("profile", &text("remote"), &DESK);
+	m.reset("strength", &DESK);
+	m.temporary("perf", None);
+	assert_eq!(m.changed("perf", &DESK), ["radius"]);
+	// a kept block none of whose values can be read marks nothing
+	let back = Model::load(m.spec.clone(), "kept:\n\tchanges:\n\t\tperf:\n\t\t\tpreset: high\n\t\t\tvalues:\n\t\t\t\ttext:\n\t\t\t\t\tscrim:\n\t\t\t\t\t\tstrength: 400\n", "");
+	assert_eq!(back.values.changed_on.get("perf"), None, "{:?}", back.values);
+}
+
+// Over random edits, a group is marked as changed on a preset only while it
+// has a change, and a save reads back with the same changes and marks.
+// Test ID: dg3ka
+#[test]
+#[cfg_attr(miri, ignore = "too slow under Miri")]
+fn star_marks_round_trip() {
+	let spec = demo().spec;
+	let groups: Vec<(String, String, Vec<String>)> = spec.groups.iter().map(|g| (g.id.clone(), g.chooser.clone(), g.members.clone())).collect();
+	for seed in 0..256u64 {
+		let mut state = seed;
+		let mut dice = |n: usize| {
+			// splitmix64
+			state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+			let mut z = state;
+			z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+			z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+			((z ^ (z >> 31)) % n as u64) as usize
+		};
+		let mut m = Model::new(Arc::clone(&spec));
+		let mut log = Vec::new();
+		for _ in 0..24 {
+			let (_, chooser, members) = &groups[dice(groups.len())];
+			let id = &members[dice(members.len())];
+			let s = spec.at(id);
+			match dice(5) {
+				0 => {
+					let options = &spec.at(chooser).options;
+					let key = &options[dice(options.len())].0;
+					log.push(format!("pick {key}"));
+					m.set(chooser, &text(key), &DESK);
+				}
+				1 => {
+					log.push(format!("reset {id}"));
+					m.reset(id, &DESK);
+				}
+				2 => {
+					log.push(format!("same {id}"));
+					let v = m.value(id, &DESK);
+					m.set(id, &v, &DESK);
+				}
+				_ => {
+					let v = match s.kind {
+						Kind::Bool => Value::Bool(dice(2) == 0),
+						Kind::Int | Kind::Float => int(s.min as i64 + dice((s.max - s.min) as usize + 1) as i64),
+						Kind::Color => text(&format!("#{:06x}", dice(0x100_0000))),
+						_ => m.value(id, &DESK),
+					};
+					log.push(format!("set {id} {v:?}"));
+					m.set(id, &v, &DESK);
+				}
+			}
+			for (g, _, members) in &groups {
+				let marked = m.values.changed_on.contains_key(g);
+				let changed = members.iter().any(|x| m.values.changes.contains_key(x));
+				assert!(!marked || changed, "seed {seed}: {g} marked with no change, after {log:?}");
+			}
+		}
+		let (config, state) = m.save(&DESK);
+		let back = Model::load(Arc::clone(&spec), &config, &state);
+		assert_eq!((&back.values.changes, &back.values.changed_on), (&m.values.changes, &m.values.changed_on), "seed {seed}, after {log:?}\n{config}");
+	}
+}

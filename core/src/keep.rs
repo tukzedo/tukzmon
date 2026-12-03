@@ -12,9 +12,9 @@ const MAGIC: &[u8; 8] = b"tukzhist";
 // version 2 adds a series count at the head of each section, 2026103010491713
 const VERSION: u32 = 2;
 
-/// `$XDG_DATA_HOME/tukzmon`, else `~/.local/share/tukzmon`.
+/// `$XDG_DATA_HOME/tukzmon`, else `~/.local/share/tukzmon`, per [`crate::xdg::base`]. `./tukzmon` with no usable folder.
 pub fn data_dir() -> PathBuf {
-	let base = std::env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()).map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share"))).unwrap_or_else(|| PathBuf::from("."));
+	let base = crate::xdg::base("XDG_DATA_HOME", ".local/share").unwrap_or_else(|| PathBuf::from("."));
 	base.join("tukzmon")
 }
 

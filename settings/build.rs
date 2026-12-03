@@ -20,14 +20,34 @@ fn built() {
 	for watched in ["src", "../core", "../knobs", "../Cargo.toml", "../Cargo.lock"] {
 		println!("cargo:rerun-if-changed={watched}");
 	}
-	// A commit or a checkout moves these.
+	// A commit or a checkout moves these. Cargo reruns the script on every build while a watched path is missing, and packed-refs or a loose branch ref often is, so a missing one is watched through the folder it would appear in.
 	for name in ["HEAD", "packed-refs"] {
 		if let Some(p) = git(&["rev-parse", "--path-format=absolute", "--git-path", name]) {
-			println!("cargo:rerun-if-changed={p}");
+			watch_git_path(&p);
 		}
 	}
 	if let Some(r) = git(&["symbolic-ref", "-q", "HEAD"]).and_then(|r| git(&["rev-parse", "--path-format=absolute", "--git-path", &r])) {
-		println!("cargo:rerun-if-changed={r}");
+		watch_git_path(&r);
+	}
+}
+
+// The path if it's there, or else the nearest folder above it inside the git dir, which a commit or a gc changes by adding or removing it. Never the git dir itself, since cargo would scan all of objects.
+fn watch_git_path(path: &str) {
+	let path = std::path::Path::new(path);
+	let Some(top) = git(&["rev-parse", "--path-format=absolute", "--git-common-dir"]) else {
+		return;
+	};
+	let top = std::path::Path::new(&top);
+	let mut at = Some(path);
+	while let Some(p) = at {
+		if p == top || !p.starts_with(top) {
+			return;
+		}
+		if p.exists() {
+			println!("cargo:rerun-if-changed={}", p.display());
+			return;
+		}
+		at = p.parent();
 	}
 }
 
