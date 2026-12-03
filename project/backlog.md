@@ -711,7 +711,8 @@ Sorted per the notes in [Template](#template).
 - Code review 20261201 item 17: style-guide_ux.md disagrees with the window on its keys
 	- ID: 2026120116022517
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
+	- Closed reason: Done
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Low
 	- Opened: 20261201-160225
@@ -723,6 +724,14 @@ Sorted per the notes in [Template](#template).
 	- Reproduced: Yes, 20261201. The footer keys test passes with Alt+C and Alt+O.
 	- Sweep: grep for `Alt+` and `Esc` in the guide finds only those lines.
 	- Estimated effort: Low
+	- Progress log:
+		- The Buttons section now gives Alt+C, Alt+A and Alt+O, and the search box's Esc as the exception to Esc being Cancel. The Keyboard section has Ctrl+F and the search box's Up, Down, Enter and Esc.
+	- Actual fix: `project/style-guide_ux.md`, Buttons and Keyboard.
+	- Branch: dec2-2026120116022517
+	- Test case: none, a doc edit. Verified: the markdown check passed, and design.md's Settings window lines match it.
+	- Swept: grep for `Alt+` and `Esc` in the guide finds only the lines now changed.
+	- Acceptance signoff: Self-closed: mechanical doc fix to match design.md.
+	- Closed: 20261203-024600
 
 - Code review 20261201 item 18: The settings window's place file can go in the panel's current folder when HOME is empty or XDG_STATE_HOME is relative
 	- ID: 2026120116022518
