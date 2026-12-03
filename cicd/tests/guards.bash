@@ -917,11 +917,21 @@ fTest_miri_plan_by_last_times() {
 fTest_miri_part_and_cpu_time() {
 	local dir="${work}/miri-part" log='' rc=0 cpu=''
 	mkdir -p -- "${dir}/bin"
-	## A cargo stand-in that spins for 2 s of CPU, then passes its tests.
-	printf '#!/usr/bin/env bash\nprintf "     Running unittests (x/pkg-0a1b)\\n" >&2\necho "args: $*" >&2\nend=$((SECONDS + 2)); while ((SECONDS < end)); do :; done\nfor t in "$@"; do [[ "${t}" != m::* ]] || printf "test %%s ... ok\\n" "${t}"; done\n' > "${dir}/bin/cargo"
+	## A cargo stand-in that spins until /proc shows it has used 1.05 s of CPU, then passes its tests. On a busy box 2 s of wall time can be well under 1 s of CPU. The 5 min limit is for a starved box, where 1 s of CPU at nice 19 took 40 s.
+	cat > "${dir}/bin/cargo" <<- 'EOF'
+		#!/usr/bin/env bash
+		printf '     Running unittests (x/pkg-0a1b)\n' >&2
+		echo "args: $*" >&2
+		want=$(($(getconf CLK_TCK) * 21 / 20)) used=0 st='' f=()
+		while ((used < want)); do
+			for _ in {1..2000}; do :; done
+			st="$(< "/proc/$$/stat")"; read -r -a f <<< "${st##*) }"; used=$((f[11] + f[12]))
+		done
+		for t in "$@"; do [[ "${t}" != m::* ]] || printf 'test %s ... ok\n' "${t}"; done
+	EOF
 	chmod +x -- "${dir}/bin/cargo"
 	log="${dir}/0002.log"
-	PATH="${dir}/bin:${PATH}" NIGHTLY=x LOCKED='' MINUTES=1 bash "${cicd}/utility/miri-group.bash" "${dir}" 0002 pkg --lib --part 2/3 m::b m::e || rc=$?
+	PATH="${dir}/bin:${PATH}" NIGHTLY=x LOCKED='' MINUTES=5 bash "${cicd}/utility/miri-group.bash" "${dir}" 0002 pkg --lib --part 2/3 m::b m::e || rc=$?
 	((rc == 0)) || { fWhy "a clean part gave ${rc}: $(cat -- "${log}")"; return 1; }
 	[[ "$(tail -n 1 -- "${log}")" =~ ^'## m: 2 test(s), 1 Miri(s), '[0-9]+m\ [0-9]{2}s,\ CPU\ 0m\ ([0-9]{2})s,\ part\ 2\ of\ 3$ ]] || { fWhy "the time line: $(tail -n 1 -- "${log}")"; return 1; }
 	cpu="${BASH_REMATCH[1]#0}"
@@ -2204,6 +2214,7 @@ exit "${failed}"
 ##		- 2026-12-02: The panel restarts only for a new library or .desktop file,
 ##		  and --no-dogfood.
 ##		- 2026-12-02: Miri's plan by the last log's times, and a module's parts.
+##		- 2026-12-02: dg3n1's stand-in spins to a CPU time.
 ##		- 2026-12-02: Remote sync keeps what was staged.
 ##		- 2026-12-02: Publish takes only the bytes the run wrote, and Cargo.lock only from Build with no manifest edits.
 ##		- 2026-12-02: The installer refuses an old panel, glibc or library,

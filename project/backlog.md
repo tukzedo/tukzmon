@@ -25,7 +25,8 @@ Sorted per the notes in [Template](#template).
 - Test dg3n1 fails on a loaded box, since its stand-in spins for 2 s of wall time rather than CPU time
 	- ID: 2026120218205495
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
+	- Closed reason: Done
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Low
 	- Opened: 20261202-182054
@@ -36,7 +37,20 @@ Sorted per the notes in [Template](#template).
 	- Expected behavior: it passes at any load.
 	- Reproduced: 20261202, once in the quick gate at a load of about 50 on 32 cores. A rerun of guards.bash alone at the same load passed.
 	- Possible cause: the stand-in cargo spins until `SECONDS` moves 2 on, so under nice 19 on a busy box it can get less than 1 s of CPU, which the assert wants.
+	- Actual cause: as above. Reproduced 3 of 3, with the test at nice 19 pinned to 2 cores beside 6 busy loops: the time line read CPU 0m 00s after 5 s.
+	- Actual fix: the stand-in spins until its own CPU time in `/proc/<pid>/stat` passes 1.05 s, rather than for 2 s of wall time. The test's limit is 5 minutes rather than 1, for a starved box.
 	- Estimated effort: Low
+	- Actual effort: Low
+	- Progress log:
+		- Verified: on the same loaded cores, it failed 3 of 3 before and passed 3 of 3 after, in 1 to 195 s. Alone it takes about 1 s. dexn3, dfsfv, df39n and dg3n0 still pass.
+	- Decisions:
+		- Spin to a CPU target rather than loosen the assert, so the test still shows the CPU time is counted.
+	- Branch: dec2-2026120116022508-fix
+	- Commit: 796dcef
+	- Test case: dg3n1 itself, run under load as above.
+		- Swept: no other test in `cicd/tests/` spins on `SECONDS` to burn CPU.
+	- Acceptance signoff: Self-closed: reproduced, and passes under the same load.
+	- Closed: 20261202-184246
 
 - The plugin and the settings window take a relative XDG_DATA_HOME and XDG_CONFIG_HOME
 	- ID: 2026120217460321
