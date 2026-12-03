@@ -476,6 +476,9 @@ fTest_dev_install_copies_build() {
 	done
 	[[ -s "${t}/home/.local/share/xfce4/panel/plugins/tukzmon.desktop" ]] || { fWhy "no .desktop file"; return 1; }
 	[[ " $(cat -- "${t}/build-args") " == *' --locked '* ]] || { fWhy "built without --locked: $(cat -- "${t}/build-args")"; return 1; }
+	## A relative XDG_DATA_HOME is ignored. It would be read from the repo, since the script changes to it.
+	out="$(env -u CARGO_TARGET_DIR XDG_DATA_HOME=xrel/share HOME="${t}/home" PATH="${t}/bin:${PATH}" bash "${cicd}/../utility/dev-install.bash" --no-restart 2>&1)" || { fWhy "a relative XDG_DATA_HOME failed: ${out}"; return 1; }
+	[[ "${out}" == *"Installed to ${lib} and ${t}/home/.local/share/xfce4/panel/plugins"* ]] || { fWhy "took a relative XDG_DATA_HOME: ${out}"; return 1; }
 	## Again with a Debian user's PATH and the box's own ldconfig, if that
 	## ldconfig knows the panel's library.
 	mv -- "${t}/bin/ldconfig" "${t}/ldconfig.off"
@@ -558,6 +561,9 @@ fTest_dogfood_installs_synced() {
 	[[ "$(wc -l < "${t}/restarts")" -eq 1 ]] || { fWhy "b2 with --no-restart restarted the panel"; return 1; }
 	fRun --bogus && { fWhy "took --bogus"; return 1; }
 	[[ "${out}" == *"unknown option"* ]] || { fWhy "--bogus: ${out}"; return 1; }
+	## A relative XDG_DATA_HOME is ignored, so it finds b2 in ~/.local, and puts nothing under the current folder.
+	out="$(cd "${t}" && env XDG_DATA_HOME=xrel/share HOME="${t}/home" PATH="${t}/bin:${PATH}" bash "${exec}/util/linux/bash/dogfood_tukzmon" --no-restart 2>&1)" || { fWhy "a relative XDG_DATA_HOME failed: ${out}"; return 1; }
+	[[ "${out}" == *"Already installed"* && ! -e "${t}/xrel" ]] || { fWhy "took a relative XDG_DATA_HOME: ${out}"; return 1; }
 }
 
 ## Test ID: dezax
@@ -944,10 +950,11 @@ fTest_backlog_test_case_rows() (
 	## A queued or moot item needs no row, and nothing under the template counts.
 	## A test name's words, such as "depth", aren't IDs.
 	{ fItem Named 1001 Closed:Done '`one` (dek00)'; fItem Asked 1002 Closed:Done 'none, since it was a question.'; fItem Later 1003 Queued ''
-		fItem Deep 1006 Closed:Done '`keeps_its_depth` (dek00)'; fItem Gone 1007 Closed:Moot ''
+		fItem Deep 1006 Closed:Done '`keeps_its_depth` (dek00)'; fItem Gone 1007 Closed:Moot ''; fItem Ticked 1008 Closed:Done '`one` (`dek00`)'
 		printf '\n## Template\n\n'; fItem Title 1004 Closed:Done ''; } > "${t}/project/backlog.md"
 	out="$(bash "${t}/cicd/utility/test-ids.bash" check 2>&1)" || { fWhy "a good backlog failed: ${out}"; return 1; }
-	for row in '' dek07; do
+	## An ID in backticks is checked as one written bare is.
+	for row in '' dek07 '`dek07`'; do
 		## The last item, with no template under it, so the end of the file closes it.
 		{ fItem Named 1001 Closed:Done '`one` (dek00)'; fItem Bad 1005 Closed:Done "${row:+\`two\` (${row})}"; } > "${t}/project/backlog.md"
 		if out="$(bash "${t}/cicd/utility/test-ids.bash" check 2>&1)"; then fWhy "passed with row '${row}': ${out}"; return 1; fi
@@ -1715,6 +1722,21 @@ fTest_installer_relative_tmpdir() {
 	[[ -z "$(ls -A -- "${t}/reltmp")" ]] || { fWhy "the rpm left in its relative temp folder: $(ls -A -- "${t}/reltmp")"; return 1; }
 }
 
+## Test ID: dg3r3
+fTest_installer_relative_data_home() {
+	local t="${work}/installer-reldata" out='' rc=0 pkgRoot='' tag='' deb=''
+	fInstallerRig "${t}" || return 1
+	: > "${t}/ldd.out"
+	fRun() { rc=0; out="$(cd "${t}" && env XDG_DATA_HOME=x/share FAKE_SRV="${t}/srv" HOME="${t}/home" TMPDIR="${t}/tmp" PATH="${t}/bin:${PATH}" setsid -w bash "${cicd}/../install.bash" "$@" < /dev/null 2>&1)" || rc=$?; }
+	## The XDG spec says a relative path is ignored, so the plugin goes to ~/.local, where the panel looks, rather than under the current folder.
+	fRun --yes
+	((rc == 0)) && [[ -e "${t}/home/.local/share/xfce4/panel/plugins/tukzmon.desktop" && ! -e "${t}/x" ]] || { fWhy "a relative XDG_DATA_HOME (${rc}): ${out}"; return 1; }
+	## The system install names that user copy as the one the panel loads first.
+	echo 'installed 1.0.0~beta.2' > "${t}/dpkg-tukzmon"
+	fRun --target system --yes
+	((rc == 0)) && [[ "${out}" == *"~/.local/share/xfce4/panel/plugins/tukzmon.desktop is a user install"* ]] || { fWhy "the system install (${rc}): ${out}"; return 1; }
+}
+
 ## Test ID: dg3pf
 fTest_installer_script_on_stdin() {
 	local t="${work}/installer-stdin" out='' rc=0 pkgRoot='' tag='' deb=''
@@ -2054,6 +2076,41 @@ fTest_target_prune_keeps_current() {
 	[[ "${out}" != *aa-00000000000000a8* && -d "${t}/target/busy/.fingerprint/aa-00000000000000a8" ]] || { fWhy "a given rustc wasn't kept: ${out}"; return 1; }
 }
 
+## Test ID: dg3r2
+fTest_target_prune_new_layout() {
+	local t="${work}/prune-new" p="${work}/prune-new/target/nl/debug" out='' rc=0 left=''
+	local -a kept=(aa/00000000000000a1 bb/00000000000000b5 cc/00000000000000c7) gone=(aa/00000000000000a2 aa/00000000000000a3 bb/00000000000000b4)
+	## fUnit PROFILE PKG HASH RUSTC OWN_HEX DEPS [REGISTRY_DIR] [FEATURES], in cargo's newer layout, with all of a unit in build/<package>/<hash>/.
+	fUnit() {
+		local d="$1/build/$2/$3"
+		mkdir -p -- "${d}/fingerprint" "${d}/out"
+		printf '%s' "$5" > "${d}/fingerprint/lib-$2"
+		printf '{"rustc":%s,"features":"[%s]","declared_features":"[\\"rustc-dep-of-std\\"]","deps":[%s],"local":[]}' "$4" "${8:-}" "$6" > "${d}/fingerprint/lib-$2.json"
+		: > "${d}/out/lib$2-$3.rlib"
+		printf '%s/out/lib%s-%s.rlib: %s\n' "${d}" "$2" "$3" "${7:+/x/registry/src/idx/$7/src/lib.rs}" > "${d}/out/$2-$3.d"
+	}
+	printf '[[package]]\nname = "aa"\nversion = "1.0.0"\n\n[[package]]\nname = "bb"\nversion = "0.1.0"\n' > "${t}.lock"
+	## Kept: the current aa, bb built on it, and a crate of std at a version only the toolchain's own lockfile has. Gone: an older toolchain's aa, an aa the lockfile has moved past, and bb built on that one.
+	fUnit "${p}" aa 00000000000000a2 999 0200000000000000 '' aa-1.0.0
+	touch -d '10 days ago' "${p}/build/aa/00000000000000a2/fingerprint/lib-aa.json"
+	fUnit "${p}" aa 00000000000000a1 111 0100000000000000 '' aa-1.0.0
+	fUnit "${p}" aa 00000000000000a3 111 0300000000000000 '' aa-0.9.0
+	fUnit "${p}" bb 00000000000000b4 111 0400000000000000 '[7,"aa",false,3]'
+	fUnit "${p}" bb 00000000000000b5 111 0500000000000000 '[7,"aa",false,1]'
+	fUnit "${p}" cc 00000000000000c7 111 0700000000000000 '' cc-9.9.9 '\"core\", \"rustc-dep-of-std\"'
+	## A folder cargo locked, in a layout it doesn't know, gets a warning.
+	mkdir -p -- "${t}/target/odd/debug/build/zz-units/zz"; : > "${t}/target/odd/debug/.cargo-lock"
+	[[ "${TUKZMON_TARGET_PRUNE:-}" == 0 ]] || { fWhy "the cicd.bash runs these tests start would prune the live target folder"; return 1; }
+	out="$(bash "${cicd}/utility/target-prune.bash" "${t}/target" "${t}.lock" 2>&1)" || rc=$?
+	((rc == 0)) && [[ "${out}" == *"removed 3 unit(s)"* && "${out}" == *"warning: can't read the build layout in ${t}/target/odd/debug"* ]] || { fWhy "exit ${rc}: ${out}"; return 1; }
+	for left in "${kept[@]}"; do [[ -e "${p}/build/${left}/fingerprint/lib-${left%/*}.json" && -e "${p}/build/${left}/out/lib${left%/*}-${left#*/}.rlib" ]] || { fWhy "removed ${left}: ${out}"; return 1; }; done
+	for left in "${gone[@]}"; do [[ ! -e "${p}/build/${left}" ]] || { fWhy "kept ${left}: ${out}"; return 1; }; done
+	[[ -d "${t}/target/odd/debug/build/zz-units/zz" ]] || { fWhy "removed from the folder it can't read"; return 1; }
+	## A second run finds nothing more.
+	out="$(bash "${cicd}/utility/target-prune.bash" --dry-run "${t}/target" "${t}.lock" 2>&1)" || { fWhy "the dry run failed: ${out}"; return 1; }
+	[[ "${out}" != *"a unit"* ]] || { fWhy "a second run found more: ${out}"; return 1; }
+}
+
 failed=0
 while read -r id fn; do
 	if "${fn}"; then echo "PASS ${id} ${fn#fTest_}"; else echo "FAIL ${id} ${fn#fTest_}"; failed=1; fi
@@ -2121,3 +2178,6 @@ exit "${failed}"
 ##		- 2026-12-02: The installer refuses an old panel, glibc or library,
 ##		  takes a relative TMPDIR, and doesn't read its answer from the script
 ##		  on stdin.
+##		- 2026-12-02: An ID in backticks on a Test case row.
+##		- 2026-12-02: target-prune in cargo's newer build layout.
+##		- 2026-12-02: The installers ignore a relative XDG_DATA_HOME.

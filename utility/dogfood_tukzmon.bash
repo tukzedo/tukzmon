@@ -65,7 +65,8 @@ done
 
 ## The panel looks for user plugins in a lib dir under the data dir's prefix,
 ## with the same tail as its own lib dir. The same as dev-install.bash.
-dataHome="${XDG_DATA_HOME:-${HOME}/.local/share}"
+## The XDG spec says to ignore a relative XDG_DATA_HOME.
+dataHome="${HOME}/.local/share"; [[ "${XDG_DATA_HOME:-}" != /* ]] || dataHome="${XDG_DATA_HOME}"
 if [[ "${dataHome}" != */share ]]; then
 	fDie "XDG_DATA_HOME is '${dataHome}', and the panel doesn't read any user plugins unless it ends in /share."
 fi
@@ -115,3 +116,4 @@ fi
 ##		- 2026-11-20: Created, from dev-install.bash's install half.
 ##		- 2026-12-02: Restarts the panel only when the library or the .desktop
 ##		  file changed.
+##		- 2026-12-02: A relative XDG_DATA_HOME is ignored, as the XDG spec says.

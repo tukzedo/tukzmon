@@ -1466,7 +1466,8 @@ fTargetPrune() {
 	local -a toolchain=(); [[ -z "${want}" ]] || toolchain=("RUSTUP_TOOLCHAIN=${want}")
 	if mkdir -p -- "${probe}/src" && printf '[package]\nname = "probe"\nversion = "0.0.0"\nedition = "2021"\n\n[workspace]\n' > "${probe}/Cargo.toml" && : > "${probe}/src/lib.rs" \
 		&& (cd "${probe}" && env "${toolchain[@]}" cargo build -q --offline --target-dir "${probe}/target" > /dev/null 2>&1); then
-		hash="$(grep -oh '"rustc":[0-9]*' "${probe}"/target/debug/.fingerprint/*/*.json 2> /dev/null | head -n 1 | cut -d : -f 2 || true)"
+		## Either of cargo's 2 build layouts.
+		hash="$(grep -oh '"rustc":[0-9]*' "${probe}"/target/debug/.fingerprint/*/*.json "${probe}"/target/debug/build/*/*/fingerprint/*.json 2> /dev/null | head -n 1 | cut -d : -f 2 || true)"
 		ver="$(cd "${probe}" && env "${toolchain[@]}" rustc -V 2> /dev/null || true)"
 	fi
 	[[ -z "${hash}" ]] || keep+=(--rustc "${hash}")
@@ -1884,3 +1885,4 @@ exit 0
 ##		  and splits a long one.
 ##		- 2026-12-02: Remote sync puts back what was staged.
 ##		- 2026-12-02: Publish leaves out a file edited after the step that changed it, and takes Cargo.lock only from Build, and only while no Cargo.toml has edits.
+##		- 2026-12-02: The prune's toolchain probe reads cargo's newer build layout too.

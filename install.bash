@@ -254,6 +254,9 @@ fLddTooOld() {
 
 fShown() { if [[ "${1}" == "${HOME}"/* ]]; then echo "~${1#"${HOME}"}"; else echo "${1}"; fi; }
 
+## The XDG spec says to ignore a relative XDG_DATA_HOME, which would otherwise put the plugin under the current folder.
+fDataHome() { if [[ "${XDG_DATA_HOME:-}" == /* ]]; then echo "${XDG_DATA_HOME}"; else echo "${HOME}/.local/share"; fi; }
+
 ## Copy then rename, so a running panel keeps the old file it has open.
 fPut() {   ## fPut FILE DIR MODE
 	local name="${1##*/}"
@@ -387,7 +390,8 @@ fMain() {
 	local i=0 panelUp=0 shareDir="" libDir="" have="" want=""
 	if pgrep -x -u "$(id -u)" xfce4-panel > /dev/null 2>&1; then panelUp=1; fi
 	if [[ "${target}" == user ]]; then
-		local dataHome="${XDG_DATA_HOME:-${HOME}/.local/share}" panelLib="" libTail="" unpacked="${tmpDir}/unpacked" lib="" missing="" lddOut="" so="" ver="" needGlibc="" newer="" haveGlibc=""
+		local dataHome="" panelLib="" libTail="" unpacked="${tmpDir}/unpacked" lib="" missing="" lddOut="" so="" ver="" needGlibc="" newer="" haveGlibc=""
+		dataHome="$(fDataHome)"
 		[[ "${dataHome}" == */share ]] || fFail "XDG_DATA_HOME is '${dataHome}', and the panel doesn't read any user plugins unless it ends in /share"
 		## The panel looks for user plugins in a lib folder under the data
 		## folder's prefix, with the same tail as its own lib folder, such as
@@ -448,7 +452,7 @@ fMain() {
 		[[ -n "${pkgVer}" ]] || fFail "couldn't read the version in ${asset}"
 		[[ "${haveVer}" == "${pkgVer}" ]] || todo+=("${pkg}")
 		## For that user, the panel loads a user install ahead of the package.
-		for want in "${XDG_DATA_HOME:-${HOME}/.local/share}/xfce4/panel/plugins/tukzmon.desktop" "${HOME}"/.local/lib*/xfce4/panel/plugins/libtukzmon.so "${HOME}"/.local/lib/*/xfce4/panel/plugins/libtukzmon.so; do
+		for want in "$(fDataHome)/xfce4/panel/plugins/tukzmon.desktop" "${HOME}"/.local/lib*/xfce4/panel/plugins/libtukzmon.so "${HOME}"/.local/lib/*/xfce4/panel/plugins/libtukzmon.so; do
 			[[ ! -e "${want}" ]] || notes+=("$(fShown "${want}") is a user install, which the panel loads ahead of the package. Remove it to use the package.")
 		done
 	fi
@@ -529,3 +533,4 @@ fi
 ##		  glibc or library older than the build needs. A relative TMPDIR
 ##		  works. With the script on stdin and no terminal, it doesn't read
 ##		  its answer from the script.
+##		- 2026-12-02: A relative XDG_DATA_HOME is ignored, as the XDG spec says.

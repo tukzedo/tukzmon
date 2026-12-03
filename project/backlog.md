@@ -22,10 +22,26 @@ This is a product backlog just for pre-v1.0.0 release. After that, bugs, feature
 
 Sorted per the notes in [Template](#template).
 
+- The plugin and the settings window take a relative XDG_DATA_HOME and XDG_CONFIG_HOME
+	- ID: 2026120217460321
+	- Type: Bug
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261202-174603
+	- Opened by: t00mietum
+	- Related IDs: 2026120216575366
+	- Steps to reproduce: start the panel or `tukzmon-settings` with `XDG_CONFIG_HOME=rel` or `XDG_DATA_HOME=rel/share`.
+	- Incorrect behavior: `config::config_dir` and `keep::data_dir` in `core/` use the relative path as given, so settings and history are read and written under the process's current folder.
+	- Expected behavior: a relative value is ignored, and `~/.config` or `~/.local/share` is used, as the XDG spec says. The bash installers do this since 2026120216575366.
+	- Reproduced: No. Found by reading, while sweeping for 2026120216575366.
+	- Estimated effort: Low
+
 - The direct install takes a relative XDG_DATA_HOME, and installs under the current folder
 	- ID: 2026120216575366
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
+	- Closed reason: Done
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Low
 	- Opened: 20261202-165753
@@ -36,6 +52,19 @@ Sorted per the notes in [Template](#template).
 	- Expected behavior: it ignores a relative XDG_DATA_HOME and uses `~/.local/share`, as the XDG spec says.
 	- Reproduced: No. Found by reading, while fixing the relative TMPDIR.
 	- Estimated effort: Low
+	- Actual effort: Low
+	- Actual cause: the scripts used XDG_DATA_HOME as given, so a relative one was read from the current folder, or from the repo in `dev-install.bash`, which changes to it first.
+	- Actual fix: `install.bash` ignores a relative XDG_DATA_HOME and uses `~/.local/share`, through `fDataHome`, for the user install and for the system install's note about a user copy. `dev-install.bash` and `dogfood_tukzmon.bash` do the same.
+	- Progress log:
+		- Verified: dg3r3 failed on the old `install.bash`, which installed to `x/lib64/...` and `x/share/...` under the current folder, and passes now. dfjx7 and deqvr, each with a relative XDG_DATA_HOME run added, failed on the old `dogfood_tukzmon.bash` and `dev-install.bash` and pass now.
+	- Decisions:
+		- 20261202: A value that doesn't start with `/` is relative, and is ignored with no message, as the spec says.
+	- Swept: every read of XDG_DATA_HOME in a bash script: `install.bash` (2), `utility/dev-install.bash` and `utility/dogfood_tukzmon.bash`. The cicd and Nix scripts set it to an absolute path. `keep::data_dir` and `config::config_dir` in `core/` take a relative value too, which is 2026120217460321.
+	- Branch: dec2-2026120216575366
+	- Test case: `installer_relative_data_home` (dg3r3), and the relative XDG_DATA_HOME runs in `dogfood_installs_synced` (dfjx7) and `dev_install_copies_build` (deqvr), in `cicd/tests/guards.bash`.
+	- Acceptance signoff: Self-closed: intent clear, its tests failed before the fix and pass after.
+	- Closed: 20261202-174700
+	- Commit: 35b6096
 
 - Installer script for a direct install
 	- ID: 2026110310450005
@@ -784,7 +813,8 @@ Sorted per the notes in [Template](#template).
 - Code review 20261201 item 24: target-prune can't see the folders cargo's newer build layout makes
 	- ID: 2026120116022524
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
+	- Closed reason: Done
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Low
 	- Opened: 20261201-160225
@@ -797,11 +827,28 @@ Sorted per the notes in [Template](#template).
 	- Reproduced: Yes, 20261201, with a dry run over the real tree's folder list.
 	- Possible cause: the find in `target-prune.bash` looks only for `.fingerprint`.
 	- Estimated effort: Low
+	- Actual effort: Low
+	- Actual cause: as above. Once the newer layout was read, the crates that -Zbuild-std builds for std, such as libc 0.2.189, were judged by our Cargo.lock, so they and every unit built on them would have gone.
+	- Actual fix: `target-prune.bash` finds profile folders in both layouts, reads a unit from `build/<package>/<hash>/fingerprint`, and removes that whole folder. A crate built with the `rustc-dep-of-std` feature skips the lockfile rule. A folder with a `.cargo-lock` and neither layout gets a warning line. The toolchain probe in `fTargetPrune` in `cicd.bash` reads both layouts.
+	- Progress log:
+		- A dry run over b23's `target/` found 36 units in the newer layout's folders: 4 shcl 2.0.0 units, which Cargo.lock no longer has, and 32 built on them. Before the std rule, it also listed std's own crates, and the units built on them.
+		- Verified: the cleanup of a quick gate run on b23 then removed those 36 units, about 135 MB, in 3 folders.
+		- Verified: dg3r2 fails on the old script, which found no profile folders, and with the std rule taken out, and passes now. dfzm4 still passes.
+	- Decisions:
+		- 20261202: A crate built with the `rustc-dep-of-std` feature is part of std, at a version from the toolchain's own lockfile, so only the toolchain rule applies to it.
+		- 20261202: The warning for a folder it can't read doesn't change the exit code.
+	- Swept: the only other reader of a fingerprint folder is the probe in `fTargetPrune`, now on both layouts (grep for `fingerprint` over the bash, Python and workflow files).
+	- Branch: dec2-2026120216575366
+	- Test case: `target_prune_new_layout` (dg3r2), in `cicd/tests/guards.bash`.
+	- Acceptance signoff: Self-closed: its test failed before the fix and passes after.
+	- Closed: 20261202-174700
+	- Commit: a69ac68
 
 - Code review 20261201 item 25: The test ID check skips an ID written in backticks on a Test case row
 	- ID: 2026120116022525
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
+	- Closed reason: Done
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Low
 	- Opened: 20261201-160225
@@ -813,6 +860,19 @@ Sorted per the notes in [Template](#template).
 	- Reproduced: Yes, 20261201.
 	- Possible cause: the check drops every backticked span before it looks for IDs.
 	- Estimated effort: Low
+	- Actual effort: Low
+	- Actual cause: as above. The check drops spans in backticks since 2026111020033357, so a test name such as `narrow_gap_slide_depth` doesn't read as the ID "depth".
+	- Actual fix: a span in backticks is still dropped, unless it is one word 5 characters long, which is checked as an ID.
+	- Progress log:
+		- Verified: dezap, with rows naming `` `dek07` `` and `` `dek00` `` added, fails on the old script, which passed the unknown one, and passes now. `test-ids.bash check` passes on the tree.
+	- Decisions:
+		- 20261202: A test name in backticks that is one 5-letter word decoding to a sane time, such as `` `depth` ``, now reads as an ID. No row has one today.
+	- Swept: `fBacklog` in `test-ids.bash` is the only place that reads backlog text for IDs (grep for gsub on backticks in `cicd/`).
+	- Branch: dec2-2026120216575366
+	- Test case: `backlog_test_case_rows` (dezap), in `cicd/tests/guards.bash`.
+	- Acceptance signoff: Self-closed: its test failed before the fix and passes after.
+	- Closed: 20261202-174700
+	- Commit: 5ef8781
 
 - Code review 20261201 item 26: The GPU graph keeps an Intel GPU from going to sleep
 	- ID: 2026120116022526
