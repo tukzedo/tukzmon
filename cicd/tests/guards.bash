@@ -763,7 +763,7 @@ fTest_miri_names_stuck_test() {
 	((rc == 1)) || { fWhy "a failed test gave ${rc}"; return 1; }
 	## the Running line, 3 results and the stand-in's error line, then the time
 	(($(grep -vc '^## ' "${log}") == 5)) || { fWhy "a failed test got more lines: $(cat -- "${log}")"; return 1; }
-	[[ "$(tail -n 1 -- "${log}")" =~ ^'## m: 3 test(s), 1 Miri(s), '[0-9]+m\ [0-9]{2}s$ ]] || { fWhy "no time line last: $(cat -- "${log}")"; return 1; }
+	[[ "$(tail -n 1 -- "${log}")" =~ ^'## m: 3 test(s), 1 Miri(s), '[0-9]+m\ [0-9]{2}s,\ CPU\ [0-9]+m\ [0-9]{2}s$ ]] || { fWhy "no time line last: $(cat -- "${log}")"; return 1; }
 }
 
 ## Test ID: dfsfv
@@ -831,6 +831,67 @@ fTest_miri_list_failure() {
 		[[ -s "${d}/target-3.out" ]] || { fWhy "p3 wasn't tried after p2 failed"; exit 1; }
 	) && ok=1
 	((ok))
+}
+
+## Test ID: dg3n0
+fTest_miri_plan_by_last_times() {
+	local t="${work}/miri-plan" ok=0
+	mkdir -p -- "${t}/bin" "${t}/past"
+	## cargo lists the tests in STUB/<package>.
+	printf '#!/usr/bin/env bash\nwhile [[ "$1" != -p ]]; do shift; done\nsed "s/$/: test/" "${STUB}/$2"\n' > "${t}/bin/cargo"
+	chmod +x -- "${t}/bin/cargo"
+	printf '%s\n' a::t1 a::t2 big::b1 big::b2 big::b3 big::b4 big::b5 big::b6 tests::c1 > "${t}/core-x"
+	printf '%s\n' new::n1 new::n2 new::n3 new::n4 tests::k1 tests::k2 tests::k3 > "${t}/kn"
+	## The newest log has big in 2 parts, 500 min of CPU in all, and a and
+	## the tests in the older form with only the wall time. kn's tests and
+	## core-x's share a module name. The older log and a filtered one, newer
+	## still, would each split big another way.
+	printf '%s\n' '     Running unittests src/lib.rs (target/debug/deps/core_x-0123abcd)' '## big: 3 test(s), 1 Miri(s), 999m 00s, CPU 1000m 00s' > "${t}/past/miri_20261201-000000_first.log"
+	printf '%s\n' '     Running unittests src/lib.rs (t/build/core-x/99/out/core_x-0123abcd)' '## big: 3 test(s), 1 Miri(s), 400m 00s, CPU 250m 00s, part 1 of 2' \
+		'## a: 2 test(s), 1 Miri(s), 10m 00s' '## tests: 1 test(s), 1 Miri(s), 1m 00s' '     Running unittests src/lib.rs (t/build/kn/c0/out/kn-c03f1030)' '## tests: 3 test(s), 1 Miri(s), 300m 00s' \
+		'     Running unittests src/lib.rs (target/debug/deps/core_x-0123abcd)' '## big: 3 test(s), 1 Miri(s), 400m 00s, CPU 250m 00s, part 2 of 2' > "${t}/past/miri_20261202-000000_latest.log"
+	printf '%s\n' '## filter: big' '     Running unittests src/lib.rs (target/debug/deps/core_x-0123abcd)' '## big: 6 test(s), 1 Miri(s), 1m 00s, CPU 1m 00s' > "${t}/past/miri_20261203-000000.log"
+	(
+		eval "$(awk '/^fMiriList\(\)/, /^}/' "${cicd}/cicd.bash")"
+		fEcho_Clean() { printf '%s\n' "$*"; }
+		# shellcheck disable=2034  ## Read by fMiriList, from cicd.bash.
+		{ MIRI_TARGETS=("core-x --lib" "kn --lib"); miriEnv=(X=1); locked=(); RUST_NIGHTLY=x; MIRI_SPLIT_MINUTES=240; }
+		local d="${t}/out" n='' want=''
+		mkdir -- "${d}"
+		PATH="${t}/bin:${PATH}" STUB="${t}" fMiriList "${d}" "${t}/past" > /dev/null 2>&1 || { fWhy "failed: $(cat -- "${d}"/*.err 2> /dev/null)"; exit 1; }
+		## kn's new module has no time, so it goes first. Then big, at 500 min
+		## of CPU, as 3 Miris of every third test, kn's tests at 300 min as
+		## 2, then a, then core-x's tests.
+		want="$(printf '%s\n' '0001 kn --lib new::n1 new::n2 new::n3 new::n4' \
+			'0002 core-x --lib --part 1/3 big::b1 big::b4' '0003 core-x --lib --part 2/3 big::b2 big::b5' '0004 core-x --lib --part 3/3 big::b3 big::b6' \
+			'0005 kn --lib --part 1/2 tests::k1 tests::k3' '0006 kn --lib --part 2/2 tests::k2' '0007 core-x --lib a::t1 a::t2' '0008 core-x --lib tests::c1')"
+		[[ "$(cat -- "${d}/list")" == "${want}" ]] || { fWhy "the plan: $(cat -- "${d}/list")"; exit 1; }
+		read -r n < "${d}/count"
+		[[ "${n}" == 16 ]] || { fWhy "${n} test(s), not 16"; exit 1; }
+		## With no log, by test count, as before.
+		d="${t}/none"; mkdir -- "${d}"
+		PATH="${t}/bin:${PATH}" STUB="${t}" fMiriList "${d}" "${t}/nowhere" > /dev/null 2>&1 || { fWhy "failed with no log"; exit 1; }
+		[[ "$(head -n 2 -- "${d}/list")" == "0001 core-x --lib big::b1 big::b2 big::b3 big::b4 big::b5 big::b6"$'\n'"0002 kn --lib new::n1 new::n2 new::n3 new::n4" ]] || { fWhy "with no log: $(cat -- "${d}/list")"; exit 1; }
+	) && ok=1
+	((ok))
+}
+
+## Test ID: dg3n1
+fTest_miri_part_and_cpu_time() {
+	local dir="${work}/miri-part" log='' rc=0 cpu=''
+	mkdir -p -- "${dir}/bin"
+	## A cargo stand-in that spins for 2 s of CPU, then passes its tests.
+	printf '#!/usr/bin/env bash\nprintf "     Running unittests (x/pkg-0a1b)\\n" >&2\necho "args: $*" >&2\nend=$((SECONDS + 2)); while ((SECONDS < end)); do :; done\nfor t in "$@"; do [[ "${t}" != m::* ]] || printf "test %%s ... ok\\n" "${t}"; done\n' > "${dir}/bin/cargo"
+	chmod +x -- "${dir}/bin/cargo"
+	log="${dir}/0002.log"
+	PATH="${dir}/bin:${PATH}" NIGHTLY=x LOCKED='' MINUTES=1 bash "${cicd}/utility/miri-group.bash" "${dir}" 0002 pkg --lib --part 2/3 m::b m::e || rc=$?
+	((rc == 0)) || { fWhy "a clean part gave ${rc}: $(cat -- "${log}")"; return 1; }
+	[[ "$(tail -n 1 -- "${log}")" =~ ^'## m: 2 test(s), 1 Miri(s), '[0-9]+m\ [0-9]{2}s,\ CPU\ 0m\ ([0-9]{2})s,\ part\ 2\ of\ 3$ ]] || { fWhy "the time line: $(tail -n 1 -- "${log}")"; return 1; }
+	cpu="${BASH_REMATCH[1]#0}"
+	((cpu >= 1)) || { fWhy "the stand-in's CPU time isn't counted: $(tail -n 1 -- "${log}")"; return 1; }
+	grep -qx -- 'args: .* --exact --test-threads=1 m::b m::e' "${dir}/0002.1.err" || { fWhy "Miri was given: $(cat -- "${dir}/0002.1.err")"; return 1; }
+	rc=0; PATH="${dir}/bin:${PATH}" NIGHTLY=x LOCKED='' MINUTES=1 bash "${cicd}/utility/miri-group.bash" "${dir}" 0003 pkg --lib --part 'x[$(id)]' m::b > /dev/null 2>&1 || rc=$?
+	((rc == 2)) || { fWhy "a bad --part gave ${rc}"; return 1; }
 }
 
 ## A tree of one crate in a repo of its own, for test-ids.bash check.
@@ -1828,3 +1889,4 @@ exit "${failed}"
 ##		- 2026-11-29: Every test that makes a repo runs git without the box's config.
 ##		- 2026-12-02: The panel restarts only for a new library or .desktop file,
 ##		  and --no-dogfood.
+##		- 2026-12-02: Miri's plan by the last log's times, and a module's parts.

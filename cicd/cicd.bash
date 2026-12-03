@@ -77,7 +77,9 @@
 ##	                      go to cicd/artifacts/codeql/
 ##	  17. Miri            a leak check that takes hours, so the last of them. It
 ##	                      runs the tests under Miri on the same nightly, one
-##	                      Miri per module. TUKZMON_MIRI_FILTER=<part of a name>
+##	                      Miri per module, longest first by the last log's
+##	                      times, and a module past TUKZMON_MIRI_SPLIT_MINUTES
+##	                      split. TUKZMON_MIRI_FILTER=<part of a name>
 ##	                      runs only those. A test that stops Miri fails, and a
 ##	                      new Miri runs the rest of its module. A module past
 ##	                      TUKZMON_MIRI_MINUTES fails. The log, with each
@@ -886,13 +888,20 @@ fStepSanitizers() {
 	fEcho_Clean "sanitizers: nothing reported, and ${pics} snapshot(s) drawn"
 }
 
-## Lists the tests of each of MIRI_TARGETS into DIR/list, a line per module as
-## "NUM PKG KIND NAME...", biggest first so the longest Miris start first. The
-## test count goes into DIR/count. A target that won't build or list fails the
-## call, with its errors, once every target has had its try. fStepMiri calls
-## it, and it reads fStepMiri's miriEnv.
-fMiriList() {   ## fMiriList DIR
-	local dir="$1" sel pkg kind i=0 code bad=0
+## Lists the tests of each of MIRI_TARGETS into DIR/list, a line per Miri as
+## "NUM PKG KIND [--part I/K] NAME...", longest first, so the long ones don't
+## start late and leave one slot busy for hours at the end. A module's time is
+## from the newest log in PAST that has it, its CPU time where the log gives
+## one, since load sets the wall time. A module with no time yet goes first,
+## by test count, as every module does with no log. One that took over
+## MIRI_SPLIT_MINUTES is split into enough Miris, every Kth test each, to
+## take about that long. A filtered run's log is left out. The test count
+## goes into DIR/count. A target that won't build or list fails the call,
+## with its errors, once every target has had its try. fStepMiri calls it,
+## and it reads fStepMiri's miriEnv.
+fMiriList() {   ## fMiriList DIR [PAST]
+	local dir="$1" past="${2:-}" sel pkg kind i=0 code bad=0
+	local -a pastLogs=()
 	: > "${dir}/modules" || return 1
 	for sel in "${MIRI_TARGETS[@]}"; do
 		read -r pkg kind <<< "${sel}"
@@ -911,13 +920,45 @@ fMiriList() {   ## fMiriList DIR
 			END { for (i = 1; i <= k; i++) print count[order[i]], sel names[order[i]] }' "${dir}/target-${i}.out" >> "${dir}/modules" || return 1
 	done
 	((! bad)) || return 1
-	sort -s -k1,1nr -- "${dir}/modules" | awk '{ n += $1; $1 = sprintf("%04d", NR); print } END { print n + 0 > "/dev/stderr" }' > "${dir}/list" 2> "${dir}/count"
+	[[ -z "${past}" || ! -d "${past}" ]] || mapfile -t pastLogs < <(find "${past}" -maxdepth 1 -type f -name 'miri_*.log' | sort -r)
+	## A log names its crate only on each Miri's Running line, as a path that
+	## ends in the crate with - as _ and a hash. "tests" is a module of more
+	## than one crate, so the crate is part of the key.
+	awk -v cap="${MIRI_SPLIT_MINUTES:-240}" -v mods="${dir}/modules" '
+		function crateOf(p) { gsub(/_/, "-", p); return p }
+		function minutes(s,  a) { split(s, a, /[ms]/); return a[1] + a[2] / 60 }
+		FNR == 1 { f++; crate = "" }
+		FILENAME != mods && /^## filter/ { skipped[f] = 1; next }
+		FILENAME != mods && / Running / { crate = $NF; sub(/\)$/, "", crate); sub(/.*\//, "", crate); sub(/-[0-9a-f]+$/, "", crate); crate = crateOf(crate); next }
+		FILENAME != mods && /^## / {
+			line = substr($0, 4); i = index(line, ": "); if (!i) next
+			key = crate " " substr(line, 1, i - 1)
+			if (match(line, /CPU [0-9]+m [0-9]+s/)) t = minutes(substr(line, RSTART + 4, RLENGTH - 4))
+			else if (match(line, /[0-9]+m [0-9]+s/)) t = minutes(substr(line, RSTART, RLENGTH))
+			else next
+			took[f, key] += t; next
+		}
+		FILENAME != mods { next }
+		{
+			m = $4; if (sub(/::[^:]+$/, "", m) == 0) m = $2 " top level"
+			key = crateOf($2) " " m; known = 0
+			for (g = 1; g < f; g++) if (!(g in skipped) && ((g, key) in took)) { known = 1; t = took[g, key]; break }
+			k = 1
+			if (known && t > cap) { k = int(t / cap); if (k * cap < t) k++ }
+			if (k > $1) k = $1
+			for (p = 1; p <= k; p++) {
+				names = ""; c = 0
+				for (j = 3 + p; j <= NF; j += k) { names = names " " $j; c++ }
+				printf "%d %.3f %d %s %s%s%s\n", !known, (known ? t / k : $1), c, $2, $3, (k > 1 ? " --part " p "/" k : ""), names
+			}
+		}' "${pastLogs[@]}" "${dir}/modules" > "${dir}/plan" || return 1
+	sort -s -k1,1nr -k2,2gr -- "${dir}/plan" | awk '{ n += $3; sub(/^[^ ]+ [^ ]+ [^ ]+ /, ""); printf "%04d %s\n", NR, $0 } END { print n + 0 > "/dev/stderr" }' > "${dir}/list" 2> "${dir}/count"
 }
 
 ## Runs the tests under Miri on the same nightly, with isolation off, since
 ## the collectors and the history file read the host's files and clock. Miri
 ## runs a test binary on one core, so each module gets a Miri of its own
-## through miri-group.bash, the step's jobs at a time. A Miri per test would
+## through miri-group.bash, or a few for a long one, the step's jobs at a time. A Miri per test would
 ## parse the settings spec every time, at minutes each. A test Miri can't
 ## run, such as one that calls C, gets cfg_attr(miri, ignore) with the
 ## reason. One that slips through fails, and a new Miri runs the tests after
@@ -944,17 +985,19 @@ fStepMiri() {
 	env "${miriEnv[@]}" cargo "+${RUST_NIGHTLY}" miri setup > "${logs}/setup.log" 2>&1 || { cat -- "${logs}/setup.log"; return 1; }
 	fEcho_Clean "cargo +${RUST_NIGHTLY} miri test --no-run -j ${jobs}"
 	env -u DISPLAY -u WAYLAND_DISPLAY "${miriEnv[@]}" cargo "+${RUST_NIGHTLY}" miri test --workspace "${locked[@]}" --no-run -j "${jobs}" || return 1
-	fMiriList "${logs}" || return 1
+	fMiriList "${logs}" "${art}" || return 1
 	read -r n < "${logs}/count" || n=0
 	[[ -z "${TUKZMON_MIRI_FILTER:-}" ]] || fEcho_Clean "only the tests with '${TUKZMON_MIRI_FILTER}' in their name"
 	((n > 0)) || { fEcho_Clean "Miri found no tests"; return 1; }
-	fEcho_Clean "${n} test(s) in $(wc -l < "${logs}/list") module(s), one Miri each, ${jobs} at a time, ${MIRI_MINUTES} min at most"
+	fEcho_Clean "${n} test(s) in $(wc -l < "${logs}/modules") module(s), as $(wc -l < "${logs}/list") Miri(s), longest first by the last log, ${jobs} at a time, ${MIRI_MINUTES} min at most each"
 	env -u DISPLAY -u WAYLAND_DISPLAY -u CARGO_TERM_QUIET "${miriEnv[@]}" NIGHTLY="${RUST_NIGHTLY}" LOCKED="${locked[*]}" MINUTES="${MIRI_MINUTES}" \
 		xargs -P "${jobs}" -L 1 bash "${here}/utility/miri-group.bash" "${logs}" < "${logs}/list" || rc=1
 	## Kept, since a failure hours in is no use once the run folder is gone.
 	stamp="$(printf '%(%Y%m%d-%H%M%S)T' -1)"
 	mkdir -p -- "${art}" || return 1
-	cat -- "${logs}"/[0-9]*.log | "${here}/utility/test-ids.bash" annotate > "${art}/miri_${stamp}.log" || rc=1
+	## A filtered run's times aren't its modules' whole times, so fMiriList
+	## leaves its log out.
+	{ [[ -z "${TUKZMON_MIRI_FILTER:-}" ]] || printf '## filter: %s\n' "${TUKZMON_MIRI_FILTER}"; cat -- "${logs}"/[0-9]*.log; } | "${here}/utility/test-ids.bash" annotate > "${art}/miri_${stamp}.log" || rc=1
 	awk '
 		/^PASS / { n++; next }
 		/^ *(Running|Finished|Blocking waiting for file lock) |^running [0-9]+ tests?$|^test result: ok\.|has been running for over 60 seconds$|^## |^$/ { next }
@@ -1601,7 +1644,7 @@ fCtrStep() {   ## fCtrStep FUNCTION
 	env=(-e "TUKZMON_IN_IMAGE=${fn}" -e "TUKZMON_JOBS=${jobs}" -e "HOME=${runTmp}/home"
 		-e "TMPDIR=${runTmp}" -e "TEMP=${runTmp}" -e "TMP=${runTmp}"
 		-e "CARGO_HOME=${ctrBase}/cargo-home" -e "CARGO_TARGET_DIR=${ctrBase}/target" -e CARGO_NET_OFFLINE=true
-		-e CARGO_TERM_QUIET -e SOURCE_DATE_EPOCH -e TUKZMON_RELEASE -e TUKZMON_MIRI_FILTER -e TUKZMON_MIRI_MINUTES
+		-e CARGO_TERM_QUIET -e SOURCE_DATE_EPOCH -e TUKZMON_RELEASE -e TUKZMON_MIRI_FILTER -e TUKZMON_MIRI_MINUTES -e TUKZMON_MIRI_SPLIT_MINUTES
 		-e TUKZMON_FUZZ_SECONDS -e TUKZMON_FUZZ_SEED)
 	[[ ! -t 1 ]] || env+=(-e CARGO_TERM_COLOR=always)
 	## The content scrub is outside the repo, so Lint gets its folder too.
@@ -1799,3 +1842,5 @@ exit 0
 ##		  test box, with the arm64-box area, and a step can end as a SKIP.
 ##		- 2026-11-29: Cleanup prunes what an older toolchain or Cargo.lock built from the target folders.
 ##		- 2026-12-02: --no-dogfood.
+##		- 2026-12-02: Miri starts its modules longest first by the last log,
+##		  and splits a long one.

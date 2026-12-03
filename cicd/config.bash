@@ -111,7 +111,7 @@ LEAK_CHECKS=(
 	## CodeQL over the Rust and the C++. About 5 minutes at 8 jobs, with its
 	## own build of tukzmon-settings (2026-11-10).
 	"CodeQL|fStepCodeql|long"
-	## The tests under Miri, one Miri per module. It takes hours, which is far
+	## The tests under Miri, one Miri per module, or a few for a long one. It takes hours, which is far
 	## too long for the default run. Last, so a failure hours in doesn't keep
 	## the checks of minutes from running.
 	"Miri|fStepMiri|hours"
@@ -125,12 +125,17 @@ MIRI_TARGETS=(
 	"knobs --lib"
 	"tukzmon-settings --bins"
 )
-## A module's tests that run longer than this under Miri fail. config::tests,
+## A Miri's tests that run longer than this fail, a module's or a part's. config::tests,
 ## the longest, took 6 hours on 2026-11-05, and the whole step 6h 12m. On
 ## 2026-12-01 render::tests ran past 8 hours, with dice and history near it.
 ## Whole minutes only, as with CICD_MAX_JOBS.
 MIRI_MINUTES=720
 [[ ! "${TUKZMON_MIRI_MINUTES:-}" =~ ^[1-9][0-9]{0,3}$ ]] || MIRI_MINUTES="${TUKZMON_MIRI_MINUTES}"
+## A module that took longer than this in the last Miri log is split into
+## enough Miris that each takes about this long. Each pays the spec parse
+## again, so a short module stays whole. Whole minutes.
+MIRI_SPLIT_MINUTES=240
+[[ ! "${TUKZMON_MIRI_SPLIT_MINUTES:-}" =~ ^[1-9][0-9]{0,3}$ ]] || MIRI_SPLIT_MINUTES="${TUKZMON_MIRI_SPLIT_MINUTES}"
 ## The Miri step's log, rotated, with each module's time on its "## " lines.
 MIRI_DIR="cicd/artifacts/miri"
 ## The soak test's reports, and dhat's heap profile when it fails, rotated.
@@ -187,6 +192,7 @@ CTR_NET_STEPS=(fStepAdvisories)
 ##		  changes, then per module, at 480 minutes.
 ##		- 2026-11-06: assets/ is a docs path.
 ##		- 2026-12-01: The Miri module limit is 720 minutes.
+##		- 2026-12-02: A Miri module past MIRI_SPLIT_MINUTES last time is split.
 ##		- 2026-11-10: The demo is a heavy step.
 ##		- 2026-11-10: CodeQL, a long leak check, with its suites and suppressions.
 ##		- 2026-11-10: The Reproducible step runs in the image.

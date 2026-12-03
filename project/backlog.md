@@ -201,8 +201,9 @@ Sorted per the notes in [Template](#template).
 - Code review 20261201 item 8: Order Miri's modules by their last time, and split the longest, to cut the step by about 40%
 	- ID: 2026120116022508
 	- Type: Enhancement
-	- Status: Queued
+	- Status: Waiting on automated testing
 	- Target version: v1.0.0-beta.2
+	- Needs local test suite run?: The Miri step, by `cicd/cicd.bash --backlog-run-quick miri`, to see its parts and order in the log and the step's time against 2026-12-01's 528 minutes.
 	- Priority|Severity: High
 	- Opened: 20261201-160225
 	- Opened by: t00mietum
@@ -213,10 +214,24 @@ Sorted per the notes in [Template](#template).
 		- Log each module's CPU time on its heading line beside the wall time, since box load sets the wall time under nice 19 and idle I/O.
 	- Progress log:
 		- 20261201: from today's module times, the 8-slot schedule as run takes 528 minutes, longest first takes 456, and longest first with the 3 longest each split in 3 takes about 315. After about 220 minutes only 3 of the 8 slots are busy, so more jobs wouldn't help.
+		- `fMiriList` takes each module's time from the newest kept Miri log that has it, keyed by crate and module, and starts the longest first. A module with no time yet goes first, by test count. With no log, the order is by test count, as before.
+		- A module over `MIRI_SPLIT_MINUTES` (240) is split into enough Miris to take about that long each, every Kth test to a part. `miri-group.bash` takes `--part I/K` and puts it on the time line.
+		- The time line gives the CPU time beside the wall time, and the order uses it where a log has it.
+		- A filtered run's log starts with a `## filter:` line, and the order leaves it out.
+		- Verified: on 2026-12-01's log, the plan splits render, dice and history in 2 each and puts them first, then config. By the earlier simulation that's about 322 minutes on 8 slots, against 528.
+		- Verified: dg3n0 and dg3n1 failed on the old scripts and pass. dg3n0 failed with the CPU time ignored, with the filtered log read, with the crate left out of the key, and with the oldest log first. dexn3, dfsfv and df39n still pass, under mawk too. The quick gate's lint and test areas passed.
 	- Decisions:
 		- 20261202: High, per the user.
 		- render, dice and history have no `unsafe` of their own. Dropping them from Miri would also save time, but that's a call for the user, not part of this item.
+		- A long module is split into ceil(time / 240) parts rather than always 3. That's 2 each today, about 322 minutes against 315 for 3, with one fewer spec parse per module.
+		- Tests go to parts round-robin by name, since the log has no time per test.
+		- Each part gets the whole `MIRI_MINUTES` limit.
 	- Estimated effort: Avg
+	- Actual effort: Avg
+	- Branch: dec2-2026120116022508
+	- Commit: a53d7a6
+	- Test case: dg3n0 and dg3n1, in `cicd/tests/guards.bash`. dexn3's time line assert now ends with the CPU time (20261202).
+		- Swept: every reader of the module time lines (the step's summary awk skips them, dexn3) and of `fMiriList`'s list (`fStepMiri`, df39n).
 
 - Code review 20261201 item 2: The Publish step commits and pushes Cargo.lock edits the run didn't make, without their Cargo.toml
 	- ID: 2026120116022502
