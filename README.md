@@ -104,11 +104,13 @@ The first release is 1.0.0-beta.1. It's a beta, but it's very solid. Packages fo
 
 ### Debian, Ubuntu, Fedora
 
-Get the `.deb` or `.rpm` from the [releases page](https://github.com/tukzedo/tukzmon/releases). It needs XFCE 4.20, which is in Debian 13, Ubuntu 25.04, and Fedora 42 or later.
+Get the `.deb` or `.rpm` from the [releases page](https://github.com/tukzedo/tukzmon/releases). It needs XFCE 4.20, which is in Debian 13, Ubuntu 25.04, and Fedora 42 or later. There are `linux-x86_64` and `linux-arm64` builds.
 
 ~~~bash
-sudo apt install ./tukzmon-1.0.0-beta.1-linux-x86_64.deb    ## Debian, Ubuntu
-sudo dnf install ./tukzmon-1.0.0-beta.1-linux-x86_64.rpm    ## Fedora
+sudo apt install ./tukzmon-1.0.0-beta.2-linux-x86_64.deb    ## Debian, Ubuntu
+sudo dnf install ./tukzmon-1.0.0-beta.2-linux-x86_64.rpm    ## Fedora
+sudo apt install ./tukzmon-1.0.0-beta.2-linux-arm64.deb     ## Debian, Ubuntu on arm64
+sudo dnf install ./tukzmon-1.0.0-beta.2-linux-arm64.rpm     ## Fedora on arm64
 xfce4-panel -r
 ~~~
 
@@ -127,10 +129,10 @@ It uses sane defaults, and says what it's going to do and asks before it changes
 | Install           | Library and `tukzmon-settings`                         | Panel entry
 | :---              | :---                                                   | :---
 | User (no sudo)    | `~/.local/<lib>/xfce4/panel/plugins/`                  | `~/.local/share/xfce4/panel/plugins/tukzmon.desktop`
-| System (.deb)     | `/usr/lib/x86_64-linux-gnu/xfce4/panel/plugins/`       | `/usr/share/xfce4/panel/plugins/tukzmon.desktop`
+| System (.deb)     | `/usr/lib/<multiarch>/xfce4/panel/plugins/`            | `/usr/share/xfce4/panel/plugins/tukzmon.desktop`
 | System (.rpm)     | `/usr/lib64/xfce4/panel/plugins/`                      | `/usr/share/xfce4/panel/plugins/tukzmon.desktop`
 
-`<lib>` follows the panel's own library folder, so it's `lib/x86_64-linux-gnu` on Debian and Ubuntu, and `lib64` on Fedora. A user install goes ahead of a system one for that user.
+`<multiarch>` is `x86_64-linux-gnu` or `aarch64-linux-gnu`. `<lib>` follows the panel's own library folder, so it's `lib/<multiarch>` on Debian and Ubuntu, and `lib64` on Fedora. A user install goes ahead of a system one for that user.
 
 ### NixOS
 
