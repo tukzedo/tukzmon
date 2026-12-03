@@ -52,6 +52,7 @@
 #include <QStyle>
 #include <QStyleOptionButton>
 #include <QStyleOptionSlider>
+#include <QStyleOptionSpinBox>
 #include <QStyledItemDelegate>
 #include <QTimer>
 #include <QToolButton>
@@ -162,11 +163,21 @@ protected:
 	bool eventFilter(QObject *o, QEvent *e) override {
 		switch (e->type()) {
 		case QEvent::FocusIn:
-			if (o == field)
-				armed = static_cast<QFocusEvent *>(e)->reason() == Qt::MouseFocusReason;
+			if (o == field && static_cast<QFocusEvent *>(e)->reason() == Qt::MouseFocusReason) {
+				// the press that focused it is delivered right after this, and may be on a spin arrow or the clear button rather than the text, which the edit never sees
+				armed = true;
+				hit = false;
+				QTimer::singleShot(0, this, [this] { armed = armed && hit; });
+			}
 			break;
 		case QEvent::FocusOut:
 			if (o == field)
+				armed = false;
+			break;
+		case QEvent::MouseButtonPress:
+			if (o == edit)
+				hit = true;
+			else if (o == field)
 				armed = false;
 			break;
 		case QEvent::MouseButtonRelease:
@@ -192,6 +203,7 @@ private:
 	QWidget *field;
 	QLineEdit *edit;
 	bool armed = false;
+	bool hit = false;
 };
 
 // The wheel over a slider, number box or dropdown scrolls the page it's on,
@@ -777,6 +789,15 @@ protected:
 // Qt sends a change event for a tip set to what it was, and lays the grid
 // out again for a height set to what it was, and a refresh sets most to
 // what they were.
+// Plain text, since a theme name or a path can have a tag in it, which Qt's auto format would draw rather than show as typed.
+QMessageBox::StandardButton showBox(QWidget *parent, QMessageBox::Icon icon, const QString &title, const QString &text, QMessageBox::StandardButtons buttons = QMessageBox::Ok, QMessageBox::StandardButton byDefault = QMessageBox::NoButton) {
+	QMessageBox box(icon, title, text, buttons, parent);
+	box.setTextFormat(Qt::PlainText);
+	if (byDefault != QMessageBox::NoButton)
+		box.setDefaultButton(byDefault);
+	return QMessageBox::StandardButton(box.exec());
+}
+
 void setTip(QWidget *w, const QString &tip) {
 	if (w->toolTip() != tip)
 		w->setToolTip(tip);
@@ -1383,12 +1404,12 @@ public:
 
 	// Neither can be undone, so No is the default (style guide, Message boxes).
 	bool askDelete(const QString &name) {
-		return QMessageBox::question(this, "Delete theme", QString("Delete the theme %1?").arg(name),
+		return showBox(this, QMessageBox::Question, "Delete theme", QString("Delete the theme %1?").arg(name),
 				   QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes;
 	}
 
 	bool askReset() {
-		return QMessageBox::question(this, "Reset history",
+		return showBox(this, QMessageBox::Question, "Reset history",
 				   "This deletes the saved history of every panel item, including ones that "
 				   "aren't on screen, whether Keep across restarts is on or off.\n\nReset history?",
 				   QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes;
@@ -1529,6 +1550,25 @@ public:
 			if (r->control && !r->control->isEnabled() && !(r->lineLabel && r->lineLabel->isEnabled()))
 				ids.push_back(r->id());
 		return ids;
+	}
+
+	// "id|tip" for each tip in a grayed row that doesn't start with why
+	std::vector<std::string> greyedTipsWithoutWhy() const {
+		std::vector<std::string> out;
+		for (const auto &r : rows) {
+			if (!r->control || r->control->isEnabled())
+				continue;
+			const QString why = qs(row_state(d, r->info.id).why);
+			QList<QWidget *> ws{r->control};
+			ws += r->control->findChildren<QWidget *>();
+			for (QWidget *w : {static_cast<QWidget *>(r->label), static_cast<QWidget *>(r->lineLabel)})
+				if (w)
+					ws += w;
+			for (QWidget *w : ws)
+				if (!w->toolTip().isEmpty() && (why.isEmpty() || !w->toolTip().startsWith(why)))
+					out.push_back(r->id() + "|" + w->toolTip().toStdString());
+		}
+		return out;
 	}
 
 	// the graph list row or Colors section `w` sits in, or ""
@@ -2753,7 +2793,7 @@ private:
 	// The title says what didn't happen, and `unchanged` adds the line that
 	// says nothing did (style guide, Message boxes).
 	void failed(const QString &title, const QString &why, bool unchanged) {
-		QMessageBox::warning(this, title, unchanged ? why + "\n\nNothing was changed." : why);
+		showBox(this, QMessageBox::Warning, title, unchanged ? why + "\n\nNothing was changed." : why);
 	}
 
 	void refresh() {
@@ -2838,6 +2878,9 @@ private:
 				setTip(r.line, tip);
 			}
 			// a style sheet costs a restyle, and most refreshes change no color
+			// fixed but for why it's grayed, which starts every tip in the row
+			if (r.chip)
+				setTip(r.chip, st.why.empty() ? QString("Pick a color.") : qs(st.why) + "\n\nPick a color.");
 			if (r.chip && text != r.chipColor) {
 				r.chipColor = text;
 				r.chip->setStyleSheet(QString("background-color: %1; border: 1px solid palette(mid);").arg(text));
@@ -3050,13 +3093,14 @@ int shownUntilClosed(Window &w) {
 	return 0;
 }
 
+void unreadable(const QString &text) { showBox(nullptr, QMessageBox::Critical, "Settings can't be read", text + "\n\nNothing was changed."); }
+
 } // namespace
 
 void say_unreadable(rust::Str text) {
 	const App app;
 	QApplication::setApplicationName("tukzmon-settings");
-	QMessageBox::critical(nullptr, "Settings can't be read",
-		QString::fromUtf8(text.data(), int(text.size())) + "\n\nNothing was changed.");
+	unreadable(QString::fromUtf8(text.data(), int(text.size())));
 }
 
 std::int32_t run_dialog(Dialog &d, rust::Str snapshot) {
@@ -3105,6 +3149,15 @@ rust::Vec<rust::String> greyed_rows(Dialog &d) {
 	for (auto &id : w.greyed())
 		ids.push_back(rust::String(id));
 	return ids;
+}
+
+rust::Vec<rust::String> greyed_tips_without_why(Dialog &d) {
+	const App app("offscreen");
+	const Window w(d);
+	rust::Vec<rust::String> out;
+	for (auto &line : w.greyedTipsWithoutWhy())
+		out.push_back(rust::String(line));
+	return out;
 }
 
 rust::Vec<std::int32_t> graph_list_places(Dialog &d) {
@@ -3653,6 +3706,72 @@ rust::Vec<rust::String> click_selects(Dialog &d) {
 	return out;
 }
 
+// A press that focuses a field off its text, on a spin arrow or the clear
+// button, then a click in the text, which places the caret.
+rust::Vec<rust::String> click_aside_selects(Dialog &d) {
+	const App app("offscreen");
+	Window w(d);
+	openSized(w);
+	w.show();
+	w.activateWindow();
+	tukzmon::App::processEvents();
+	rust::Vec<rust::String> out;
+	const std::vector<std::pair<const char *, QWidget *>> fields{{"search", w.searchBox()}, {"number", w.firstBox(true)}};
+	for (const auto &[name, field] : fields) {
+		for (int i = 0; field && !field->isVisible() && i < w.tabCount(); i++) {
+			w.select(i);
+			tukzmon::App::processEvents();
+		}
+		auto *edit = field ? qobject_cast<QLineEdit *>(field) : nullptr;
+		if (field && !edit)
+			edit = field->findChild<QLineEdit *>();
+		if (!edit || !field->isVisible())
+			continue;
+		auto mouse = [](QWidget *to, QEvent::Type type, QPoint at, Qt::MouseButtons held) {
+			QMouseEvent e(type, QPointF(at), QPointF(to->mapToGlobal(at)), Qt::LeftButton, held, Qt::NoModifier);
+			QApplication::sendEvent(to, &e);
+		};
+		auto click = [&mouse](QWidget *to, QPoint at) {
+			mouse(to, QEvent::MouseButtonPress, at, Qt::LeftButton);
+			mouse(to, QEvent::MouseButtonRelease, at, Qt::NoButton);
+		};
+		QString aside = "none";
+		if (edit->text().size() < 3)
+			edit->setText(edit->text() + "123");
+		w.pageList()->setFocus(Qt::OtherFocusReason);
+		tukzmon::App::processEvents();
+		// as a press does it, before the press itself
+		field->setFocus(Qt::MouseFocusReason);
+		if (auto *spin = qobject_cast<QAbstractSpinBox *>(field)) {
+			QStyleOptionSpinBox opt;
+			opt.initFrom(spin);
+			opt.subControls = QStyle::SC_All;
+			opt.buttonSymbols = spin->buttonSymbols();
+			opt.frame = spin->hasFrame();
+			opt.stepEnabled = QAbstractSpinBox::StepUpEnabled | QAbstractSpinBox::StepDownEnabled;
+			auto *dbl = qobject_cast<QDoubleSpinBox *>(spin);
+			const bool atTop = dbl && dbl->value() >= dbl->maximum();
+			const QRect arrow = spin->style()->subControlRect(QStyle::CC_SpinBox, &opt, atTop ? QStyle::SC_SpinBoxDown : QStyle::SC_SpinBoxUp, spin);
+			const QString was = spin->text();
+			click(spin, arrow.center());
+			aside = spin->text() != was ? "stepped" : "missed";
+		} else if (auto *clear = edit->findChild<QToolButton *>(); clear && clear->isVisible()) {
+			click(clear, clear->rect().center());
+			aside = edit->text().isEmpty() ? "cleared" : "missed";
+			tukzmon::App::processEvents();
+			for (const char c : {'c', 'p', 'u'})
+				press(edit, Qt::Key_A + (c - 'a'), QString(c));
+		}
+		tukzmon::App::processEvents();
+		click(edit, edit->rect().center());
+		tukzmon::App::processEvents();
+		const bool all = edit->hasSelectedText() && edit->selectedText() == edit->text();
+		out.push_back(rust::String(QString("%1 %2 all %3").arg(name, aside).arg(int(all)).toStdString()));
+		w.searchBox()->clear();
+	}
+	return out;
+}
+
 rust::Vec<rust::String> control_names(Dialog &d) {
 	const App app("offscreen");
 	Window w(d);
@@ -3901,6 +4020,39 @@ rust::Vec<rust::String> question_defaults(Dialog &d) {
 	const bool deleted = w.askDelete("Mine");
 	const bool reset = w.askReset();
 	out.push_back(rust::String(std::string("yes ") + (deleted ? "1" : "0") + (reset ? "1" : "0")));
+	return out;
+}
+
+// every box that names what was typed, with the name as a tag
+rust::Vec<rust::String> boxes_as_typed(Dialog &d) {
+	const App app("offscreen");
+	Window w(d);
+	const QString name = "<u>Mine</u>";
+	rust::Vec<rust::String> out;
+	int asked = 0;
+	QTimer answer;
+	QObject::connect(&answer, &QTimer::timeout, [&out, &asked, &name] {
+		QWidget *top = QApplication::activeModalWidget();
+		if (!top || !top->isVisible())
+			return;
+		if (auto *box = qobject_cast<QMessageBox *>(top)) {
+			out.push_back(rust::String(QString("%1|%2|%3").arg(box->windowTitle()).arg(int(box->textFormat())).arg(box->text()).toStdString()));
+			(box->button(QMessageBox::No) ? box->button(QMessageBox::No) : box->button(QMessageBox::Ok))->click();
+		} else if (auto *ask = qobject_cast<QInputDialog *>(top)) {
+			// the name that's taken, then Cancel on the ask that comes back
+			if (asked++ % 2 == 0) {
+				ask->setTextValue(name);
+				ask->accept();
+			} else {
+				ask->reject();
+			}
+		}
+	});
+	answer.start(10);
+	save_theme_as(d, name.toStdString());
+	w.askDelete(name);
+	w.askThemeName(false);
+	unreadable("/tmp/<b>x</b>.shcl: Permission denied");
 	return out;
 }
 

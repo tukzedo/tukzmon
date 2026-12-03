@@ -375,7 +375,7 @@ Sorted per the notes in [Template](#template).
 - Code review 20261201 item 6: A click in a number box that has the focus selects all of it, after its arrows or the search box's clear button were used
 	- ID: 2026120116022506
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Avg
 	- Opened: 20261201-160225
@@ -388,11 +388,21 @@ Sorted per the notes in [Template](#template).
 	- Possible cause: `SelectOnClick` arms on a focus-in by mouse and disarms only on a press in the line edit. The arrow press goes to the spin box and the clear press to a child button, so it stays armed until the next click in the text.
 	- Sweep: every number box and the picker's 5 boxes for the arrows, and the search box for the clear button. The hex and text boxes have no children.
 	- Estimated effort: Low
+	- Actual effort: Low
+	- Actual cause: as the possible cause says.
+	- Actual fix: `SelectOnClick` in `settings/src/qt.cpp` stays armed after a focus-in by mouse only when that same press reaches the line edit. A press on the box itself, such as on an arrow, disarms it at once.
+	- Branch: dec2-2026120116022506
+	- Commit: `820a8c7`, and its test hook lint fix in `a00be28`
+	- Test case: `bridge::tests::click_after_arrow_places_caret` (dg3px). It failed with the fix taken out, with the search box and Width px both selecting all, and passes with it. dfxv2 still passes.
+		- Swept: every `SelectOnClick::on` call (the picker's hex and 5 boxes, the search box, every number box, every text and hex box). They share the one class, so the fix covers each.
+	- Closed reason: Done
+	- Acceptance signoff: Self-closed: its test failed before the fix and passes after.
+	- Closed: 20261202-170505
 
 - Code review 20261201 item 9: 13 width tips on the Graphs tab show `it\'s` with the backslash
 	- ID: 2026120116022509
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Low
 	- Opened: 20261201-160225
@@ -405,6 +415,16 @@ Sorted per the notes in [Template](#template).
 	- Possible cause: in a double-quoted shcl string, `\'` keeps its backslash.
 	- Sweep: only these 13 rows, by grep of every `.shcl` file. A spec test that refuses a backslash in labels and tips, beside `no_comma_splits` (debhh), would keep it from coming back.
 	- Estimated effort: Low
+	- Actual effort: Low
+	- Actual cause: as the possible cause says.
+	- Actual fix: the 13 tips in `core/src/settings.shcl` say "it's".
+	- Branch: dec2-2026120116022506
+	- Commit: `ca3a5fb`
+	- Test case: `config::tests::no_escapes_kept` (dg3pw), which refuses a backslash in any tab label, row label, tip, option label or alias in the spec. It failed on `cpu_width` before the fix and passes after.
+		- Swept: every tracked `.shcl` file has no other backslash.
+	- Closed reason: Done
+	- Acceptance signoff: Self-closed: mechanical.
+	- Closed: 20261202-170505
 
 - Code review 20261201 item 10: Blur radius values above 2 at scale 2 all draw the same, so the radius isn't in logical pixels
 	- ID: 2026120116022510
@@ -512,7 +532,7 @@ Sorted per the notes in [Template](#template).
 - Code review 20261201 item 15: Theme names and paths in message boxes are read as rich text
 	- ID: 2026120116022515
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Low
 	- Opened: 20261201-160225
@@ -525,11 +545,21 @@ Sorted per the notes in [Template](#template).
 	- Possible cause: QMessageBox's text format is auto, so a tag before the first line break makes it rich text. Theme names refuse only control characters.
 	- Sweep: `askDelete`, `failed` and `say_unreadable` in `qt.cpp`. Row tips come from the spec only.
 	- Estimated effort: Low
+	- Actual effort: Low
+	- Actual cause: as the possible cause says.
+	- Actual fix: every message box in `qt.cpp` goes through `showBox`, which sets plain text. `askReset` uses it too, though its text is fixed.
+	- Branch: dec2-2026120116022506
+	- Commit: `1ad42d4`, and its test hook lint fix in `a00be28`
+	- Test case: `bridge::tests::boxes_show_names_as_typed` (dg3py). It shows the Delete question, the taken-name failure and the unreadable-settings box with a tag in the name, and checks each is plain text with the name as typed. It failed with auto text on all 3, and passes with the fix. der2v and df3as still pass.
+		- Swept: every `QMessageBox` in `qt.cpp`. The rest are in test hooks.
+	- Closed reason: Done
+	- Acceptance signoff: Self-closed: its test failed before the fix and passes after.
+	- Closed: 20261202-170505
 
 - Code review 20261201 item 16: A greyed color chip's tip says "Pick a color." rather than why it's greyed
 	- ID: 2026120116022516
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Low
 	- Opened: 20261201-160225
@@ -543,6 +573,16 @@ Sorted per the notes in [Template](#template).
 	- Possible cause: `refresh()` never updates the chip's tip.
 	- Sweep: the chip is the only control in a row with a fixed tip.
 	- Estimated effort: Low
+	- Actual effort: Low
+	- Actual cause: as the possible cause says.
+	- Actual fix: `refresh()` sets the chip's tip to why the row is grayed, a blank line, then "Pick a color.", and back to "Pick a color." once it isn't. The why comes from `RowState.why`, which `Dialog::state` fills where it starts the row's tip.
+	- Branch: dec2-2026120116022506
+	- Commit: `a00be28`
+	- Test case: `bridge::tests::greyed_tips_start_with_why` (dg3pz), which turns every switch off and checks each tip in every grayed row starts with why. It failed on the Border, Top and Bottom chips with the fix taken out, and passes with it.
+		- Swept: every widget with a tip in a grayed row, by that test. Only the 3 chips were off.
+	- Closed reason: Done
+	- Acceptance signoff: Self-closed: its test failed before the fix and passes after.
+	- Closed: 20261202-170505
 
 - Code review 20261201 item 17: style-guide_ux.md disagrees with the window on its keys
 	- ID: 2026120116022517

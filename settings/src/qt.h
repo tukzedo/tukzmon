@@ -11,6 +11,7 @@ std::int32_t run_dialog(Dialog &d, rust::Str snapshot);
 void say_unreadable(rust::Str text);
 // builds the window off screen and says which rows it greys, for the tests
 rust::Vec<rust::String> greyed_rows(Dialog &d);
+rust::Vec<rust::String> greyed_tips_without_why(Dialog &d);
 rust::Vec<std::int32_t> graph_list_places(Dialog &d);
 struct TabShown;
 rust::Vec<TabShown> tabs_shown(Dialog &d);
@@ -31,6 +32,8 @@ rust::Vec<rust::String> list_head_tips(Dialog &d);
 rust::Vec<bool> apply_while_typing(Dialog &d, bool number);
 rust::Vec<bool> teardown_while_typing(Dialog &d);
 rust::Vec<rust::String> click_selects(Dialog &d);
+rust::Vec<rust::String> click_aside_selects(Dialog &d);
+rust::Vec<rust::String> boxes_as_typed(Dialog &d);
 rust::Vec<rust::String> control_names(Dialog &d);
 rust::Vec<rust::String> page_shades(Dialog &d, bool dark);
 rust::Vec<rust::String> button_gaps(Dialog &d);

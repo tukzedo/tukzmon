@@ -38,6 +38,8 @@ pub struct RowState {
 	pub counts: bool,
 	/// The flyover text.
 	pub tip: String,
+	/// Why it's grayed, which starts `tip`, or empty while it isn't.
+	pub why: String,
 	/// What a dropdown shows, with " *" on a theme that has changes on top.
 	pub choice: String,
 	/// The theme chooser's keys and labels, which change as themes are saved.
@@ -591,8 +593,9 @@ impl Dialog {
 		if id == config::CALM_REMOTE {
 			tip.push_str(if remote { "\n\nThis is a remote desktop session." } else { "\n\nThis isn't a remote desktop session." });
 		}
-		if let Some(why) = setting.and_then(|s| self.greyed_why(s, calmed)) {
-			tip = if tip.is_empty() { why } else { format!("{why}\n\n{tip}") };
+		let why = setting.and_then(|s| self.greyed_why(s, calmed)).unwrap_or_default();
+		if !why.is_empty() {
+			tip = if tip.is_empty() { why.clone() } else { format!("{why}\n\n{tip}") };
 		}
 		let on = v.as_bool();
 		RowState {
@@ -606,6 +609,7 @@ impl Dialog {
 			can_reset: self.model.can_reset(id, &NoEnv),
 			counts: !calmed && self.model.counts(id, &NoEnv),
 			tip,
+			why,
 			choice: match setting {
 				Some(s) if s.control == Control::Dropdown => self.model.shown_choice(id, &NoEnv),
 				_ => String::new(),

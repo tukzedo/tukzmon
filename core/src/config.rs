@@ -1165,6 +1165,23 @@ mod tests {
 		}
 	}
 
+	// Test ID: dg3pw
+	#[test]
+	fn no_escapes_kept() {
+		// in a double-quoted shcl string `\'` keeps its backslash
+		let spec = spec();
+		let mut texts: Vec<(&str, &str)> = spec.tabs.iter().map(|t| ("tab", t.label.as_str())).collect();
+		for s in &spec.settings {
+			texts.extend([(s.id.as_str(), s.label.as_str()), (s.id.as_str(), s.tip.as_str())]);
+			texts.extend(s.options.iter().map(|(_, l)| (s.id.as_str(), l.as_str())));
+			texts.extend(aliases(&s.id).iter().map(|a| (s.id.as_str(), a.as_str())));
+		}
+		assert!(texts.len() > 500, "{}", texts.len());
+		for (id, text) in texts {
+			assert!(!text.contains('\\'), "{id}: {text}");
+		}
+	}
+
 	// Test ID: debhj
 	#[test]
 	fn multiload_default_colors() {
