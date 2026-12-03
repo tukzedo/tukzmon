@@ -961,7 +961,7 @@ mod tests {
 	struct Dir(PathBuf);
 	impl Drop for Dir {
 		fn drop(&mut self) {
-			// The folder is this test's own, named by pid and test, so a test may write any name in it.
+			// The folder is this test's own, inside the run's folder, so a test may write any name in it.
 			let _ = std::fs::remove_dir_all(&self.0);
 		}
 	}
@@ -1027,7 +1027,7 @@ mod tests {
 	}
 
 	fn scratch(name: &str) -> Dir {
-		let base = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_{name}", std::process::id()));
+		let base = crate::test_dir(&format!("dialog_{name}"));
 		std::fs::create_dir_all(&base).unwrap();
 		Dir(base)
 	}

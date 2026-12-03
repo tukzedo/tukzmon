@@ -37,7 +37,7 @@ impl Value {
 	/// A number as a float, or 0 for anything else.
 	pub fn as_f64(&self) -> f64 {
 		match self {
-			Value::Int(i) => *i as f64,
+			Value::Int(i) => int_f64(*i),
 			Value::Float(f) => *f,
 			Value::Bool(_) | Value::Text(_) => 0.0,
 		}
@@ -88,7 +88,7 @@ pub enum Control {
 	None,
 }
 
-/// What a setting holds.
+/// The kind of value a setting has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
 	/// On or off.
@@ -154,7 +154,7 @@ pub struct Setting {
 	pub tab: usize,
 	/// What its row shows.
 	pub control: Control,
-	/// What it holds.
+	/// The kind of value it has.
 	pub kind: Kind,
 	/// Where it's stored in its file.
 	pub path: String,
@@ -310,6 +310,11 @@ impl Spec {
 		// not finished, or settings moved since
 		self.settings.iter().find(|s| s.id == id)
 	}
+	/// A spec a program builds itself, with nothing worked out yet. Pass it
+	/// through [`Spec::finish`] before use, as [`Spec::parse`] does.
+	pub fn new(tabs: Vec<Tab>, settings: Vec<Setting>, groups: Vec<Group>) -> Spec {
+		Spec { tabs, settings, groups, index: HashMap::new() }
+	}
 	fn at(&self, id: &str) -> &Setting {
 		// ids come from the spec itself, checked at parse time
 		self.get(id).unwrap_or_else(|| panic!("no setting {id}"))
@@ -347,7 +352,7 @@ impl Spec {
 	///
 	/// # Errors
 	///
-	/// Every mistake in it, not only the first.
+	/// Every mistake found in it, as a list.
 	pub fn parse(text: &str) -> Result<Spec, Vec<String>> {
 		Spec::from_doc(&shcl::Document::parse(text))
 	}
@@ -357,7 +362,7 @@ impl Spec {
 	///
 	/// # Errors
 	///
-	/// Every mistake in it, not only the first.
+	/// Every mistake found in it, as a list.
 	pub fn from_doc(doc: &shcl::Document) -> Result<Spec, Vec<String>> {
 		let mut errs: Vec<String> = doc.diagnostics().iter().filter(|d| d.severity == shcl::Severity::Error).map(|d| format!("line {}: {}", d.line, d.message)).collect();
 		let mut spec = Spec::default();
@@ -432,6 +437,7 @@ impl Spec {
 		}
 	}
 
+	#[allow(clippy::too_many_lines, reason = "one short check after another")]
 	fn check_links(&self) -> Vec<String> {
 		let mut errs = Vec::new();
 		// the index keeps the first of an id, so a second would never be read
@@ -646,14 +652,16 @@ impl Spec {
 			(Kind::Int, Value::Int(_) | Value::Float(_)) => {
 				let x = v.as_f64().round();
 				in_range(x)?;
-				Ok(Value::Int(x as i64))
+				#[allow(clippy::cast_possible_truncation, reason = "whole, and inside the setting's range")]
+				let whole = x as i64;
+				Ok(Value::Int(whole))
 			}
 			(Kind::Float, Value::Int(_) | Value::Float(_)) => {
 				in_range(v.as_f64())?;
 				Ok(Value::Float(v.as_f64()))
 			}
 			(Kind::Color, Value::Text(t)) if is_color(t) => Ok(Value::Text(t.to_ascii_lowercase())),
-			// a choice is matched without case, and stored as the spec spells it
+			// a choice is matched without case, and stored as the spec writes it
 			(Kind::Choice, Value::Text(t)) => {
 				let chooser = self.chooser_of(&s.id);
 				let word = t.trim();
@@ -756,12 +764,39 @@ fn read_setting(doc: &shcl::Document, id: &str, tabs: &[Tab]) -> Result<Setting,
 		Some(from) => Rule::State(from.to_string()),
 		None => Rule::Named(r),
 	});
-	Ok(Setting { id: id.to_string(), label: text("label"), tab, control, kind, path: text("path"), store, default, min, max, scale, detents, options, tip: text("tip"), indent: at("indent").and_then(|p| doc.get_int(&p).ok()).map_or(Indent::FromRelations, |n| Indent::Steps(n.clamp(0, 8) as u8)), gate: opt("gate"), auto: opt("auto"), rule, group: opt("group"), list: kind == Kind::Text && at("list").and_then(|p| doc.get_bool(&p).ok()).unwrap_or(false) })
+	Ok(Setting {
+		id: id.to_string(),
+		label: text("label"),
+		tab,
+		control,
+		kind,
+		path: text("path"),
+		store,
+		default,
+		min,
+		max,
+		scale,
+		detents,
+		options,
+		tip: text("tip"),
+		indent: at("indent").and_then(|p| doc.get_int(&p).ok()).map_or(Indent::FromRelations, |n| Indent::Steps(u8::try_from(n.clamp(0, 8)).unwrap_or(8))),
+		gate: opt("gate"),
+		auto: opt("auto"),
+		rule,
+		group: opt("group"),
+		list: kind == Kind::Text && at("list").and_then(|p| doc.get_bool(&p).ok()).unwrap_or(false),
+	})
 }
 
 // shcl keeps ints and floats apart, but a spec author shouldn't have to.
 fn number(doc: &shcl::Document, path: &str) -> Option<f64> {
-	doc.get_float(path).ok().or_else(|| doc.get_int(path).ok().map(|i| i as f64))
+	doc.get_float(path).ok().or_else(|| doc.get_int(path).ok().map(int_f64))
+}
+
+// No setting comes near 2^53, past which a float drops an int's low digits.
+#[allow(clippy::cast_precision_loss, reason = "settings are far below 2^53")]
+fn int_f64(i: i64) -> f64 {
+	i as f64
 }
 
 fn numbers(doc: &shcl::Document, path: &str) -> Vec<f64> {
@@ -769,7 +804,7 @@ fn numbers(doc: &shcl::Document, path: &str) -> Vec<f64> {
 		return v;
 	}
 	if let Ok(v) = doc.get_int_array(path) {
-		return v.into_iter().map(|i| i as f64).collect();
+		return v.into_iter().map(int_f64).collect();
 	}
 	// a mixed list, like 0.8, 2
 	doc.get_string_array(path).unwrap_or_default().iter().filter_map(|s| s.trim().parse().ok()).collect()
@@ -819,7 +854,12 @@ fn read_group(doc: &shcl::Document, id: &str, settings: &[Setting]) -> Result<Gr
 				errs.push(format!("preset {key}: no value for {m}"));
 			}
 		}
-		presets.push(Preset { label: doc.get_string(&p("label")).unwrap_or_else(|_| key.clone()), temporary: doc.get_bool(&p("temporary")).unwrap_or(false), key, values });
+		presets.push(Preset {
+			label: doc.get_string(&p("label")).unwrap_or_else(|_| key.clone()),
+			temporary: doc.get_bool(&p("temporary")).unwrap_or(false),
+			key,
+			values,
+		});
 	}
 	if from_program && !presets.is_empty() {
 		errs.push(format!("group {id}: presets given, but they're from the program"));
@@ -827,7 +867,14 @@ fn read_group(doc: &shcl::Document, id: &str, settings: &[Setting]) -> Result<Gr
 	if !errs.is_empty() {
 		return Err(errs);
 	}
-	Ok(Group { id: id.to_string(), chooser: doc.get_string(&at("chooser")).unwrap_or_default(), noun: doc.get_string(&at("noun")).unwrap_or_else(|_| "preset".into()), custom: doc.get_string(&at("custom")).ok(), presets: if from_program { Presets::FromProgram } else { Presets::Listed(presets) }, members })
+	Ok(Group {
+		id: id.to_string(),
+		chooser: doc.get_string(&at("chooser")).unwrap_or_default(),
+		noun: doc.get_string(&at("noun")).unwrap_or_else(|_| "preset".into()),
+		custom: doc.get_string(&at("custom")).ok(),
+		presets: if from_program { Presets::FromProgram } else { Presets::Listed(presets) },
+		members,
+	})
 }
 
 impl Setting {
@@ -875,13 +922,17 @@ pub trait Env {
 	fn preset(&self, _group: &str, _key: &str) -> Option<Preset> {
 		None
 	}
-	/// [`Env::preset`], shared. Each member's value reads its group's whole preset, so a refresh that builds one per call costs the square of the members. [`PresetCache`] builds each once.
+	/// [`Env::preset`], shared. Each member's value reads its group's whole
+	/// preset, so a refresh that builds one per call costs the square of the
+	/// members. [`PresetCache`] builds each once.
 	fn preset_shared(&self, group: &str, key: &str) -> Option<Arc<Preset>> {
 		self.preset(group, key).map(Arc::new)
 	}
 }
 
-/// An [`Env`] that builds each of the program's presets once, for a run of calls that read many members, such as a window's refresh. The program's presets can change between runs, so make a new one for each.
+/// An [`Env`] that builds each of the program's presets once, for a run of
+/// calls that read many members, such as a window's refresh. The program's
+/// presets can change between runs, so make a new one for each.
 pub struct PresetCache<'a> {
 	env: &'a dyn Env,
 	// few groups and keys, so a list
@@ -1148,7 +1199,7 @@ impl Model {
 		}
 	}
 
-	/// Hold a value for this run, over everything else. Nothing is stored, and a
+	/// Keeps a value for this run, over everything else. Nothing is stored, and a
 	/// change on screen takes its place.
 	pub fn hold(&mut self, id: &str, v: &Value) {
 		if let Some(v) = self.spec.get(id).and_then(|s| self.spec.valid(s, v).ok()) {
@@ -1468,7 +1519,10 @@ impl Model {
 		self.values.changed_on.remove(group);
 	}
 
-	// The mark goes with the group's last change. A save writes no mark without a change, so one kept here would differ from the file, and a merge that compares stores would take the file's copy for no change (2026120116022501). Any member counts, since a temporary preset hides changes that are still kept.
+	// The mark goes with the group's last change. A save writes no mark without
+	// a change, so one kept here would differ from the file, and a merge that
+	// compares stores would take the file's copy for no change. Any member
+	// counts, since a temporary preset hides changes that are still kept.
 	fn unmark_if_unchanged(&mut self, group: &str) {
 		let members = self.spec.group(group).map_or(&[][..], |g| g.members.as_slice());
 		if !members.iter().any(|m| self.values.changes.contains_key(m)) {

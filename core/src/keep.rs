@@ -208,7 +208,7 @@ mod tests {
 	use super::*;
 
 	fn scratch(name: &str) -> PathBuf {
-		let dir = std::env::temp_dir().join(format!("test_tukzmon_keep_{}_{name}", std::process::id()));
+		let dir = crate::test_dir(&format!("keep_{name}"));
 		std::fs::create_dir_all(&dir).unwrap();
 		dir
 	}

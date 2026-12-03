@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright © 2026 t00mietum (CryptogID: ปʬϝღถɔ4რఠΔթะ9ƾǝu)
 
+use std::path::Path;
+
+#[allow(dead_code, reason = "build.rs uses part of it")]
+mod buildnum {
+	include!("../toolkit/src/buildnum.rs");
+}
+
 fn main() {
 	built();
 	#[cfg(feature = "qt")]
@@ -11,58 +18,25 @@ fn main() {
 // number. SOURCE_DATE_EPOCH overrides it, and a changed tree or one outside git
 // uses the build time.
 fn built() {
-	let secs = std::env::var("SOURCE_DATE_EPOCH").ok().and_then(|s| s.parse::<u64>().ok()).or_else(commit_time).unwrap_or_else(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()));
+	let here = Path::new(".");
+	let secs = buildnum::env_u64("SOURCE_DATE_EPOCH").or_else(commit_time).unwrap_or_else(buildnum::clock_unix);
 	let release = std::env::var("TUKZMON_RELEASE").is_ok_and(|v| v == "1");
-	println!("cargo:rustc-env=TUKZMON_BUILT_MIN={}", secs.saturating_sub(946_684_800) / 60);
+	println!("cargo:rustc-env=TUKZMON_BUILT_MIN={}", buildnum::build_minutes(secs));
 	println!("cargo:rustc-env=TUKZMON_RELEASE={}", u8::from(release));
 	println!("cargo:rerun-if-env-changed=SOURCE_DATE_EPOCH");
 	println!("cargo:rerun-if-env-changed=TUKZMON_RELEASE");
-	for watched in ["src", "../core", "../knobs", "../Cargo.toml", "../Cargo.lock"] {
+	for watched in ["src", "../core", "../knobs", "../toolkit", "../Cargo.toml", "../Cargo.lock"] {
 		println!("cargo:rerun-if-changed={watched}");
 	}
-	// A commit or a checkout moves these. Cargo reruns the script on every build while a watched path is missing, and packed-refs or a loose branch ref often is, so a missing one is watched through the folder it would appear in.
-	for name in ["HEAD", "packed-refs"] {
-		if let Some(p) = git(&["rev-parse", "--path-format=absolute", "--git-path", name]) {
-			watch_git_path(&p);
-		}
-	}
-	if let Some(r) = git(&["symbolic-ref", "-q", "HEAD"]).and_then(|r| git(&["rev-parse", "--path-format=absolute", "--git-path", &r])) {
-		watch_git_path(&r);
-	}
-}
-
-// The path if it's there, or else the nearest folder above it inside the git dir, which a commit or a gc changes by adding or removing it. Never the git dir itself, since cargo would scan all of objects.
-fn watch_git_path(path: &str) {
-	let path = std::path::Path::new(path);
-	let Some(top) = git(&["rev-parse", "--path-format=absolute", "--git-common-dir"]) else {
-		return;
-	};
-	let top = std::path::Path::new(&top);
-	let mut at = Some(path);
-	while let Some(p) = at {
-		if p == top || !p.starts_with(top) {
-			return;
-		}
-		if p.exists() {
-			println!("cargo:rerun-if-changed={}", p.display());
-			return;
-		}
-		at = p.parent();
-	}
+	// The git watch moved to the kit.
+	buildnum::rerun_on_head(here);
 }
 
 // HEAD's commit time, or None when the program's sources differ from it.
 fn commit_time() -> Option<u64> {
-	let changed = git(&["--no-optional-locks", "status", "--porcelain", "--", ".", "../core", "../knobs", "../Cargo.toml", "../Cargo.lock"])?;
-	if !changed.is_empty() {
-		return None;
-	}
-	git(&["log", "-1", "--format=%ct", "HEAD"])?.parse().ok()
-}
-
-fn git(args: &[&str]) -> Option<String> {
-	let out = std::process::Command::new("git").args(args).output().ok()?;
-	out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+	let here = Path::new(".");
+	let clean = buildnum::tree_is_clean(here, &[".", "../core", "../knobs", "../toolkit", "../Cargo.toml", "../Cargo.lock"])?;
+	if clean { buildnum::head_commit_unix(here) } else { None }
 }
 
 #[cfg(feature = "qt")]
