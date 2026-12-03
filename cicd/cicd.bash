@@ -103,11 +103,12 @@
 ##	                      the synced exec folder for dogfood_tukzmon on other
 ##	                      boxes
 ##	  22. Publish         commit the tracked files this run changed, such as
-##	                      a format fix or assets/demo.gif, then sync again and
-##	                      push. A file that was already edited before the step
-##	                      that changed it is left out, since it may be someone
-##	                      else's work. Only the default run, --quick and --long
-##	                      publish
+##	                      a format fix, assets/demo.gif or Cargo.lock, then
+##	                      sync again and push. A file edited before the step
+##	                      that changed it, or after, is left out, since it may
+##	                      be someone else's work. So is Cargo.lock while a
+##	                      Cargo.toml has edits. Only the default run, --quick
+##	                      and --long publish
 ##	  A step that's off isn't counted, and the first section says why it's off.
 ##	  A run whose options leave no check on fails, with exit 2.
 ##	  Cleanup comes last, on failure and Ctrl+C too.
@@ -460,7 +461,7 @@ fi
 ## is off in it, and every command that can fail needs || return 1.
 
 fStepSync() {
-	local branch='' upstream='' out='' ahead=0 behind=0 dirty=0 ok=0
+	local branch='' upstream='' out='' popOut='' ahead=0 behind=0 dirty=0 ok=0
 	branch="$(git symbolic-ref --quiet --short HEAD || true)"
 	upstream="$(git rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' 2> /dev/null || true)"
 	if [[ -z "${branch}" ]]; then fEcho_Clean "WARNING: detached HEAD, so there's nothing to sync"; return 0; fi
@@ -483,10 +484,16 @@ fStepSync() {
 	if ((ahead)); then
 		if out="$(git merge --no-ff --no-edit --quiet "${upstream}" 2>&1)"; then ok=1; else git merge --abort > /dev/null 2>&1 || true; fi
 	elif git merge --ff-only --quiet "${upstream}"; then ok=1; fi
-	## git keeps the entry when a pop conflicts.
-	if ((dirty)) && ! git stash pop --quiet; then
-		fEcho_Clean "the local changes conflict with ${upstream}, but they're safe in the stash. Resolve the conflict, then run 'git stash drop'"
-		return 1
+	## --index puts back what was staged. It refuses, touching nothing, when upstream moved the staged lines, and then a plain pop brings the edits back unstaged. git keeps the entry when a pop conflicts.
+	if ((dirty)); then
+		if popOut="$(git stash pop --index --quiet 2>&1)"; then :
+		elif git diff --quiet && git diff --cached --quiet && [[ -z "$(git ls-files --others --exclude-standard)" ]] && git stash pop --quiet; then
+			fEcho_Clean "WARNING: upstream changed lines near what was staged, so those edits are back in the tree but no longer staged"
+		else
+			[[ -z "${popOut}" ]] || fEcho_Clean "${popOut}"
+			fEcho_Clean "the local changes conflict with ${upstream}, but they're safe in the stash. Resolve the conflict, then run 'git stash drop'"
+			return 1
+		fi
 	fi
 	if ((! ok && ahead)); then
 		[[ -z "${out}" ]] || fEcho_Clean "${out}"
@@ -1258,52 +1265,79 @@ fStepDogfood() {
 	"${here}/utility/dogfood-sync.bash" "${hostTarget}/release" || return 1
 }
 
-## What each step may change that the publish step commits. Format rewrites
-## the sources, Demo the gif, and a build without --locked Cargo.lock.
+## What each step may change that the publish step commits. Format rewrites the sources and Demo the gif. Build is the run's first cargo build, so it's the one that brings Cargo.lock in line with the manifests, and a later step that changes it is building on a manifest edited since.
 fPublishPaths() {   ## fPublishPaths FUNCTION
 	case "$1" in
 		fStepFormat) printf '%s\n' '*.rs' '*.cpp' '*.h' '*.py' ;;
-		fStepDemo)   printf '%s\n' assets/demo.gif Cargo.lock ;;
-		fStepSync|fStepPublish) ;;
-		*)           printf '%s\n' Cargo.lock ;;
+		fStepBuild)  printf '%s\n' Cargo.lock ;;
+		fStepDemo)   printf '%s\n' assets/demo.gif ;;
 	esac
 }
 
-## Runs the command, then puts in runChanged the tracked files under the
-## pathspecs that it changed and that matched HEAD before it ran. A file
-## edited before can be another session's work, so it's never taken.
+## Puts in the SUMS array the blob hash of each tracked path in the PATHS array, or - for one that's gone.
+fBlobSums() {   ## fBlobSums SUMS PATHS
+	local -n sums_fbs="$1" paths_fbs="$2"
+	local -a present=() at=() hashes=()
+	local i=0 j=0
+	sums_fbs=()
+	for i in "${!paths_fbs[@]}"; do
+		sums_fbs[i]="-"
+		[[ ! -f "${root}/${paths_fbs[i]}" ]] || { present+=("${paths_fbs[i]}"); at+=("${i}"); }
+	done
+	((${#present[@]})) || return 0
+	mapfile -t hashes < <(git -C "${root}" hash-object -- "${present[@]}")
+	wait "$!" || return 1
+	((${#hashes[@]} == ${#present[@]})) || return 1
+	for j in "${!at[@]}"; do sums_fbs[at[j]]="${hashes[j]}"; done
+}
+
+## Runs the command, then puts in runChanged each tracked file under the pathspecs that it changed, with the hash of what it left there. A file counts only when it matched HEAD before the step, or still had the bytes an earlier step of the run left. Anything else was edited by someone else, so it's never taken. Neither is Cargo.lock while a Cargo.toml has edits, since the lock then goes with a manifest Publish doesn't commit.
 declare -A runChanged=()
 fRunChanged() {   ## fRunChanged PATHSPEC... -- COMMAND...
-	local -a specs=() list=()
+	local -a specs=() list=() sums=()
 	local -A before=()
-	local f='' rc=0
+	local rc=0 i=0 manifests=''
 	while (($#)) && [[ "$1" != -- ]]; do specs+=("$1"); shift; done
 	shift
 	((${#specs[@]})) || { "$@"; return; }
 	## A failed list would count someone else's edits as the run's, so it stops the step.
 	mapfile -d '' list < <(git -C "${root}" diff -z --name-only HEAD -- "${specs[@]}")
 	wait "$!" || { fEcho_Clean "git couldn't list the edits before the step"; return 1; }
-	for f in "${list[@]}"; do before["${f}"]=1; done
+	fBlobSums sums list || { fEcho_Clean "git couldn't hash the edits before the step"; return 1; }
+	for i in "${!list[@]}"; do [[ "${runChanged["${list[i]}"]:-}" == "${sums[i]}" ]] || before["${list[i]}"]=1; done
+	manifests="$(git -C "${root}" diff --name-only HEAD -- ':(glob)**/Cargo.toml')" || { fEcho_Clean "git couldn't list the Cargo.toml edits before the step"; return 1; }
 	"$@" || rc=$?
 	mapfile -d '' list < <(git -C "${root}" diff -z --name-only HEAD -- "${specs[@]}")
 	wait "$!" || { fEcho_Clean "git couldn't list the edits after the step"; return 1; }
-	for f in "${list[@]}"; do [[ -n "${before["${f}"]:-}" ]] || runChanged["${f}"]=1; done
+	fBlobSums sums list || { fEcho_Clean "git couldn't hash the edits after the step"; return 1; }
+	for i in "${!list[@]}"; do [[ -n "${before["${list[i]}"]:-}" ]] || runChanged["${list[i]}"]="${sums[i]}"; done
+	if [[ -n "${runChanged[Cargo.lock]:-}" ]]; then
+		[[ -n "${manifests}" ]] || manifests="$(git -C "${root}" diff --name-only HEAD -- ':(glob)**/Cargo.toml')" || { fEcho_Clean "git couldn't list the Cargo.toml edits after the step"; return 1; }
+		if [[ -n "${manifests}" ]]; then
+			unset 'runChanged[Cargo.lock]'
+			fEcho_Clean "Publish leaves out Cargo.lock, since a manifest has edits that aren't committed: $(printf '%s' "${manifests}" | tr '\n' ' ')"
+		fi
+	fi
 	return "${rc}"
 }
 
-## Commits only runChanged, then syncs, so the push doesn't race upstream, and
-## pushes. --only leaves anything else that's staged as it was.
+## Commits only the files in runChanged that still have the bytes the run left there, then syncs, so the push doesn't race upstream, and pushes. --only leaves anything else that's staged as it was.
 fStepPublish() {
-	local upstream='' out='' ahead=0 behind=0
-	local -a files=()
+	local upstream='' out='' ahead=0 behind=0 i=0
+	local -a list=() sums=() files=()
 	if ((${#runChanged[@]})); then
-		mapfile -d '' files < <(git -C "${root}" diff -z --name-only HEAD -- "${!runChanged[@]}")
+		mapfile -d '' list < <(git -C "${root}" --literal-pathspecs diff -z --name-only HEAD -- "${!runChanged[@]}")
 		wait "$!" || { fEcho_Clean "git couldn't list what the run changed"; return 1; }
+		fBlobSums sums list || { fEcho_Clean "git couldn't hash what the run changed"; return 1; }
+		for i in "${!list[@]}"; do
+			if [[ "${sums[i]}" == "${runChanged["${list[i]}"]}" ]]; then files+=("${list[i]}")
+			else fEcho_Clean "left out ${list[i]}, since it was edited after the step that changed it"; fi
+		done
 	fi
 	if ((${#files[@]})); then
 		mapfile -t files < <(printf '%s\n' "${files[@]}" | LC_ALL=C sort)
 		fEcho_Clean "commit \"${publishMsg}\": ${files[*]}"
-		git -C "${root}" commit --quiet --only -m "${publishMsg}" -- "${files[@]}" || return 1
+		git -C "${root}" --literal-pathspecs commit --quiet --only -m "${publishMsg}" -- "${files[@]}" || return 1
 	else
 		fEcho_Clean "this run changed nothing to commit"
 	fi
@@ -1844,3 +1878,5 @@ exit 0
 ##		- 2026-12-02: --no-dogfood.
 ##		- 2026-12-02: Miri starts its modules longest first by the last log,
 ##		  and splits a long one.
+##		- 2026-12-02: Remote sync puts back what was staged.
+##		- 2026-12-02: Publish leaves out a file edited after the step that changed it, and takes Cargo.lock only from Build, and only while no Cargo.toml has edits.

@@ -1686,7 +1686,7 @@ fTest_publish_takes_run_files() {
 	mkdir -p -- "${t}"
 	(
 		fGitAlone || exit 1
-		for fn in fStepSync fRunChanged fStepPublish; do eval "$(awk "/^${fn}\\(\\)/, /^}/" "${cicd}/cicd.bash")"; done
+		for fn in fBlobSums fStepSync fRunChanged fStepPublish; do eval "$(awk "/^${fn}\\(\\)/, /^}/" "${cicd}/cicd.bash")"; done
 		declare -A runChanged=()
 		fGitRemote() { git "$@"; }
 		fEcho_Clean() { printf '%s\n' "$*"; }
@@ -1711,6 +1711,87 @@ fTest_publish_takes_run_files() {
 		runChanged=(); head="$(git rev-parse HEAD)"
 		out="$(fStepPublish 2>&1)" || { fWhy "an empty publish failed: ${out}"; exit 1; }
 		[[ "$(git rev-parse HEAD)" == "${head}" && "${out}" == *"changed nothing"* && "${out}" == *"nothing to push"* ]] || { fWhy "an empty publish: ${out}"; exit 1; }
+	) && ok=1
+	((ok))
+}
+
+## Test ID: dg3nc
+fTest_publish_takes_only_what_the_run_wrote() {
+	local t="${work}/publish-bytes" ok=0
+	mkdir -p -- "${t}"
+	(
+		fGitAlone || exit 1
+		for fn in fPublishPaths fBlobSums fStepSync fRunChanged fStepPublish; do eval "$(awk "/^${fn}\\(\\)/, /^}/" "${cicd}/cicd.bash")"; done
+		declare -A runChanged=()
+		fGitRemote() { git "$@"; }
+		fEcho_Clean() { printf '%s\n' "$*"; }
+		fNow() { echo now; }
+		fCommit() { printf '%s\n' "$2" > "$1" && git add -- "$1" && git commit --quiet -m "$1"; }
+		fFormat() { echo fmt >> early.rs && echo fmt >> twice.rs; }
+		fAgain() { echo again >> twice.rs; }
+		fResolve() { echo resolved >> Cargo.lock; }
+		#  shellcheck disable=2034  ## 'appears unused.' The eval'd fStepPublish reads publishMsg and runChanged.
+		local out='' fn='' n=0 root="${t}/a" publishMsg="cicd run"
+		## Only Format, Build and Demo write files the repo keeps, and only Build is the run's first resolve of Cargo.lock.
+		while read -r fn; do
+			n=$((n + 1)); out="$(fPublishPaths "${fn}" | xargs)"
+			case "${fn}" in
+				fStepBuild) [[ "${out}" == Cargo.lock ]] || { fWhy "${fn} gives '${out}'"; exit 1; } ;;
+				fStepFormat|fStepDemo) [[ -n "${out}" && "${out}" != *Cargo.lock* ]] || { fWhy "${fn} gives '${out}'"; exit 1; } ;;
+				*) [[ -z "${out}" ]] || { fWhy "${fn} gives '${out}'"; exit 1; } ;;
+			esac
+		done < <(sed -n 's/^\(fStep[A-Za-z0-9_]*\)().*/\1/p' "${cicd}/cicd.bash")
+		((n >= 15)) || { fWhy "found only ${n} steps"; exit 1; }
+		git init --quiet -b dev "${root}" && cd "${root}" && fCommit Cargo.toml 1 && fCommit Cargo.lock 1 && fCommit early.rs 1 && fCommit twice.rs 1 \
+			&& git clone --quiet --bare . "${t}/up.git" && git remote add origin "${t}/up.git" && git fetch --quiet origin \
+			&& git branch --quiet -u origin/dev || { fWhy "setup failed"; exit 1; }
+		## Format fixes 2 files, someone types into one of them, and a later step changes the other again.
+		fRunChanged '*.rs' -- fFormat > /dev/null || { fWhy "Format failed"; exit 1; }
+		echo typed >> early.rs
+		fRunChanged '*.rs' -- fAgain > /dev/null || { fWhy "the later step failed"; exit 1; }
+		## A Cargo.toml edit from before the run, which the build resolves the lock against.
+		echo dep >> Cargo.toml
+		fRunChanged Cargo.lock -- fResolve > "${t}/lock.txt" || { fWhy "the build failed"; exit 1; }
+		[[ -z "${runChanged[Cargo.lock]:-}" && "$(< "${t}/lock.txt")" == *"leaves out Cargo.lock"*"Cargo.toml"* ]] || { fWhy "took the lock with its manifest edited: $(< "${t}/lock.txt")"; exit 1; }
+		out="$(fStepPublish 2>&1)" || { fWhy "publish failed: ${out}"; exit 1; }
+		[[ "$(git show --name-only --format= HEAD)" == twice.rs && "$(git show HEAD:twice.rs | xargs)" == "1 fmt again" ]] || { fWhy "committed $(git show --name-only --format=%s HEAD | xargs): ${out}"; exit 1; }
+		[[ "${out}" == *"left out early.rs"* && "$(git -C "${t}/up.git" rev-parse dev)" == "$(git rev-parse HEAD)" ]] || { fWhy "publish said: ${out}"; exit 1; }
+		[[ "$(git diff --name-only HEAD | xargs)" == "Cargo.lock Cargo.toml early.rs" && "$(xargs < early.rs)" == "1 fmt typed" ]] || { fWhy "the other edits: $(git status --short | xargs)"; exit 1; }
+		## Once the manifest is committed, the lock Build resolves is the run's.
+		git add -- Cargo.toml && git commit --quiet -m dep && git show HEAD:Cargo.lock > Cargo.lock || { fWhy "couldn't commit the manifest"; exit 1; }
+		runChanged=()
+		fRunChanged Cargo.lock -- fResolve > /dev/null || { fWhy "the second build failed"; exit 1; }
+		out="$(fStepPublish 2>&1)" || { fWhy "the second publish failed: ${out}"; exit 1; }
+		[[ "$(git show --name-only --format= HEAD)" == Cargo.lock ]] || { fWhy "the lock wasn't committed: ${out}"; exit 1; }
+	) && ok=1
+	((ok))
+}
+
+## Test ID: dg3nd
+fTest_sync_keeps_what_was_staged() {
+	local t="${work}/sync-index" ok=0
+	mkdir -p -- "${t}"
+	(
+		fGitAlone || exit 1
+		eval "$(awk '/^fStepSync\(\)/, /^}/' "${cicd}/cicd.bash")"
+		fGitRemote() { git "$@"; }
+		fEcho_Clean() { printf '%s\n' "$*"; }
+		fNow() { echo now; }
+		fCommit() { printf '%b' "$2" > "$1" && git add -- "$1" && git commit --quiet -m "$1"; }
+		local out=''
+		git init --quiet -b dev "${t}/a" && cd "${t}/a" && fCommit f '1\n2\n3\n4\n5\n' && fCommit g 'g\n' && git clone --quiet --bare . "${t}/up.git" \
+			&& git remote add origin "${t}/up.git" && git fetch --quiet origin && git branch --quiet -u origin/dev \
+			&& git clone --quiet "${t}/up.git" "${t}/b" && fCommit u 'up\n' && git push --quiet origin dev || { fWhy "setup failed"; exit 1; }
+		## A staged edit with an unstaged one on top, and a new file, while upstream is ahead.
+		cd "${t}/b" && echo staged >> g && git add -- g && echo unstaged >> g && echo wip > new.txt || exit 1
+		out="$(fStepSync 2>&1)" || { fWhy "the sync failed: ${out}"; exit 1; }
+		[[ "${out}" == *"fast-forwarded 1"* && -f u && -z "$(git stash list)" ]] || { fWhy "no fast-forward: ${out}"; exit 1; }
+		[[ "$(git diff --cached --name-only | xargs)" == g && "$(git show :g | xargs)" == "g staged" && "$(xargs < g)" == "g staged unstaged" && -f new.txt ]] || { fWhy "the index after: $(git status --short | xargs)"; exit 1; }
+		## Upstream changes a line near a staged one, so the index can't go back as it was. The edits come back unstaged, with a warning.
+		git add -- g && git commit --quiet -m g && git push --quiet origin dev && cd "${t}/a" && git pull --quiet --ff-only && fCommit f '1\n2\nU\n4\n5\n' && git push --quiet origin dev || { fWhy "setup 2 failed"; exit 1; }
+		cd "${t}/b" && printf 'S\n2\n3\n4\n5\n' > f && git add -- f || exit 1
+		out="$(fStepSync 2>&1)" || { fWhy "the second sync failed: ${out}"; exit 1; }
+		[[ "${out}" == *"no longer staged"* && -z "$(git stash list)" && -z "$(git diff --cached --name-only)" && "$(xargs < f)" == "S 2 U 4 5" ]] || { fWhy "the second sync: ${out}: $(git status --short | xargs)"; exit 1; }
 	) && ok=1
 	((ok))
 }
@@ -1890,3 +1971,5 @@ exit "${failed}"
 ##		- 2026-12-02: The panel restarts only for a new library or .desktop file,
 ##		  and --no-dogfood.
 ##		- 2026-12-02: Miri's plan by the last log's times, and a module's parts.
+##		- 2026-12-02: Remote sync keeps what was staged.
+##		- 2026-12-02: Publish takes only the bytes the run wrote, and Cargo.lock only from Build with no manifest edits.

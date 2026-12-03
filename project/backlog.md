@@ -236,7 +236,8 @@ Sorted per the notes in [Template](#template).
 - Code review 20261201 item 2: The Publish step commits and pushes Cargo.lock edits the run didn't make, without their Cargo.toml
 	- ID: 2026120116022502
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
+	- Closed reason: Done
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Avg
 	- Opened: 20261201-160225
@@ -249,12 +250,26 @@ Sorted per the notes in [Template](#template).
 	- Reproduced: Yes, 20261201, both cases, on a copy of the repo with the step's functions.
 	- Possible cause: `fPublishPaths` gives `Cargo.lock` to every step by its default arm, including Miri, Nix, the arm64 box, Profiler and Dogfood, which never write it. A file counts as the run's when it matched HEAD before the step and differs after, and the commit takes the working tree as it is at Publish.
 	- Sweep: the default arm reaches 15 step functions.
+	- Actual cause: as above. A file counted as the run's by whether it matched HEAD before the step, with no record of what the step wrote, and no check on the manifests.
+	- Actual fix: only Build, the run's first cargo build, may claim `Cargo.lock`, and not while a `Cargo.toml` has edits that aren't committed. Each step records the blob hash of what it wrote, and Publish leaves out any file that no longer has those bytes, with a line saying so. A later step may change a file the run already changed, while it still has the run's bytes.
+	- Progress log:
+		- Verified: dg3nc failed on the old code (Lint gave `Cargo.lock`), and passes now. It failed with each part taken out on its own: the hash check at Publish, the manifest check, and the check that a file an earlier step changed is still the run's. dfz63 still passes. The quick gate's format, lint and test areas passed.
+	- Decisions:
+		- Demo no longer claims `Cargo.lock`, since Build resolved it earlier in the same run.
+		- Publish compares hashes, then commits the tree with `--only`. An edit made after the hash check and before the commit still goes in. Committing the recorded blobs through a separate index would close that, but skips the commit hooks, so it wasn't done.
+		- A `Cargo.toml` with edits before or after Build keeps the lock out of Publish, even if that edit is committed before Publish runs.
 	- Estimated effort: Avg
+	- Test case: `publish_takes_only_what_the_run_wrote` (dg3nc), in `cicd/tests/guards.bash`. It checks every `fStep` function in `cicd.bash`: only Build gives `Cargo.lock`, and only Format, Build and Demo give any path.
+		- Swept: the 15 step functions the default arm reached, by that check over every `fStep` function, so a new step gets nothing to publish until it's named.
+	- Branch: dec2-2026120116022502
+	- Acceptance signoff: Self-closed: intent clear, test fails before and passes after.
+	- Closed: 20261202-162341
 
 - Code review 20261201 item 3: Remote sync unstages whatever was staged
 	- ID: 2026120116022503
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
+	- Closed reason: Done
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Avg
 	- Opened: 20261201-160225
@@ -266,7 +281,18 @@ Sorted per the notes in [Template](#template).
 	- Reproduced: Yes, 20261201, on a scratch repo.
 	- Possible cause: `git stash pop` without `--index` in `fStepSync`, which runs in every run that's behind upstream, and again inside Publish.
 	- Sweep: no other stash in the pipeline, by grep.
+	- Actual cause: as above. The pop put the edits back in the tree but not in the index.
+	- Actual fix: `fStepSync` pops with `--index`. When upstream changed lines near a staged edit, git can't put the index back and touches nothing, so a plain pop brings the edits back unstaged, with a warning.
+	- Progress log:
+		- Verified: dg3nd failed on the old `fStepSync` ("the index after: M g ?? new.txt") and passes now. It failed with the plain-pop fallback taken out. dfz1s still passes. The quick gate's format, lint and test areas passed.
+	- Decisions:
+		- When `--index` can't apply, the edits come back unstaged with a warning rather than the run stopping, since nothing is lost and a plain pop was the old behavior.
 	- Estimated effort: Low
+	- Test case: `sync_keeps_what_was_staged` (dg3nd), in `cicd/tests/guards.bash`.
+		- Swept: `git stash` appears only in `fStepSync` in `cicd/`, `utility/` and the hooks, by grep. Publish calls the same function.
+	- Branch: dec2-2026120116022502
+	- Acceptance signoff: Self-closed: intent clear, test fails before and passes after.
+	- Closed: 20261202-162330
 
 - Code review 20261201 item 4: The arm64 box step installs an old arm64 package when this run built none
 	- ID: 2026120116022504
