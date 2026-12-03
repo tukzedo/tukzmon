@@ -467,7 +467,13 @@ mod tests {
 		}
 	}
 
-	// a stand-in for RustDesk's connection manager on display :76, with no
+	// A display no other run of these tests uses, and one beside it that no run uses at all. Builds of one commit share the binary's name, so a fixed display let one run's stand-ins count in another's look.
+	fn own_display() -> (u32, u32) {
+		let d = 100_000 + 2 * std::process::id();
+		(d, d + 1)
+	}
+
+	// a stand-in for RustDesk's connection manager on this run's own display, with no
 	// connection on any remote desktop port, as for a peer by ID
 	// Test ID: dfh2z
 	#[test]
@@ -482,12 +488,13 @@ mod tests {
 			return;
 		}
 		let exe = std::env::current_exe().unwrap();
+		let (display, unused) = own_display();
 		let mut child = Command::new(exe)
 			// as `rustdesk --cm`, since libtest would refuse it as an option
 			.arg0("--cm")
 			.args(["--exact", "remote::tests::stand_in_rustdesk_cm_seen", "--test-threads=1"])
 			.env(CHILD, "1")
-			.env("DISPLAY", ":76")
+			.env("DISPLAY", format!(":{display}"))
 			.stdin(Stdio::piped())
 			.stdout(Stdio::null())
 			.spawn()
@@ -506,17 +513,31 @@ mod tests {
 		let names = [(name.trim_end(), Sign::RustDeskCm)];
 		let t0 = Instant::now();
 		let mut probe = Probe::default();
-		let seen = probe.viewed(76, &names, t0);
+		let seen = probe.viewed(display, &names, t0);
 		// the TCP counters may not have moved since
-		let again = probe.viewed(76, &names, t0 + CHECK_EVERY);
-		let elsewhere = Probe::default().viewed(75, &names, t0);
+		let again = probe.viewed(display, &names, t0 + CHECK_EVERY);
+		let elsewhere = Probe::default().viewed(unused, &names, t0);
 		drop(child.stdin.take());
 		child.wait().unwrap();
-		let after = probe.viewed(76, &names, t0 + CHECK_EVERY * 2);
+		let after = probe.viewed(display, &names, t0 + CHECK_EVERY * 2);
 		assert!(seen);
 		assert!(again);
 		assert!(!elsewhere);
 		assert!(!after);
+	}
+
+	// copies of the test binary at once, as when 2 checkouts of one commit run the tests, each running the stand-in tests
+	// Test ID: dg3rz
+	#[test]
+	#[cfg_attr(miri, ignore)]
+	fn stand_ins_pass_side_by_side() {
+		use std::process::{Command, Stdio};
+		let exe = std::env::current_exe().unwrap();
+		for name in ["remote::tests::stand_in_rustdesk_cm_seen", "remote::tests::stand_in_vnc_viewer_seen"] {
+			let runs: Vec<_> = (0..6).map(|_| Command::new(&exe).args(["--exact", name, "--test-threads=1"]).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap()).collect();
+			let failed = runs.into_iter().map(|mut c| c.wait().unwrap()).filter(|s| !s.success()).count();
+			assert_eq!(failed, 0, "{name}: {failed} of 6 failed side by side");
+		}
 	}
 
 	// Test ID: dfjwf
@@ -614,7 +635,7 @@ mod tests {
 		assert!(!viewed_by(74, &[], &after));
 	}
 
-	// a stand-in for x11vnc: a copy of this test binary on display :77,
+	// a stand-in for x11vnc: a copy of this test binary on this run's own display,
 	// holding both ends of a connection on a VNC port
 	// Test ID: df3p7
 	#[test]
@@ -644,7 +665,8 @@ mod tests {
 			return;
 		}
 		let exe = std::env::current_exe().unwrap();
-		let mut child = Command::new(exe).args(["--exact", "remote::tests::stand_in_vnc_viewer_seen", "--nocapture", "--test-threads=1"]).env(CHILD, "1").env("DISPLAY", ":77").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+		let (display, unused) = own_display();
+		let mut child = Command::new(exe).args(["--exact", "remote::tests::stand_in_vnc_viewer_seen", "--nocapture", "--test-threads=1"]).env(CHILD, "1").env("DISPLAY", format!(":{display}")).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
 		let mut out = BufReader::new(child.stdout.take().unwrap());
 		let mut line = String::new();
 		while out.read_line(&mut line).unwrap() > 0 && !line.contains("ready") {
@@ -654,14 +676,14 @@ mod tests {
 		let names = [(name.trim_end(), Sign::Holds)];
 		let mut probe = Probe::default();
 		let t0 = Instant::now();
-		let seen = probe.viewed(77, &names, t0);
-		let elsewhere = probe.viewed(78, &names, t0);
+		let seen = probe.viewed(display, &names, t0);
+		let elsewhere = probe.viewed(unused, &names, t0);
 		drop(child.stdin.take());
 		child.wait().unwrap();
 		assert!(line.contains("ready"), "no free VNC port in 5990 to 5999");
 		assert!(seen);
 		assert!(!elsewhere);
-		assert!(!Probe::default().viewed(77, &[("no-such-sharer", Sign::Holds)], t0));
+		assert!(!Probe::default().viewed(display, &[("no-such-sharer", Sign::Holds)], t0));
 	}
 
 	// Test ID: df4gs

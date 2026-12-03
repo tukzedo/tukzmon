@@ -22,6 +22,22 @@ This is a product backlog just for pre-v1.0.0 release. After that, bugs, feature
 
 Sorted per the notes in [Template](#template).
 
+- Test dg3n1 fails on a loaded box, since its stand-in spins for 2 s of wall time rather than CPU time
+	- ID: 2026120218205495
+	- Type: Bug
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261202-182054
+	- Opened by:
+	- Related IDs: 2026120116022508
+	- Steps to reproduce: run the quick gate's test area at a load near or over the core count.
+	- Incorrect behavior: dg3n1 fails with "the stand-in's CPU time isn't counted", and the time line reads CPU 0m 00s.
+	- Expected behavior: it passes at any load.
+	- Reproduced: 20261202, once in the quick gate at a load of about 50 on 32 cores. A rerun of guards.bash alone at the same load passed.
+	- Possible cause: the stand-in cargo spins until `SECONDS` moves 2 on, so under nice 19 on a busy box it can get less than 1 s of CPU, which the assert wants.
+	- Estimated effort: Low
+
 - The plugin and the settings window take a relative XDG_DATA_HOME and XDG_CONFIG_HOME
 	- ID: 2026120217460321
 	- Type: Bug
@@ -472,7 +488,7 @@ Sorted per the notes in [Template](#template).
 - Code review 20261201 item 10: Blur radius values above 2 at scale 2 all draw the same, so the radius isn't in logical pixels
 	- ID: 2026120116022510
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Low
 	- Opened: 20261201-160225
@@ -486,6 +502,18 @@ Sorted per the notes in [Template](#template).
 	- Possible cause: `MOST_BLUR` caps the radius after it's multiplied by the scale (`render.rs`, `blur_taps`).
 	- Sweep: no other cap applies after the scale, by grep for `scale` in border, hover line and tiles.
 	- Estimated effort: Low
+	- Closed reason: Done
+	- Actual cause: `blur_taps` capped the radius at `MOST_BLUR` after the scale multiplied it, so the cap was in device pixels.
+	- Actual fix: `blur_taps` takes the logical radius and the scale, caps the logical radius, then scales it. `MOST_BLUR` is 4 logical pixels, the top of the setting's range.
+	- Actual effort: Low
+	- Verified: dg3rx failed with the old cap order, at scale 2 with 2 and 2.5 drawing the same, and passes after. dfh88, dfh89 and dfxrt pass unchanged. The quick gate's format, build, lint and cargo tests passed, and its pipeline tests passed on a rerun after an unrelated dg3n1 failure, filed as 2026120218205495.
+	- Decisions: dg3rx is skipped under Miri, since its 28 draws are slow there and dfh89 runs the same blur code. A radius past the top of the range draws as the top does, as before.
+	- Swept: the other caps that use the scale, the border's and the hover edge's in `lib.rs`, `render.rs` and `graphs.rs`, are fits to the widget's size rather than caps on a setting.
+	- Test case: `render::tests::blur_radius_is_logical_at_every_scale` (dg3rx), at scales 1 to 3 over 0 to 4 in steps of 0.5.
+	- Branch: dec2-2026120116022510
+	- Commit: 72e0fab
+	- Acceptance signoff: Self-closed: dg3rx fails before and passes after, and the fix restores a recorded decision.
+	- Closed: 20261202-182137
 
 - Code review 20261201 item 11: "Highest" in the tips can name a value up to an hour older than the max age
 	- ID: 2026120116022511
@@ -777,7 +805,7 @@ Sorted per the notes in [Template](#template).
 - Code review 20261201 item 21: After `git gc`, every build reruns the settings build script and recompiles qt.cpp
 	- ID: 2026120116022521
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Low
 	- Opened: 20261201-160225
@@ -790,11 +818,23 @@ Sorted per the notes in [Template](#template).
 	- Possible cause: `settings/build.rs` prints `rerun-if-changed` for git paths that may not exist, and cargo treats a missing path as always stale.
 	- Sweep: `xfce/build.rs` has no git paths. `packed-refs` appears only in `settings/build.rs`.
 	- Estimated effort: Low
+	- Closed reason: Done
+	- Actual cause: `settings/build.rs` watched `packed-refs` and the branch's loose ref whether or not they were there, and cargo reruns a build script on every build while a watched path is missing.
+	- Actual fix: a missing git path is watched through the nearest folder above it inside the git dir, such as `refs/heads`, which a commit changes. It never watches the git dir itself.
+	- Actual effort: Low
+	- Verified: dg3ry failed on the old build script, which watched a missing `packed-refs` in a fresh repo, and passes after, with loose refs and with all packed. A second `cargo build -p tukzmon-settings` here was Fresh in 0.05 s. The quick gate's format, build, lint and cargo tests passed, and its pipeline tests passed on a rerun after an unrelated dg3n1 failure, filed as 2026120218205495.
+	- Decisions: while the branch's ref is packed, a commit on any branch reruns the build script once, since cargo watches the whole folder. That costs one rebuild per commit, against one on every build before.
+	- Swept: `xfce/build.rs` has no git paths, and `HEAD` always exists. Grep for `rerun-if-changed` across the build scripts found no other git path.
+	- Test case: `settings_build_watches_only_what_exists` (dg3ry) in `cicd/tests/guards.bash`. It builds the real `settings/build.rs` without the qt feature and runs it in a scratch repo.
+	- Branch: dec2-2026120116022510
+	- Commit: 0c5a5c4
+	- Acceptance signoff: Self-closed: dg3ry fails before and passes after.
+	- Closed: 20261202-182137
 
 - Code review 20261201 item 22: Test dfh2z fails when another run of the same test binary overlaps it
 	- ID: 2026120116022522
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Low
 	- Opened: 20261201-160225
@@ -807,6 +847,17 @@ Sorted per the notes in [Template](#template).
 	- Possible cause: the stand-in's children run on a fixed display, :76, and the walk finds the other runs' children too, since builds of one commit share the binary's name.
 	- Sweep: df3p7 can pass on another run's child on :77, which hides a failure but never causes one. dfjwg follows only its own children.
 	- Estimated effort: Low
+	- Closed reason: Done
+	- Actual cause: the stand-in's child ran on the fixed display :76, and the probe's walk found other runs' children there too, since builds of one commit share the binary's name.
+	- Actual fix: `own_display` in the tests gives each run a display from its own process ID, and the odd one beside it, which no run uses, for the elsewhere check. dfh2z and df3p7 use it.
+	- Actual effort: Low
+	- Verified: 6 copies at once, 3 times over, failed 15 of 18 runs of dfh2z on the old code and 0 of 18 after. df3p7 passed 18 of 18 the same way. dg3rz failed with the display fixed at 76, 5 of 6, and passes after. The quick gate's format, build, lint and cargo tests passed, and its pipeline tests passed on a rerun after an unrelated dg3n1 failure, filed as 2026120218205495.
+	- Swept: df3p7 had the same fixed display, :77, and now uses its own. dfjwg follows only its own children, so its :74 stays.
+	- Test case: `remote::tests::stand_ins_pass_side_by_side` (dg3rz), which runs 6 copies of dfh2z and of df3p7 at once. dfh2z and df3p7 themselves are unchanged in what they assert.
+	- Branch: dec2-2026120116022510
+	- Commit: 930b219
+	- Acceptance signoff: Self-closed: dg3rz fails before and passes after.
+	- Closed: 20261202-182137
 
 - Code review 20261201 item 23: The arm64 box's check that its packages are back as found compares names only
 	- ID: 2026120116022523

@@ -113,6 +113,37 @@ fTest_run_pids_vanished_process() {
 	[[ "${out}" == "${live}" ]] || { fWhy "got '${out}' in place of the live pid ${live}"; return 1; }
 }
 
+## Test ID: dg3ry
+fTest_settings_build_watches_only_what_exists() {
+	local t="${work}/build-rs" ok=0
+	mkdir -p -- "${t}/repo/settings"
+	## Without the qt feature, so it builds with no crates.
+	rustc --edition 2024 --crate-name build_script -o "${t}/bs" "${cicd}/../settings/build.rs" 2> "${t}/rustc.log" || { fWhy "build.rs didn't build: $(tail -n 5 "${t}/rustc.log")"; return 1; }
+	(
+		fGitAlone || exit 1
+		local p='' ref='' covered=0 common='' state=''
+		local -a watched=()
+		cd "${t}/repo" && git init --quiet -b dev . && echo 1 > settings/a && git add settings/a && git commit --quiet -m a || { fWhy "setup failed"; exit 1; }
+		common="$(git rev-parse --path-format=absolute --git-common-dir)"
+		ref="${common}/refs/heads/dev"
+		## Cargo reruns a build script on every build while a path it watches is missing. Loose refs only, then all packed.
+		for state in loose packed; do
+			[[ "${state}" == loose ]] || git pack-refs --all || exit 1
+			mapfile -t watched < <(cd settings && env -u SOURCE_DATE_EPOCH "${t}/bs" | sed -n 's/^cargo:rerun-if-changed=\(\/.*\)$/\1/p')
+			((${#watched[@]})) || { fWhy "${state}: watched no git path"; exit 1; }
+			covered=0
+			for p in "${watched[@]}"; do
+				[[ -e "${p}" ]] || { fWhy "${state}: watched ${p}, which isn't there"; exit 1; }
+				[[ "${p%/}" != "${common%/}" ]] || { fWhy "${state}: watched the whole git dir"; exit 1; }
+				[[ "${ref}" == "${p}" || "${ref}" == "${p}/"* ]] && covered=1
+			done
+			## A commit writes the loose ref, so it has to be at or under a watched path.
+			((covered)) || { fWhy "${state}: no watched path covers ${ref}: ${watched[*]}"; exit 1; }
+		done
+	) && ok=1
+	((ok))
+}
+
 ## Test ID: deqrc
 fTest_file_lists_fail_with_git() {
 	local t="${work}/tree" ok=0
@@ -2181,3 +2212,4 @@ exit "${failed}"
 ##		- 2026-12-02: An ID in backticks on a Test case row.
 ##		- 2026-12-02: target-prune in cargo's newer build layout.
 ##		- 2026-12-02: The installers ignore a relative XDG_DATA_HOME.
+##		- 2026-12-02: The settings build script watches only git paths that are there.
