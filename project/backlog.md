@@ -22,6 +22,17 @@ This is a product backlog just for pre-v1.0.0 release. After that, bugs, feature
 
 Sorted per the notes in [Template](#template).
 
+- CodeQL fails on rust/cleartext-logging at a test assert in core/src/remote.rs
+	- ID: 2026120308564395
+	- Type: Bug
+	- Status: Queued
+	- Priority|Severity: Medium
+	- Opened: 20261203-085643
+	- Opened by:
+	- Steps to reproduce: `cicd/cicd.bash --backlog-run-quick codeql` on dev at d99ab58 or later.
+	- Progress log:
+		- 20261203: the dec3 round's CodeQL run failed with `core/src/remote.rs:846: rust/cleartext-logging: This operation writes [uid](1) to a log file.` at `assert_eq!(got, want, "{text:?}");`. remote.rs is unchanged since c6f6d05 (round dec2), and the 12-01 --long run at 19eb409 passed CodeQL, so dec2's remote watch change likely made the flow. It's a test assert, so it may only need a codeql.supp line with why, if judged wrong. It fails the --long run and the merge gate to main.
+
 - Code review 20261201 item 5: The direct install says "Installed" on a box where the plugin can't load, and names its own files as missing libraries
 	- ID: 2026120116022505
 	- Type: Bug
