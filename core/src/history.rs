@@ -241,14 +241,30 @@ impl<const N: usize> Tier<N> {
 		}
 	}
 
+	// a deque keeps its room when emptied, so a shorter max age would
+	// leave it all held
+	fn fit(&mut self) {
+		let fit = |cap: usize, len: usize| cap > 64 && cap > 4 * len;
+		if fit(self.buckets.capacity(), self.buckets.len()) {
+			self.buckets.shrink_to(2 * self.buckets.len());
+		}
+		for level in &mut self.blocks {
+			if fit(level.totals.capacity(), level.totals.len()) {
+				level.totals.shrink_to(2 * level.totals.len());
+			}
+		}
+	}
+
 	fn cap(&self) -> i64 {
 		if self.keep.is_finite() { ceil_i(self.keep / self.len) + 1 } else { i64::MAX }
 	}
 
-	fn add(&mut self, t0: f64, t1: f64, v: &[f32; N]) {
+	/// As [`History::add_within`]. `within` caps only a tier kept forever.
+	fn add(&mut self, t0: f64, t1: f64, v: &[f32; N], within: f64) {
 		let at0 = floor_i(t0 / self.len);
 		let at1 = (ceil_i(t1 / self.len) - 1).max(at0);
-		let cap = self.cap();
+		// without it a clock set years ahead makes a bucket for every hour skipped
+		let cap = if self.keep.is_finite() || !within.is_finite() { self.cap() } else { ceil_i(within.max(0.0) / self.len).saturating_add(1) };
 		// only the newest `cap` buckets stay, so don't make older ones
 		let keep_from = at1.saturating_sub(cap - 1);
 		if self.buckets.is_empty() || self.first + self.buckets.len() as i64 <= keep_from {
@@ -588,12 +604,19 @@ impl<const N: usize> History<N> {
 	/// Adds values that held from `t0` to `t1`. Every tier gets them, so no
 	/// tier waits on a roll-up. Time already covered is skipped.
 	pub fn add(&mut self, t0: f64, t1: f64, v: &[f32; N]) {
+		self.add_within(t0, t1, v, f64::INFINITY);
+	}
+
+	/// As [`Self::add`], but the tier kept forever makes no bucket that ends
+	/// more than `within` seconds before `t1`, since a trim to that age would
+	/// drop it. The finite tiers keep what they always do.
+	pub fn add_within(&mut self, t0: f64, t1: f64, v: &[f32; N], within: f64) {
 		let t0 = self.last.map_or(t0, |l| t0.max(l));
 		if t1 <= t0 || !t0.is_finite() || !t1.is_finite() {
 			return;
 		}
 		for tier in &mut self.tiers {
-			tier.add(t0, t1, v);
+			tier.add(t0, t1, v, within);
 		}
 		self.first.get_or_insert(t0);
 		self.last = Some(t1);
@@ -610,11 +633,24 @@ impl<const N: usize> History<N> {
 	}
 
 	/// The most each value reached in all the history kept, or None with no
-	/// data. The coarsest tier keeps it all, and a bucket's max is of the
-	/// samples themselves, however long the bucket.
+	/// data. A bucket's max is of the samples themselves, however long the
+	/// bucket. Each stretch is read from the finest tier that has it, so only
+	/// the bucket across a trim's cut, in the finest tier that reaches back to
+	/// it, can have a sample older than the cut.
 	pub fn highest(&self) -> Option<[f32; N]> {
-		let tier = &self.tiers[self.tiers.len() - 1];
-		tier.max_over(0, tier.buckets.len())
+		let first = self.first?;
+		let mut until = f64::INFINITY;
+		let mut out = None;
+		for tier in self.tiers.iter().filter(|t| !t.buckets.is_empty()) {
+			let end = if until.is_finite() { (ceil_i(until / tier.len) - tier.first).clamp(0, tier.buckets.len() as i64) as usize } else { tier.buckets.len() };
+			out = most([out, tier.max_over(0, end)].into_iter());
+			// a coarser bucket across the cut keeps the max of what was trimmed
+			if tier.start() <= first {
+				break;
+			}
+			until = until.min(tier.start());
+		}
+		out
 	}
 
 	/// The finest tier that still has time `a`, or the coarsest one.
@@ -740,6 +776,7 @@ impl<const N: usize> History<N> {
 			while !tier.buckets.is_empty() && tier.start() + tier.len <= before {
 				tier.pop_front();
 			}
+			tier.fit();
 		}
 		self.first = self.first.map(|f| f.max(before));
 	}
@@ -889,6 +926,58 @@ mod tests {
 		assert_eq!(h.highest(), Some([3.0, 1.0]));
 		h.trim(100_000.0);
 		assert_eq!(h.highest(), None);
+	}
+
+	// Test ID: dg3qc
+	#[test]
+	fn highest_stops_at_trim() {
+		let hour = 3600.0_f64;
+		// max age, sample length, and the finest tier that reaches back that far
+		for (age, step, finest) in [(600.0, 1.0, 0.25), (7200.0, 2.0, 2.0), (2.0 * 86400.0, 30.0, 30.0)] {
+			let mut h = History::<1>::default();
+			let now = (1.76e9 / hour).floor() * hour + 3500.0;
+			let cut: f64 = now - age;
+			// in the same coarse bucket as the cut, so only a finer tier tells them apart
+			let spike = ((cut - 2.0 * finest) / step).floor() * step - step;
+			let mut t = (cut / 86400.0).floor() * 86400.0 - 3600.0;
+			while t < now {
+				let v = if (t - spike).abs() < step / 2.0 { 0.9 } else { 0.1 };
+				h.add(t, t + step, &[v]);
+				t += step;
+			}
+			assert_eq!(h.highest(), Some([0.9]), "{age} s: the spike went in");
+			h.trim(cut);
+			assert_eq!(h.highest(), Some([0.1]), "{age} s");
+			let mut bytes = Vec::new();
+			h.encode(&mut bytes);
+			assert_eq!(History::<1>::decode(&bytes).unwrap().highest(), Some([0.1]), "{age} s, read back");
+		}
+	}
+
+	// Test ID: dg3qe
+	#[test]
+	fn forever_tier_bounded() {
+		let t = 1.76e9;
+		let years = 74.0 * 365.25 * 86400.0;
+		let within = 28.0 * 86400.0;
+		let mut h = History::<3>::default();
+		h.add_within(t, t + 1.0, &[0.5; 3], within);
+		h.add_within(t + years, t + years + 1.0, &[0.5; 3], within);
+		let cap = (within / 3600.0) as usize + 2;
+		let last = &h.tiers[h.tiers.len() - 1];
+		assert!(last.buckets.len() <= cap && last.buckets.capacity() <= 2 * cap, "{} buckets, room for {}", last.buckets.len(), last.buckets.capacity());
+		assert!(h.span(t + years, t + years + 1.0).covered > 0.999);
+		// a shorter max age gives back the room
+		let mut h = History::<3>::default();
+		h.add(t, t + 400.0 * 86400.0, &[0.5; 3]);
+		h.trim(t + 399.0 * 86400.0);
+		for tier in &h.tiers {
+			assert!(tier.buckets.capacity() <= 64.max(4 * tier.buckets.len()), "{} s tier", tier.len);
+			for level in &tier.blocks {
+				assert!(level.totals.capacity() <= 64.max(4 * level.totals.len()), "{} s tier", tier.len);
+			}
+		}
+		assert!(h.span(t + 399.5 * 86400.0, t + 400.0 * 86400.0).covered > 0.999);
 	}
 
 	// Test ID: dejcp

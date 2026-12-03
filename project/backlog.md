@@ -447,7 +447,8 @@ Sorted per the notes in [Template](#template).
 - Code review 20261201 item 11: "Highest" in the tips can name a value up to an hour older than the max age
 	- ID: 2026120116022511
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
+		- It departs from the wording by up to one bucket at the oldest end, per Decisions.
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Low
 	- Opened: 20261201-160225
@@ -461,11 +462,23 @@ Sorted per the notes in [Template](#template).
 	- Possible cause: `History::highest` reads only the coarsest tier, and trim keeps the hour bucket that spans the cut, with its older samples in its max.
 	- Sweep: the coarsest tier is read only here and as `tier_for`'s fallback.
 	- Estimated effort: Low
+	- Closed reason: Done
+	- Actual cause: as the possible cause says.
+	- Actual effort: Low
+	- Actual fix: `History::highest` in `core/src/history.rs` reads each stretch from the finest tier that has it, and stops at the first tier that reaches back to the history's start.
+	- Decisions:
+		- It departs from the wording by one bucket. The oldest bucket of the finest tier that reaches back to the max age can still have a sample from just before it: 0.25 s for a max age under 34 minutes, 2 s under 3 hours, 30 s under 3 days, 5 minutes under 90 days, and an hour past that. Telling them apart would take a second copy of the highest, which 2026111623513500 decided against.
+	- Branch: dec2-2026120116022511
+	- Test case: `history::tests::highest_stops_at_trim` (dg3qc), at max ages of 10 minutes, 2 hours and 2 days, and read back. It fails with the coarsest tier read alone. dfejh and dfejk still pass.
+		- Swept: `History::highest` is the only reader of the highest. `tier_for`'s coarsest fallback is for a time before every tier, and the drawing's oldest column reads the same finest tier that reaches the cut, so it's off by the same one bucket at most.
+	- Acceptance signoff: Self-closed: dg3qc failed before the fix and passes after.
+	- Closed: 20261202-173140
+	- Commit: 4853756
 
 - Code review 20261201 item 12: A clock set far forward while the panel runs fills the hour tier with every skipped hour, and the memory stays until a restart
 	- ID: 2026120116022512
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Low
 	- Opened: 20261201-160225
@@ -479,11 +492,24 @@ Sorted per the notes in [Template](#template).
 	- Possible cause: the hour tier's cap is `i64::MAX`, so `Tier::add` never takes its clear path and pushes every bucket in the gap. A `VecDeque` keeps its capacity after the trim.
 	- Sweep: only the last tier has no cap. `History::add` has one caller outside tests, `Graph::sample`.
 	- Estimated effort: Low
+	- Closed reason: Done
+	- Actual cause: as the possible cause says.
+	- Actual effort: Low
+	- Decisions:
+		- The hour tier is capped by the max age as each sample goes in, rather than given a fixed cap, since history kept for years is a setting. The finite tiers keep their own caps, so what's drawn between saves doesn't change.
+		- A trim also gives back a tier's spare room once it's under a quarter used, so a shorter max age frees the memory too.
+	- Actual fix: `History::add_within`, which `Graph::sample` calls with the max age, and `Tier::fit`, called from `History::trim`, in `core/src/history.rs`.
+	- Branch: dec2-2026120116022511
+	- Test case: `tests::clock_years_ahead_stays_small` (dg3qd) moves a graph's wall clock 74 years on, and `history::tests::forever_tier_bounded` (dg3qe) checks the hour tier's length and room, and the room after a trim. dg3qd failed at 36 MB and dg3qe at 648685 buckets before the fix, and dg3qe's trim half failed without `Tier::fit`.
+		- Swept: the hour tier is the only one without a cap. `Graph::sample` is the only caller of `History::add` outside tests and examples, and now calls `add_within`. The soak test and the profiler go through `Graph::sample`, and the fuzz test adds with `add`, kept forever, as before.
+	- Acceptance signoff: Self-closed: dg3qd and dg3qe failed before the fix and pass after.
+	- Closed: 20261202-173159
+	- Commit: c11a8d5
 
 - Code review 20261201 item 13: A graph shown again takes its history from the file, not from the copy kept in memory
 	- ID: 2026120116022513
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Low
 	- Opened: 20261201-160225
@@ -496,6 +522,19 @@ Sorted per the notes in [Template](#template).
 	- Possible cause: `Graphs::set_look` adopts added graphs from `keep::read` and ignores `self.kept`.
 	- Sweep: `Graphs::load` and `Graph::adopt` are the other restore paths, and both mean to read the file.
 	- Estimated effort: Low
+	- Closed reason: Done
+	- Actual cause: as the possible cause says.
+	- Actual effort: Low
+	- Decisions:
+		- Once a load has run, a graph shown again adopts from the sections kept in memory, which are as new as the file or newer. Before any load, as with history just turned on, it still reads the file. With no history path it starts empty, as before.
+		- A section a shown graph adopts leaves the kept list, as `Graphs::load` leaves it, so a save writes only the graph's own copy.
+	- Actual fix: `Graphs::set_look` in `core/src/graphs.rs`.
+	- Branch: dec2-2026120116022511
+	- Test case: `graphs::tests::reshown_takes_kept_history` (dg3qf), with the file's older copy and with no file. It failed with the file read as before. dedq4 and denb8 still pass.
+		- Swept: `Graphs::load` and `Graph::adopt` read the file by design. The plugin's `show` is the only caller of `Graphs::set_look` with a path, and turning history on still loads through `load_history`.
+	- Acceptance signoff: Self-closed: dg3qf failed before the fix and passes after.
+	- Closed: 20261202-173159
+	- Commit: a7a5bee
 
 - Code review 20261201 item 14: After the theme's revert arrow or Delete theme, the live graphs draw Custom's colors while the rows show Default's
 	- ID: 2026120116022514

@@ -731,7 +731,7 @@ impl<S: Source<N>, const N: usize> Graph<S, N> {
 		let shares = self.src.read();
 		if let (Some(v), Some(was)) = (shares, self.read_at) {
 			let shown = self.edge();
-			self.hist.add(was, now, &v);
+			self.hist.add_within(was, now, &v, f64::from(self.look.max_age));
 			self.latest = Some(v);
 			// the axis ease takes a gap or a jump, so it doesn't slide
 			self.slide = shown.filter(|&from| self.slides() && now - from <= self.slack()).map(|from| (from, self.now()));
@@ -1504,6 +1504,26 @@ mod tests {
 		g.sample();
 		assert!((g.hist.last().unwrap() - g.wall()).abs() < 0.01);
 		assert!(g.hist.span(had + 3601.0, had + 3602.0).covered > 0.99);
+	}
+
+	// Test ID: dg3qd
+	#[test]
+	#[cfg_attr(miri, ignore = "Miri runs too slow for the real clock's margins")]
+	fn clock_years_ahead_stays_small() {
+		let mut g = Graph::with(Look::default(), MemoryReader::default());
+		g.sample();
+		g.skip(1.0);
+		g.sample();
+		let had = g.hist.last().unwrap();
+		let small = g.hist.encoded_len();
+		g.wall_shift = 74.0 * 365.25 * 86400.0;
+		g.sample();
+		g.skip(1.0);
+		g.sample();
+		assert!(g.hist.last().unwrap() > had + g.wall_shift);
+		// the hour tier keeps at most the max age, 673 buckets of 56 bytes
+		let most = small + 673 * (12 * 3 + 20);
+		assert!(g.hist.encoded_len() <= most, "{} bytes", g.hist.encoded_len());
 	}
 
 	// Test ID: deqqt
