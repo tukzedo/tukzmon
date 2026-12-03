@@ -27,9 +27,9 @@ pub struct Spot {
 	pub scroll: i64,
 }
 
-/// `$XDG_STATE_HOME/tukzmon/settings-window.shcl`, else in `~/.local/state/tukzmon`. None with neither set, so nothing is written to whatever folder the panel started in.
+/// `$XDG_STATE_HOME/tukzmon/settings-window.shcl`, else in `~/.local/state/tukzmon`, per [`tukzmon_core::xdg::base`]. None when neither is an absolute path, so nothing is written to whatever folder the panel started in.
 pub fn default_file() -> Option<PathBuf> {
-	std::env::var_os("XDG_STATE_HOME").filter(|v| !v.is_empty()).map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state"))).map(|d| d.join("tukzmon").join("settings-window.shcl"))
+	tukzmon_core::xdg::base("XDG_STATE_HOME", ".local/state").map(|d| d.join("tukzmon").join("settings-window.shcl"))
 }
 
 fn secs(t: SystemTime) -> Option<i64> {
@@ -104,5 +104,27 @@ mod tests {
 		std::fs::write(&file, "tab: General\nclosed: 1800000000\nscroll: -4\n").unwrap();
 		assert_eq!(load(&file, at), Some(Spot { tab: "General".into(), shown: String::new(), scroll: 0 }));
 		std::fs::remove_dir_all(&dir).unwrap();
+	}
+
+	// the real lookup, in a child with its own environment
+	// Test ID: dg3rk
+	#[test]
+	#[cfg_attr(miri, ignore = "starts a process")]
+	fn never_in_the_current_folder() {
+		use std::process::Command;
+		const CHILD: &str = "TUKZMON_TEST_STATE";
+		if let Some(want) = std::env::var_os(CHILD) {
+			let want = Some(PathBuf::from(want)).filter(|w| !w.as_os_str().is_empty());
+			assert_eq!(default_file(), want);
+			return;
+		}
+		let exe = std::env::current_exe().unwrap();
+		let file = "tukzmon/settings-window.shcl";
+		let cases: &[(&[(&str, &str)], String)] = &[(&[("HOME", "")], String::new()), (&[("HOME", "relhome")], String::new()), (&[("HOME", "relhome"), ("XDG_STATE_HOME", "rel/state")], String::new()), (&[("HOME", "/fake/home"), ("XDG_STATE_HOME", "rel/state")], format!("/fake/home/.local/state/{file}")), (&[("HOME", "/fake/home"), ("XDG_STATE_HOME", "")], format!("/fake/home/.local/state/{file}")), (&[("HOME", ""), ("XDG_STATE_HOME", "/x/state")], format!("/x/state/{file}"))];
+		for (vars, want) in cases {
+			let out = Command::new(&exe).args(["--exact", "reopen::tests::never_in_the_current_folder", "--test-threads=1", "--nocapture"]).env_remove("XDG_STATE_HOME").env(CHILD, want).envs(vars.iter().copied()).output().unwrap();
+			assert!(out.status.success(), "{vars:?}: {}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+			assert!(String::from_utf8_lossy(&out.stdout).contains("1 passed"), "{vars:?}");
+		}
 	}
 }

@@ -25,7 +25,8 @@ Sorted per the notes in [Template](#template).
 - The plugin and the settings window take a relative XDG_DATA_HOME and XDG_CONFIG_HOME
 	- ID: 2026120217460321
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
+	- Closed reason: Done
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Low
 	- Opened: 20261202-174603
@@ -34,8 +35,21 @@ Sorted per the notes in [Template](#template).
 	- Steps to reproduce: start the panel or `tukzmon-settings` with `XDG_CONFIG_HOME=rel` or `XDG_DATA_HOME=rel/share`.
 	- Incorrect behavior: `config::config_dir` and `keep::data_dir` in `core/` use the relative path as given, so settings and history are read and written under the process's current folder.
 	- Expected behavior: a relative value is ignored, and `~/.config` or `~/.local/share` is used, as the XDG spec says. The bash installers do this since 2026120216575366.
-	- Reproduced: No. Found by reading, while sweeping for 2026120216575366.
+	- Reproduced: Yes, 20261202, with dg3rj on the old code, which read `rel/tukzmon`.
+	- Actual cause: `config::config_dir` and `keep::data_dir` checked only that the variables were set and not empty.
 	- Estimated effort: Low
+	- Actual effort: Low
+	- Progress log:
+		- Verified: dg3rj failed on the old code and passes now.
+	- Decisions:
+		- 20261202: A relative or empty HOME doesn't count either, since it puts files under the current folder too. With no absolute folder at all, both still fall back to `./tukzmon`, as before.
+	- Actual fix: the new `xdg::base` in `core/src/xdg.rs` takes the variable only when it's an absolute path, else `$HOME/<default>` only when HOME is one. `config::config_dir`, `keep::data_dir` and `reopen::default_file` use it.
+	- Swept: every `var_os` and `env::var` read in the Rust code. The 3 above are the only XDG base folder reads, and the C++ has no `getenv`.
+	- Branch: dec2-2026120217460321
+	- Commit: bae0027
+	- Test case: `xdg::tests::only_absolute_folders_count` (dg3rh), `xdg::tests::config_and_data_ignore_relative` (dg3rj).
+	- Acceptance signoff: Self-closed: intent clear, its test failed before the fix and passes after.
+	- Closed: 20261202-180336
 
 - The direct install takes a relative XDG_DATA_HOME, and installs under the current folder
 	- ID: 2026120216575366
@@ -671,7 +685,8 @@ Sorted per the notes in [Template](#template).
 - Code review 20261201 item 18: The settings window's place file can go in the panel's current folder when HOME is empty or XDG_STATE_HOME is relative
 	- ID: 2026120116022518
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
+	- Closed reason: Done
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Low
 	- Opened: 20261201-160225
@@ -683,7 +698,18 @@ Sorted per the notes in [Template](#template).
 	- Reproduced: Yes, 20261201, with a scratch test of `default_file` in each environment.
 	- Possible cause: `reopen.rs` checks only that the variables are set.
 	- Sweep: `keep.rs` and `config.rs` take relative values too, but fall back to the current folder on purpose.
+	- Actual cause: `reopen::default_file` checked only that the variables were set, and XDG_STATE_HOME that it wasn't empty.
 	- Estimated effort: Low
+	- Actual effort: Low
+	- Progress log:
+		- Verified: dg3rk failed on the old code, which gave `.local/state/tukzmon/settings-window.shcl` with an empty HOME, and passes now.
+	- Actual fix: `default_file` takes its folder from `tukzmon_core::xdg::base`, which takes only absolute paths, so it's None when neither XDG_STATE_HOME nor HOME is one. This is shared with 2026120217460321.
+	- Swept: `keep.rs` and `config.rs` use the same `xdg::base` now, under 2026120217460321, and ignore a relative value. They still fall back to `./tukzmon` when nothing is absolute, as before.
+	- Branch: dec2-2026120217460321
+	- Commit: bae0027
+	- Test case: `reopen::tests::never_in_the_current_folder` (dg3rk).
+	- Acceptance signoff: Self-closed: reproduced, its test failed before the fix and passes after.
+	- Closed: 20261202-180336
 
 - Code review 20261201 item 19: The direct install leaves its temp folder behind with a relative TMPDIR, and can't extract an rpm then
 	- ID: 2026120116022519

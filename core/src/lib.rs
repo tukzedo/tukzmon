@@ -30,6 +30,7 @@ pub mod remote;
 pub mod render;
 pub mod temp;
 pub mod when;
+pub mod xdg;
 pub mod zswap;
 
 use std::rc::Rc;
