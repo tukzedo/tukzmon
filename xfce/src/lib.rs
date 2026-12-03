@@ -1405,7 +1405,9 @@ mod tests {
 		let macros = ["print", "println", "eprint", "eprintln", "dbg"].map(|m| format!("{m}!("));
 		let mut seen = 0;
 		let mut hits = Vec::new();
-		for dir in ["xfce/src", "core/src", "knobs/src"] {
+		// rerun_on_head is only called by build scripts, where stdout is how cargo is told things
+		let build_only = |path: &Path, line: &str| path.ends_with("toolkit/src/buildnum.rs") && line.trim_start().starts_with("println!(\"cargo:");
+		for dir in ["xfce/src", "core/src", "knobs/src", "toolkit/src"] {
 			for entry in std::fs::read_dir(root.join(dir)).unwrap() {
 				let path = entry.unwrap().path();
 				if path.extension().is_none_or(|e| e != "rs") || path.ends_with("tests.rs") {
@@ -1415,7 +1417,7 @@ mod tests {
 				let code = text.split("#[cfg(test)]\nmod tests").next().unwrap_or_default();
 				seen += 1;
 				for (n, line) in code.lines().enumerate() {
-					if macros.iter().any(|m| line.match_indices(m.as_str()).any(|(i, _)| !line[..i].ends_with(|c: char| c.is_alphanumeric() || c == '_'))) {
+					if !build_only(&path, line) && macros.iter().any(|m| line.match_indices(m.as_str()).any(|(i, _)| !line[..i].ends_with(|c: char| c.is_alphanumeric() || c == '_'))) {
 						hits.push(format!("{}:{}", path.display(), n + 1));
 					}
 				}

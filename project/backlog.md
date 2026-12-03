@@ -354,7 +354,7 @@ Sorted per the notes in [Template](#template).
 - Test defyn doesn't read the shared toolkit's source, though the panel plugin now runs some of it
 	- ID: 2026120305112603
 	- Type: Enhancement
-	- Status: Queued
+	- Status: Closed
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Low
 	- Opened: 20261203-051126
@@ -366,6 +366,17 @@ Sorted per the notes in [Template](#template).
 		- Let the `println!` in `toolkit/src/buildnum.rs` pass, since `rerun_on_head` is only called by build scripts.
 	- Note: The 2 toolkit functions that are called in the panel's process today don't have any print macro.
 	- Estimated effort: Low
+	- Closed reason: Done
+	- Actual fix: defyn reads toolkit/src too. The one println! in toolkit/src/buildnum.rs that prints a cargo: line passes, and any other print macro in that file still fails.
+	- Actual effort: Low
+	- Verified: defyn passes. With an eprintln! added to toolkit/src/out.rs it fails and names that line. The quick gate's format, build, lint and tests passed.
+	- Decisions: The exception matches only a println! of a cargo: line in buildnum.rs, rather than skipping the file, so a new print in that file still fails.
+	- Swept: toolkit/src has no subfolders, and its only print macro is the one in buildnum.rs. The plugin's in-tree crates, by the Cargo.toml path lines, are core, knobs and toolkit, and defyn now reads all of them.
+	- Test case: tests::loads_survive_failed_print (defyn)
+	- Branch: dec3-2026120305112603
+	- Commit: 231e473
+	- Acceptance signoff: Self-closed: the test fails with a print macro in toolkit and passes without.
+	- Closed: 20261203-084053
 
 - The shared toolkit isn't in design.md's code layout, and design.md still says the knobs copy can drift from SilkTerm's
 	- ID: 2026120305112605
