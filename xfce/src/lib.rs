@@ -6,7 +6,6 @@
 
 use std::any::Any;
 use std::ffi::{CStr, CString, OsStr, c_char, c_int, c_uint, c_ulong, c_void};
-use std::io::Write as _;
 use std::os::unix::ffi::OsStrExt as _;
 use std::os::unix::fs::MetadataExt as _;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -102,7 +101,7 @@ const TIP_SHOWN: Duration = Duration::from_secs(1);
 /// line goes to the system log too, unless stderr is the journal already.
 fn complain(what: std::fmt::Arguments) {
 	let line = format!("tukzmon: {what}");
-	let _ = writeln!(std::io::stderr().lock(), "{line}");
+	toolkit::out::write_err(&format!("{line}\n"));
 	// a test run would fill the host's log
 	if !cfg!(test) {
 		to_syslog(&line);

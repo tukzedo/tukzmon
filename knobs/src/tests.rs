@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Bubbles
 
+#![allow(clippy::float_cmp, clippy::cast_possible_truncation, clippy::cast_precision_loss, reason = "slider positions are checked to the bit")]
+
 use super::*;
 
 const DEMO: &str = include_str!("../demo/demo.shcl");
@@ -494,7 +496,12 @@ impl Env for Shop {
 			("silk", false) => "#f4f4f0",
 			_ => "#201000",
 		};
-		Some(Preset { key: key.into(), label: if key == "silk" { "SilkTerm" } else { "Amber" }.into(), temporary: false, values: [("bg".to_string(), text(bg))].into() })
+		Some(Preset {
+			key: key.into(),
+			label: if key == "silk" { "SilkTerm" } else { "Amber" }.into(),
+			temporary: false,
+			values: [("bg".to_string(), text(bg))].into(),
+		})
 	}
 }
 
@@ -533,7 +540,19 @@ fn shop() -> Model {
 	opener.rule = Some(Rule::Named("desktop_opener".into()));
 	let mut bg = plain("bg", Kind::Color, "colors.bg", text("#000000"));
 	bg.group = Some("theme".into());
-	let spec = Spec { tabs: vec![Tab { path: "Look".into(), label: "Look".into(), parent: None }], settings: vec![plain("theme", Kind::Choice, "theme", text("silk")), bg, opener], groups: vec![Group { id: "theme".into(), chooser: "theme".into(), noun: "theme".into(), custom: Some("Custom".into()), presets: Presets::FromProgram, members: Vec::new() }], ..Spec::default() };
+	let spec = Spec {
+		tabs: vec![Tab { path: "Look".into(), label: "Look".into(), parent: None }],
+		settings: vec![plain("theme", Kind::Choice, "theme", text("silk")), bg, opener],
+		groups: vec![Group {
+			id: "theme".into(),
+			chooser: "theme".into(),
+			noun: "theme".into(),
+			custom: Some("Custom".into()),
+			presets: Presets::FromProgram,
+			members: Vec::new(),
+		}],
+		..Spec::default()
+	};
 	Model::new(spec.finish().unwrap_or_else(|e| panic!("{e:#?}")))
 }
 
@@ -648,7 +667,10 @@ fn lookups_after_spec_edits() {
 	assert!(moved.get("no_such_setting").is_none());
 
 	// never finished
-	let raw = Spec { settings: vec![plain("a", Kind::Int, "a", int(1))], ..Spec::default() };
+	let raw = Spec {
+		settings: vec![plain("a", Kind::Int, "a", int(1))],
+		..Spec::default()
+	};
 	assert_eq!(raw.get("a").map(|s| s.id.as_str()), Some("a"));
 	assert!(raw.get("b").is_none());
 }
@@ -816,7 +838,7 @@ fn default_value_not_stored() {
 }
 
 // A preset's "*" mark goes with its last change, however the change went, so
-// a save and a load give back the same marks (2026120116022501).
+// a save and a load give back the same marks.
 // Test ID: dg3k9
 #[test]
 #[cfg_attr(miri, ignore = "too slow under Miri")]
@@ -848,6 +870,7 @@ fn star_mark_goes_with_last_change() {
 // Test ID: dg3ka
 #[test]
 #[cfg_attr(miri, ignore = "too slow under Miri")]
+#[allow(clippy::cast_sign_loss, clippy::cast_possible_wrap, reason = "a die roll picks a value inside a setting's range")]
 fn star_marks_round_trip() {
 	let spec = demo().spec;
 	let groups: Vec<(String, String, Vec<String>)> = spec.groups.iter().map(|g| (g.id.clone(), g.chooser.clone(), g.members.clone())).collect();

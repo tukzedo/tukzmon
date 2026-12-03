@@ -92,6 +92,13 @@ pub(crate) fn cpus() -> f32 {
 	*CPUS.get_or_init(|| std::thread::available_parallelism().map_or(1.0, |n| n.get() as f32))
 }
 
+/// A path under this test run's own folder, which is removed at exit when
+/// every test passed and kept when one failed.
+#[cfg(test)]
+pub(crate) fn test_dir(name: &str) -> std::path::PathBuf {
+	toolkit::testdir::run_dir(&toolkit::testdir::host_temp_base("tukzmon"), "tukzmon").join(name)
+}
+
 /// How often a moving graph draws, against the screen's rate. See design.md
 /// Drawing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1440,8 +1447,9 @@ mod tests {
 		assert_eq!(g.render(w, h, 1), plain.as_slice());
 	}
 
+	// Old temp join, now the run folder.
 	fn scratch(name: &str) -> std::path::PathBuf {
-		std::env::temp_dir().join(format!("test_tukzmon_graph_{}_{name}.hist", std::process::id()))
+		test_dir(&format!("graph_{name}.hist"))
 	}
 
 	// Test ID: decbp

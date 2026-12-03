@@ -265,8 +265,8 @@ mod tests {
 		let evens = if first.is_multiple_of(2) { tally.cases.div_ceil(2) } else { tally.cases / 2 };
 		assert_eq!(tally.accepted, evens, "{tally:?}");
 		let all = run("all", |_| true);
-		assert!(cfg!(miri) || catch_unwind(|| all.assert_mixed()).is_err());
-		let failed = catch_unwind(|| {
+		assert!(cfg!(miri) || toolkit::testdir::catch_expected_panic(|| all.assert_mixed()).is_err());
+		let failed = toolkit::testdir::catch_expected_panic(|| {
 			run("bust", |d| {
 				assert!(d.0 % 4 != 3);
 				true

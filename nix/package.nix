@@ -28,6 +28,7 @@ rustPlatform.buildRustPackage {
       ../core
       ../knobs
       ../settings
+      ../toolkit
       ../xfce
     ];
   };

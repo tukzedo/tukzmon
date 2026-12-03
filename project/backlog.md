@@ -229,6 +229,39 @@ Sorted per the notes in [Template](#template).
 	- Decisions:
 		- 20261125: the 33 tests stay as they are until then. They run natively and skip only under Miri, so commenting them out would only drop their native runs.
 
+- A settings build without Qt fails clippy with 90 errors for dead code
+	- ID: 2026120305112599
+	- Type: Bug
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261203-051125
+	- Opened by: t00mietum
+	- Origin: It was found during the shared toolkit change on branch `toolkit-sync`. `dev` at `1a1183f` fails with the same set, so the change didn't cause it. Confirmed.
+	- Steps to reproduce: Run `cargo clippy -p tukzmon-settings --no-default-features --all-targets -- -D warnings`.
+	- Incorrect behavior: Clippy fails with 87 errors for dead code in the binary and 3 in its tests. By file, `dice.rs` has 31, `dialog.rs` and `search.rs` have 22 each, `pick.rs` has 8, and `reopen.rs` has 7.
+	- Expected behavior: A build without Qt passes clippy with warnings as errors.
+	- Reproduced: Yes, on branch `toolkit-sync` and on `dev` at `1a1183f`.
+	- Possible cause: Code that's only called by the Qt window isn't gated on the `qt` feature.
+	- Note: The pipeline doesn't build settings without Qt, so the gates don't fail on it.
+	- Estimated effort: Low
+
+- A failing settings dialog test leaves nothing in its scratch folder to look at
+	- ID: 2026120305112601
+	- Type: Bug
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261203-051126
+	- Opened by: t00mietum
+	- Origin: It was found during the shared toolkit change on branch `toolkit-sync`. It was the same on `dev` at `1a1183f`, so the change didn't cause it. Confirmed.
+	- Steps to reproduce: Make a test in `settings/src/dialog.rs` fail after it writes into its `scratch` folder, and then look for that folder after the run.
+	- Incorrect behavior: The folder is gone, because `Dir`'s `Drop` deletes it while the test unwinds. The dialog tests are the only settings tests that use the run's folder, so the run's folder is left with only its marks and is removed at exit as well.
+	- Expected behavior: A failing test's scratch folder stays, and so does the run's folder, as core's do after a failure.
+	- Possible cause: `Dir::drop` calls `remove_dir_all` whether or not the thread is panicking. A fix would skip the delete when `std::thread::panicking()` is true.
+	- Note: This is a nit, since a passing run isn't affected.
+	- Estimated effort: Low
+
 - Code review 20261201 item 28: Randomize can roll I/O wait and System less than 10 apart
 	- ID: 2026120116022528
 	- Type: Enhancement
@@ -255,6 +288,37 @@ Sorted per the notes in [Template](#template).
 		- A test fails if a guarded control, or a parent of what's under the pointer, takes the focus from the wheel, as design.md says it doesn't.
 	- Progress log:
 		- 20261201: dfxv3 sends its wheel event with `sendEvent`, which Qt doesn't treat as spontaneous, and Qt gives the focus on a wheel only for spontaneous events. So the test can't fail on a focus change. Checking each control's focus policy would.
+	- Estimated effort: Low
+
+- Test defyn doesn't read the shared toolkit's source, though the panel plugin now runs some of it
+	- ID: 2026120305112603
+	- Type: Enhancement
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261203-051126
+	- Opened by: t00mietum
+	- Origin: The shared toolkit change on branch `toolkit-sync`. It hasn't had a review before this one. Confirmed by the folder list in the test.
+	- Requirements:
+		- Make defyn read `toolkit/src` as well as `xfce/src`, `core/src`, and `knobs/src`. The test is `loads_survive_failed_print` in `xfce/src/lib.rs`.
+		- The plugin calls `toolkit::out::write_err`, and core's `start_from` calls `toolkit::replace::replace_file`. So a print macro added to either one would panic on a failed write inside the panel's process, and defyn wouldn't fail.
+		- Let the `println!` in `toolkit/src/buildnum.rs` pass, since `rerun_on_head` is only called by build scripts.
+	- Note: The 2 toolkit functions that are called in the panel's process today don't have any print macro.
+	- Estimated effort: Low
+
+- The shared toolkit isn't in design.md's code layout, and design.md still says the knobs copy can drift from SilkTerm's
+	- ID: 2026120305112605
+	- Type: Task
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261203-051126
+	- Opened by: t00mietum
+	- Origin: The shared toolkit change on branch `toolkit-sync`. It hasn't had a review before this one. Confirmed by reading design.md and `rustfmt.toml`.
+	- Requirements:
+		- Add the `toolkit` crate to Code layout in design.md, with its MIT license and copyright, as the knobs line has them.
+		- Reword the knobs line there. A knobs fix is made in the shared copy first and then copied to SilkTerm and tukzmon, as `knobs/Cargo.toml` says.
+		- Fix the comment in the root `rustfmt.toml`, which says knobs has the same width. `knobs/rustfmt.toml` sets 320 now, against 65535 at the root.
 	- Estimated effort: Low
 
 - Pre-next-cut: Don't error on a config file with values that no longer exist

@@ -9,8 +9,7 @@
 #![warn(missing_docs, clippy::missing_docs_in_private_items)]
 
 use std::ffi::OsString;
-use std::fmt::Write as _;
-use std::io::{self, ErrorKind, Write as _};
+use std::io;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -120,9 +119,9 @@ fn main() -> ExitCode {
 /// Writes a line to stdout. println! panics on a failed write, which aborts a
 /// release build. A closed pipe quits quietly, as `head` expects.
 fn print_text(out: &mut impl io::Write, text: &str) -> ExitCode {
-	match writeln!(out, "{text}").and_then(|()| out.flush()) {
+	match toolkit::out::write_text(out, &format!("{text}\n")) {
 		Ok(()) => ExitCode::SUCCESS,
-		Err(e) if e.kind() == ErrorKind::BrokenPipe => ExitCode::SUCCESS,
+		Err(e) if toolkit::out::is_broken_pipe(&e) => ExitCode::SUCCESS,
 		Err(e) => {
 			complain(&format!("tukzmon-settings: can't write the output: {e}"));
 			ExitCode::FAILURE
@@ -133,7 +132,7 @@ fn print_text(out: &mut impl io::Write, text: &str) -> ExitCode {
 /// A line on stderr. eprintln! panics on a failed write too, and a closed
 /// stderr shouldn't hide the exit code.
 fn complain(text: &str) {
-	let _ = writeln!(io::stderr().lock(), "{text}");
+	toolkit::errln!("{text}");
 }
 
 /// For `--version`.
@@ -148,37 +147,7 @@ fn version() -> String {
 /// is minutes since 2000 in Crockford base 32, and a dev build adds the day in
 /// the local time zone.
 fn version_line(minutes: u64, release: bool) -> String {
-	const DIGITS: &[u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz";
-	let mut build = Vec::new();
-	let mut n = minutes;
-	loop {
-		build.push(DIGITS[(n % 32) as usize]);
-		n /= 32;
-		if n == 0 {
-			break;
-		}
-	}
-	build.reverse();
-	let mut line = format!("tukzmon-settings v{} build {}", env!("CARGO_PKG_VERSION"), String::from_utf8_lossy(&build));
-	let day = i64::try_from(minutes).ok().and_then(|m| local_date(946_684_800 + m * 60));
-	if let (false, Some(d)) = (release, day) {
-		let _ = write!(line, " ({d})");
-	}
-	line
-}
-
-/// A Unix time's day, as YYYY-MM-DD in the local time zone.
-fn local_date(secs: i64) -> Option<String> {
-	let t = libc::time_t::try_from(secs).ok()?;
-	// SAFETY: localtime_r only writes the tm we hand it.
-	let tm = unsafe {
-		let mut tm: libc::tm = std::mem::zeroed();
-		if libc::localtime_r(&raw const t, &raw mut tm).is_null() {
-			return None;
-		}
-		tm
-	};
-	Some(format!("{:04}-{:02}-{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday))
+	toolkit::version::version_line("tukzmon-settings", env!("CARGO_PKG_VERSION"), &toolkit::buildnum::crockford32(minutes), Some(toolkit::buildnum::minutes_to_unix(minutes)), release)
 }
 
 /// Shows the window, or saves pictures of it to `snapshot`.
@@ -204,9 +173,17 @@ fn run(_d: &mut dialog::Dialog, _snapshot: &str) -> ExitCode {
 	ExitCode::FAILURE
 }
 
+/// A path under this test run's own folder, which is removed at exit when
+/// every test passed and kept when one failed.
+#[cfg(test)]
+pub(crate) fn test_dir(name: &str) -> std::path::PathBuf {
+	toolkit::testdir::run_dir(&toolkit::testdir::host_temp_base("tukzmon"), "tukzmon").join(name)
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use std::io::ErrorKind;
 
 	// Test ID: dednz
 	#[test]
@@ -216,7 +193,7 @@ mod tests {
 		let line = version_line(14_103_240, false);
 		let day = line.strip_prefix(&format!("tukzmon-settings v{v} build decp8")).unwrap_or_else(|| panic!("{line}"));
 		assert!([" (2026-10-24)", " (2026-10-25)"].contains(&day), "{line}");
-		assert_eq!(day, format!(" ({})", local_date(1_792_879_200).unwrap()));
+		assert_eq!(day, format!(" ({})", toolkit::time::local_date(1_792_879_200)));
 		assert_eq!(version_line(14_103_240, true), format!("tukzmon-settings v{v} build decp8"));
 		assert!(version_line(0, true).ends_with(" build 0"));
 		assert!(version().starts_with(&format!("tukzmon-settings v{v} build ")));

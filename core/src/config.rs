@@ -1043,7 +1043,7 @@ pub fn start_from(own: &Path, shared: &Path) -> std::io::Result<()> {
 		r => r?,
 	};
 	// renamed in whole, so a crash can't leave half a file that then wins
-	crate::keep::replace(own, &text)
+	toolkit::replace::replace_file(own, &text)
 }
 
 /// The mark beside an [`instance_file`] that says its item made its panel
@@ -2050,7 +2050,7 @@ mod tests {
 	}
 
 	fn scratch(name: &str) -> PathBuf {
-		let dir = std::env::temp_dir().join(format!("test_tukzmon_config_{}_{name}", std::process::id()));
+		let dir = crate::test_dir(&format!("config_{name}"));
 		// fails on a folder left by another run, rather than removing what isn't this one's
 		std::fs::create_dir(&dir).unwrap();
 		dir
@@ -2136,7 +2136,8 @@ mod tests {
 		assert_eq!(std::fs::read_to_string(&shared).unwrap(), text);
 		assert_eq!(Look::load(&own).unwrap(), Look::load(&shared).unwrap());
 		assert_ne!(Look::load(&own).unwrap(), Look::default());
-		assert!(!crate::keep::temp_of(&own, std::process::id()).exists());
+		// The kit's temp name isn't public, so no .tmp at all.
+		assert!(std::fs::read_dir(&dir).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().ends_with(".tmp")));
 
 		// its own file wins from then on
 		std::fs::write(&own, "cpu:\n\tcolors:\n\t\tuser: \"#654321\"\n").unwrap();

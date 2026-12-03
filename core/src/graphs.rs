@@ -837,7 +837,7 @@ mod tests {
 	}
 
 	fn scratch(name: &str) -> std::path::PathBuf {
-		std::env::temp_dir().join(format!("test_tukzmon_graphs_{}_{name}.hist", std::process::id()))
+		crate::test_dir(&format!("graphs_{name}.hist"))
 	}
 
 	// Test ID: dedq1
