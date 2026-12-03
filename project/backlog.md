@@ -496,7 +496,7 @@ Sorted per the notes in [Template](#template).
 	- Actual effort: Low
 	- Actual fix: `History::highest` in `core/src/history.rs` reads each stretch from the finest tier that has it, and stops at the first tier that reaches back to the history's start.
 	- Decisions:
-		- It departs from the wording by one bucket. The oldest bucket of the finest tier that reaches back to the max age can still have a sample from just before it: 0.25 s for a max age under 34 minutes, 2 s under 3 hours, 30 s under 3 days, 5 minutes under 90 days, and an hour past that. Telling them apart would take a second copy of the highest, which 2026111623513500 decided against.
+		- It departs from the wording by one bucket. The oldest bucket of the finest tier that reaches back to the max age can have a sample from shortly before it: 0.25 s for a max age under 34 minutes, 2 s under 3 hours, 30 s under 3 days, 5 minutes under 90 days, and an hour past that. Telling them apart would take a second copy of the highest, which 2026111623513500 decided against.
 	- Branch: dec2-2026120116022511
 	- Test case: `history::tests::highest_stops_at_trim` (dg3qc), at max ages of 10 minutes, 2 hours and 2 days, and read back. It fails with the coarsest tier read alone. dfejh and dfejk still pass.
 		- Swept: `History::highest` is the only reader of the highest. `tier_for`'s coarsest fallback is for a time before every tier, and the drawing's oldest column reads the same finest tier that reaches the cut, so it's off by the same one bucket at most.
@@ -555,7 +555,7 @@ Sorted per the notes in [Template](#template).
 	- Actual cause: as the possible cause says.
 	- Actual effort: Low
 	- Decisions:
-		- Once a load has run, a graph shown again adopts from the sections kept in memory, which are as new as the file or newer. Before any load, as with history just turned on, it still reads the file. With no history path it starts empty, as before.
+		- Once a load has run, a graph shown again adopts from the sections kept in memory, which are as new as the file or newer. Before any load, as with history newly turned on, it reads the file. With no history path it starts empty, as before.
 		- A section a shown graph adopts leaves the kept list, as `Graphs::load` leaves it, so a save writes only the graph's own copy.
 	- Actual fix: `Graphs::set_look` in `core/src/graphs.rs`.
 	- Branch: dec2-2026120116022511
