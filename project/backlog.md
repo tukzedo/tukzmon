@@ -326,7 +326,8 @@ Sorted per the notes in [Template](#template).
 - Code review 20261201 item 29: No test catches a guarded control taking the focus from the wheel
 	- ID: 2026120116022529
 	- Type: Enhancement
-	- Status: Queued
+	- Status: Closed
+	- Closed reason: Done
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Low
 	- Opened: 20261201-160225
@@ -336,7 +337,19 @@ Sorted per the notes in [Template](#template).
 		- A test fails if a guarded control, or a parent of what's under the pointer, takes the focus from the wheel, as design.md says it doesn't.
 	- Progress log:
 		- 20261201: dfxv3 sends its wheel event with `sendEvent`, which Qt doesn't treat as spontaneous, and Qt gives the focus on a wheel only for spontaneous events. So the test can't fail on a focus change. Checking each control's focus policy would.
+		- 20261203: the `wheel_focus` hook in `settings/src/qt.cpp` wheels every guarded control, tab by tab, with the tab list focused. It marks the event spontaneous through QEvent's `QSpontaneKeyEvent` friend, as QtTest does, and hands it to `QApplication::notify` at what's under the pointer. So Qt's own focus walk runs, over the control and its parents.
+		- Verified: dg4ky failed with `guard` not setting the focus policy (every number box and dropdown took the focus), and with each guarded control's parent set to wheel focus. It passes with neither.
+	- Decisions:
+		- The test runs Qt's real focus walk on a spontaneous event rather than checking each control's focus policy, so a parent, a focus proxy, or a Qt change is judged as Qt judges it.
+		- The expected list comes from the spec's rows: every slider twice, for its number box, and every number box and dropdown once. So a control left unguarded fails too.
 	- Estimated effort: Low
+	- Actual effort: Low
+	- Branch: dec3-2026120116022529
+	- Commit: `0f3fe77`
+	- Test case: `bridge::tests::wheel_keeps_focus` (dg4ky).
+		- Swept: every `WheelToPage::guard` call (number boxes, sliders, dropdowns), all 75 controls, each shown on some tab. The color picker's boxes aren't guarded, by design.md.
+	- Acceptance signoff: Self-closed: its test fails with the focus policy taken out, and passes.
+	- Closed: 20261203-083320
 
 - Test defyn doesn't read the shared toolkit's source, though the panel plugin now runs some of it
 	- ID: 2026120305112603

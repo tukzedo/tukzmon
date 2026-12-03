@@ -433,6 +433,13 @@ pub mod ffi {
 		/// 1 when no value changed and when the page scrolled.
 		#[allow(dead_code, reason = "only the tests ask")]
 		fn wheel_steps(d: &mut Dialog) -> Vec<String>;
+		/// Every control the wheel scrolls the page from, each wheeled once
+		/// as the user would, with the tab list focused: per control its
+		/// name and "kept" when the focus stayed, "to" and what took it,
+		/// "covered" when something else was under the pointer, or "never
+		/// shown" when no tab showed it.
+		#[allow(dead_code, reason = "only the tests ask")]
+		fn wheel_focus(d: &mut Dialog) -> Vec<String>;
 		/// Opens the window, picks each tab named in `picks`, split at
 		/// commas, scrolls its page to `scroll`, types `search` in the search
 		/// box, and closes it by Cancel. Gives how far the page scrolled.
@@ -1758,6 +1765,30 @@ mod tests {
 				}
 			}
 			assert_eq!(ffi::wheel_steps(&mut d), want);
+			assert!(!d.dirty());
+		});
+	}
+
+	// Test ID: dg4ky
+	#[test]
+	#[cfg_attr(miri, ignore = "it builds the Qt window, and Miri can't call C++")]
+	fn wheel_keeps_focus() {
+		on_qt(|| {
+			let path = std::env::temp_dir().join(format!("test_tukzmon-settings_{}_wheel_focus_never_written.shcl", std::process::id()));
+			let mut d = Dialog::open(path).unwrap();
+			// a slider's number box is guarded too
+			let mut want: Vec<String> = dialog_rows(&d)
+				.iter()
+				.flat_map(|r| match r.control {
+					ffi::ControlKind::Slider => vec![format!("{} kept", r.id); 2],
+					ffi::ControlKind::Number | ffi::ControlKind::Dropdown => vec![format!("{} kept", r.id)],
+					_ => vec![],
+				})
+				.collect();
+			let mut got = ffi::wheel_focus(&mut d);
+			want.sort();
+			got.sort();
+			assert_eq!(got, want);
 			assert!(!d.dirty());
 		});
 	}
