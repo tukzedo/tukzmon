@@ -1560,10 +1560,10 @@ fTest_installer_version_order() {
 	((ok))
 }
 
-## Test ID: df4xb
-fTest_installer_installs() {
-	local t="${work}/installer" out='' rc=0 f='' lib='' share='' pkgRoot='' sums=''
-	local tag=v1.0.0-beta.10 deb=tukzmon-1.0.0-beta.10-linux-x86_64.deb
+## The installer's stand-in release, tools and box, in folder T. Sets the caller's tag, deb and pkgRoot.
+fInstallerRig() {
+	local t="${1}" sums=''
+	tag=v1.0.0-beta.10; deb=tukzmon-1.0.0-beta.10-linux-x86_64.deb
 	mkdir -p -- "${t}/bin" "${t}/home" "${t}/tmp" "${t}/srv/${tag}"
 	## A release list with only a draft and prereleases, served by a curl
 	## that reads files.
@@ -1587,10 +1587,15 @@ SHIM
 	printf '#!/bin/sh\ncase "$1" in -s) echo Linux ;; *) echo x86_64 ;; esac\n' > "${t}/bin/uname"
 	printf '#!/bin/sh\nprintf "\\tlibxfce4panel-2.0.so.4 (libc6,x86-64) => /usr/lib64/libxfce4panel-2.0.so.4\\n"\n' > "${t}/bin/ldconfig"
 	printf '#!/bin/sh\nexit 0\n' > "${t}/bin/pgrep"
-	printf '#!/bin/sh\necho "$*" >> "%s/panel.log"\n' "${t}" > "${t}/bin/xfce4-panel"
+	## The panel says it's 4.20.7, or FAKE_PANEL's version, or nothing when that's empty.
+	printf '#!/bin/sh\nif [ "$1" = --version ]; then [ -z "${FAKE_PANEL-4.20.7}" ] || echo "xfce4-panel ${FAKE_PANEL-4.20.7} (Xfce x)"; exit 0; fi\necho "$*" >> "%s/panel.log"\n' "${t}" > "${t}/bin/xfce4-panel"
 	printf '#!/bin/sh\n' > "${t}/bin/xfconf-query"
 	printf '#!/bin/sh\nexit 1\n' > "${t}/bin/rpm"
-	printf '#!/bin/sh\n[ -f "%s/dpkg-state" ] || exit 1\ncat "%s/dpkg-state"\n' "${t}" "${t}" > "${t}/bin/dpkg-query"
+	## dpkg-query prints dpkg-<package> for the package it's asked about.
+	printf '#!/bin/sh\nfor a; do p="$a"; done\n[ -f "%s/dpkg-$p" ] || exit 1\ncat "%s/dpkg-$p"\n' "${t}" "${t}" > "${t}/bin/dpkg-query"
+	## ldd prints ldd.out when there is one, as glibc's ldd does on a system that's too old.
+	printf '#!/bin/sh\nif [ -f "%s/ldd.out" ]; then cat "%s/ldd.out"; else exec %s "$@"; fi\n' "${t}" "${t}" "$(command -v ldd)" > "${t}/bin/ldd"
+	printf '#!/bin/sh\necho "glibc 2.36"\n' > "${t}/bin/getconf"
 	printf '#!/bin/sh\necho "$*" >> "%s/apt.log"\n' "${t}" > "${t}/bin/apt-get"
 	printf '#!/bin/sh\nexec "$@"\n' > "${t}/bin/sudo"
 	chmod +x "${t}/bin/"*
@@ -1603,6 +1608,12 @@ SHIM
 	dpkg-deb --root-owner-group -b "${pkgRoot}" "${t}/srv/${tag}/${deb}" > /dev/null || { fWhy "couldn't build the stand-in .deb"; return 1; }
 	sums="${t}/srv/${tag}/tukzmon-1.0.0-beta.10-sha256sums.txt"
 	(cd "${t}/srv/${tag}" && sha256sum -- "${deb}" > "${sums}")
+}
+
+## Test ID: df4xb
+fTest_installer_installs() {
+	local t="${work}/installer" out='' rc=0 f='' lib='' share='' pkgRoot='' tag='' deb=''
+	fInstallerRig "${t}" || return 1
 	## setsid, so a run by hand doesn't ask on its terminal.
 	fRun() { rc=0; out="$(cd / && env -u XDG_DATA_HOME FAKE_SRV="${t}/srv" HOME="${1}" TMPDIR="${t}/tmp" PATH="${t}/bin:${PATH}" setsid -w bash "${cicd}/../install.bash" "${@:2}" < "${feed}" 2>&1)" || rc=$?; }
 	local feed=/dev/null
@@ -1632,11 +1643,11 @@ SHIM
 
 	## The system install goes through apt-get, once, and names the user copy
 	## that shadows it.
-	echo 'installed 1.0.0~beta.2' > "${t}/dpkg-state"
+	echo 'installed 1.0.0~beta.2' > "${t}/dpkg-tukzmon"
 	fRun "${t}/home" --target system --yes
 	((rc == 0)) && [[ "${out}" == *"over 1.0.0~beta.2"* && "${out}" == *"is a user install"* ]] || { fWhy "the system install (${rc}): ${out}"; return 1; }
 	[[ "$(cat -- "${t}/apt.log")" == "install -y "*"/${deb}" ]] || { fWhy "apt-get got: $(cat -- "${t}/apt.log")"; return 1; }
-	echo 'installed 1.0.0~beta.10' > "${t}/dpkg-state"
+	echo 'installed 1.0.0~beta.10' > "${t}/dpkg-tukzmon"
 	fRun "${t}/home" --target system --yes
 	((rc == 0)) && [[ "${out}" == *"Already up to date"* ]] || { fWhy "a second system run (${rc}): ${out}"; return 1; }
 	[[ "$(wc -l < "${t}/apt.log")" -eq 1 ]] || { fWhy "a second system run ran apt-get"; return 1; }
@@ -1647,6 +1658,74 @@ SHIM
 	fRun "${t}/home2" --yes
 	((rc == 1)) && [[ "${out}" == *"checksum doesn't match"* && ! -e "${t}/home2/.local" ]] || { fWhy "a bad sum (${rc}): ${out}"; return 1; }
 	[[ -z "$(ls -A -- "${t}/tmp")" ]] || { fWhy "left in its temp folder: $(ls -A -- "${t}/tmp")"; return 1; }
+}
+
+## Test ID: dg3pd
+fTest_installer_refuses_what_cant_load() {
+	local t="${work}/installer-old" out='' rc=0 pkgRoot='' tag='' deb='' at='/x/unpacked/usr/lib/x86_64-linux-gnu/xfce4/panel/plugins/libtukzmon.so' bin='/x/unpacked/usr/bin/tukzmon-settings'
+	fInstallerRig "${t}" || return 1
+	fRun() { rc=0; out="$(cd / && env -u XDG_DATA_HOME FAKE_SRV="${t}/srv" HOME="${t}/${1}" TMPDIR="${t}/tmp" PATH="${t}/bin:${PATH}" setsid -w bash "${cicd}/../install.bash" --yes < /dev/null 2>&1)" || rc=$?; }
+	## As glibc 2.36's ldd prints it for this build.
+	printf '%s:\n%s: /lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.38'"'"' not found (required by %s)\n%s: /lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.39'"'"' not found (required by %s)\n\tlibc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x00007f9cde460000)\n%s:\n%s: /lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.34'"'"' not found (required by %s)\n\tlibQt6Core.so.6 => not found\n' \
+		"${at}" "${at}" "${at}" "${at}" "${at}" "${bin}" "${bin}" "${bin}" > "${t}/ldd.out"
+	fRun home1
+	((rc == 1)) && [[ "${out}" == *"needs glibc 2.39 or later, and this system has 2.36"* && ! -e "${t}/home1/.local" && ! -e "${t}/panel.log" ]] || { fWhy "an old glibc (${rc}): ${out}"; return 1; }
+	printf '%s:\n%s: /lib/x86_64-linux-gnu/libstdc++.so.6: version `GLIBCXX_3.4.32'"'"' not found (required by %s)\n' "${bin}" "${bin}" "${bin}" > "${t}/ldd.out"
+	fRun home1
+	((rc == 1)) && [[ "${out}" == *"needs newer libraries than this system has: GLIBCXX_3.4.32 in libstdc++.so.6"* && ! -e "${t}/home1/.local" ]] || { fWhy "an old libstdc++ (${rc}): ${out}"; return 1; }
+	## A missing library is only noted, by its own name.
+	printf '%s:\n\tlibc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x00007f9cde460000)\n%s:\n\tlibQt6Core.so.6 => not found\n' "${at}" "${bin}" > "${t}/ldd.out"
+	fRun home1
+	((rc == 0)) && [[ "${out}" == *"These libraries aren't installed: libQt6Core.so.6 tukzmon needs"* && -e "${t}/home1/.local" ]] || { fWhy "a missing library (${rc}): ${out}"; return 1; }
+	: > "${t}/ldd.out"
+	## The panel's version, from the panel or from dpkg when it can't say.
+	FAKE_PANEL=4.18.6 fRun home2
+	((rc == 1)) && [[ "${out}" == *"needs the XFCE 4.20 panel or later, and this one is 4.18.6"* && ! -e "${t}/home2/.local" ]] || { fWhy "a 4.18 panel (${rc}): ${out}"; return 1; }
+	echo 'installed 4.18.6-1' > "${t}/dpkg-xfce4-panel"
+	FAKE_PANEL='' fRun home2
+	((rc == 1)) && [[ "${out}" == *"this one is 4.18.6"* && ! -e "${t}/home2/.local" ]] || { fWhy "a 4.18 panel by dpkg (${rc}): ${out}"; return 1; }
+	echo 'installed 1:4.20.4-1' > "${t}/dpkg-xfce4-panel"
+	FAKE_PANEL='' fRun home2
+	((rc == 0)) && [[ -e "${t}/home2/.local" ]] || { fWhy "a 4.20 panel by dpkg (${rc}): ${out}"; return 1; }
+	FAKE_PANEL=4.20 fRun home3
+	((rc == 0)) || { fWhy "a 4.20 panel (${rc}): ${out}"; return 1; }
+	[[ -z "$(ls -A -- "${t}/tmp")" ]] || { fWhy "left in its temp folder: $(ls -A -- "${t}/tmp")"; return 1; }
+}
+
+## Test ID: dg3pe
+fTest_installer_relative_tmpdir() {
+	local t="${work}/installer-reltmp" out='' rc=0 pkgRoot='' tag='' deb='' rpm='' c=''
+	fInstallerRig "${t}" || return 1
+	: > "${t}/ldd.out"
+	mkdir -- "${t}/reltmp" "${t}/rbin"
+	fRun() { rc=0; out="$(cd "${t}" && env -u XDG_DATA_HOME FAKE_SRV="${t}/srv" HOME="${t}/${1}" TMPDIR=reltmp PATH="${2}" setsid -w bash "${cicd}/../install.bash" --yes < /dev/null 2>&1)" || rc=$?; }
+	fRun home1 "${t}/bin:${PATH}"
+	((rc == 0)) && [[ -e "${t}/home1/.local/share/xfce4/panel/plugins/tukzmon.desktop" ]] || { fWhy "a .deb with a relative TMPDIR (${rc}): ${out}"; return 1; }
+	[[ -z "$(ls -A -- "${t}/reltmp")" ]] || { fWhy "left in its relative temp folder: $(ls -A -- "${t}/reltmp")"; return 1; }
+	## The rpm, with no dpkg-deb on the PATH. It extracts in another folder, and the stand-in rpm is a tar.
+	rpm="${deb%.deb}.rpm"
+	tar -C "${pkgRoot}" -cf "${t}/srv/${tag}/${rpm}" usr
+	(cd "${t}/srv/${tag}" && sha256sum -- "${rpm}" >> "tukzmon-${tag#v}-sha256sums.txt")
+	printf '#!/bin/sh\nexec cat "$1"\n' > "${t}/bin/rpm2cpio"
+	printf '#!/bin/sh\nexec %s -xf -\n' "$(command -v tar)" > "${t}/bin/cpio"
+	chmod +x -- "${t}/bin/rpm2cpio" "${t}/bin/cpio"
+	for c in bash env setsid sha256sum mktemp tr sed awk grep cp chmod mv mkdir find head sort id rm cat; do ln -s -- "$(command -v "${c}")" "${t}/rbin/${c}"; done
+	fRun home2 "${t}/bin:${t}/rbin"
+	((rc == 0)) && [[ "${out}" == *"${rpm}"* && -e "${t}/home2/.local/share/xfce4/panel/plugins/tukzmon.desktop" ]] || { fWhy "an rpm with a relative TMPDIR (${rc}): ${out}"; return 1; }
+	[[ -z "$(ls -A -- "${t}/reltmp")" ]] || { fWhy "the rpm left in its relative temp folder: $(ls -A -- "${t}/reltmp")"; return 1; }
+}
+
+## Test ID: dg3pf
+fTest_installer_script_on_stdin() {
+	local t="${work}/installer-stdin" out='' rc=0 pkgRoot='' tag='' deb=''
+	fInstallerRig "${t}" || return 1
+	: > "${t}/ldd.out"
+	## As curl | bash with no terminal, so the next line of the script is all there is to read.
+	fRun() { rc=0; out="$(cd / && cat -- "${cicd}/../install.bash" | env -u XDG_DATA_HOME FAKE_SRV="${t}/srv" HOME="${t}/home" TMPDIR="${t}/tmp" PATH="${t}/bin:${PATH}" setsid -w bash "$@" 2>&1)" || rc=$?; }
+	fRun
+	((rc == 1)) && [[ "${out}" == *"no terminal to ask on"* && ! -e "${t}/home/.local" ]] || { fWhy "with the script on stdin (${rc}): ${out}"; return 1; }
+	fRun -s -- --yes
+	((rc == 0)) && [[ -e "${t}/home/.local/share/xfce4/panel/plugins/tukzmon.desktop" ]] || { fWhy "with the script on stdin and --yes (${rc}): ${out}"; return 1; }
 }
 
 ## Test ID: dfz1s
@@ -2039,3 +2118,6 @@ exit "${failed}"
 ##		- 2026-12-02: Miri's plan by the last log's times, and a module's parts.
 ##		- 2026-12-02: Remote sync keeps what was staged.
 ##		- 2026-12-02: Publish takes only the bytes the run wrote, and Cargo.lock only from Build with no manifest edits.
+##		- 2026-12-02: The installer refuses an old panel, glibc or library,
+##		  takes a relative TMPDIR, and doesn't read its answer from the script
+##		  on stdin.

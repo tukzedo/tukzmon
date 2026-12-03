@@ -22,6 +22,21 @@ This is a product backlog just for pre-v1.0.0 release. After that, bugs, feature
 
 Sorted per the notes in [Template](#template).
 
+- The direct install takes a relative XDG_DATA_HOME, and installs under the current folder
+	- ID: 2026120216575366
+	- Type: Bug
+	- Status: Queued
+	- Target version: v1.0.0-beta.2
+	- Priority|Severity: Low
+	- Opened: 20261202-165753
+	- Opened by: t00mietum
+	- Related IDs: 2026120116022519
+	- Steps to reproduce: `XDG_DATA_HOME=x/share bash install.bash --yes`.
+	- Incorrect behavior: it puts the plugin under `x/` in the current folder, where the panel never looks.
+	- Expected behavior: it ignores a relative XDG_DATA_HOME and uses `~/.local/share`, as the XDG spec says.
+	- Reproduced: No. Found by reading, while fixing the relative TMPDIR.
+	- Estimated effort: Low
+
 - Installer script for a direct install
 	- ID: 2026110310450005
 	- Type: Feature
@@ -326,7 +341,8 @@ Sorted per the notes in [Template](#template).
 - Code review 20261201 item 5: The direct install says "Installed" on a box where the plugin can't load, and names its own files as missing libraries
 	- ID: 2026120116022505
 	- Type: Bug
-	- Status: Queued
+	- Status: Waiting on UAT
+		- The wording of the 3 refusals: an old panel, an old glibc, and another library too old.
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Avg
 	- Opened: 20261201-160225
@@ -340,6 +356,21 @@ Sorted per the notes in [Template](#template).
 	- Possible cause: the missing-library check takes every ldd line with "not found", including the "version `GLIBC_2.39' not found" lines.
 	- Sweep: `dev-install.bash` builds on the box, so it can't hit this. `dogfood_tukzmon.bash` reaches only the user's own boxes.
 	- Estimated effort: Low
+	- Actual effort: Low
+	- Actual cause: the user install never asked the panel its version, and read every ldd line with "not found", so a missing symbol version such as `GLIBC_2.39` became a note naming the file that needs it.
+	- Actual fix: a user install refuses a panel older than 4.20 before the download, from `xfce4-panel --version`, else dpkg or rpm. After the download it reads ldd's "version ... not found" lines and refuses with the glibc the build needs and the one the system has, or with the other library that's too old. The note lists only `=> not found` libraries, by name. design.md XFCE plugin says so.
+	- Decisions:
+		- 20261202: the panel check is for the user install only, since 4.18 doesn't read the user plugin folders. A system install puts the plugin in the panel's own folder, where 4.18 might load it, and that wasn't tried.
+		- 20261202: a panel whose version can't be read, such as with no display and no dpkg or rpm entry, isn't refused.
+		- 20261202: a missing library stays a note, since it can be installed after.
+	- Progress log:
+		- Verified: dg3pd failed on the old script, which installed and named `/x/.../tukzmon-settings:` as a library, and passes now.
+		- Verified: in a Debian 10 container with glibc 2.28, the real ldd on the real build gave "needs glibc 2.39 or later, and this system has 2.28", and nothing was installed. In a Debian 13 container it installed, and the note named only libraries.
+		- Verified: the quick gate's lint and test areas passed.
+	- Swept: `ldd` is called once, in `install.bash`. `dev-install.bash` and `dogfood_tukzmon.bash` don't run ldd.
+	- Test case: `installer_refuses_what_cant_load` (dg3pd), in `cicd/tests/guards.bash`.
+	- Branch: dec2-2026120116022505
+	- Commit: ab9c4fa
 
 - Code review 20261201 item 6: A click in a number box that has the focus selects all of it, after its arrows or the search box's clear button were used
 	- ID: 2026120116022506
@@ -549,7 +580,8 @@ Sorted per the notes in [Template](#template).
 - Code review 20261201 item 19: The direct install leaves its temp folder behind with a relative TMPDIR, and can't extract an rpm then
 	- ID: 2026120116022519
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
+	- Closed reason: Done
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Low
 	- Opened: 20261201-160225
@@ -563,11 +595,24 @@ Sorted per the notes in [Template](#template).
 	- Possible cause: the cleanup guard matches only an absolute path, and the rpm branch changes folder before it opens the relative package path.
 	- Sweep: `mktemp` is called once in `install.bash`.
 	- Estimated effort: Low
+	- Actual effort: Low
+	- Actual cause: mktemp keeps a relative TMPDIR relative. The cleanup guard takes only an absolute path, and the rpm extract changes folder before it opens the package.
+	- Actual fix: `install.bash` resolves TMPDIR to an absolute path before mktemp, and fails with a plain reason when it can't.
+	- Progress log:
+		- Verified: dg3pe failed on the old script, which left `reltmp/tukzmon-install.*` with a .deb, and said "couldn't extract" with an rpm. It passes now, with both.
+		- Verified: the quick gate's lint and test areas passed.
+	- Swept: `mktemp` is called once in `install.bash`. XDG_DATA_HOME can be relative too, which is 2026120216575366.
+	- Test case: `installer_relative_tmpdir` (dg3pe), in `cicd/tests/guards.bash`.
+	- Branch: dec2-2026120116022505
+	- Commit: ab9c4fa
+	- Acceptance signoff: Self-closed: intent clear, tests pass.
+	- Closed: 20261202-165739
 
 - Code review 20261201 item 20: `curl | bash` with no terminal reads its answer from the script itself, and exits 0 having done nothing
 	- ID: 2026120116022520
 	- Type: Bug
-	- Status: Queued
+	- Status: Closed
+	- Closed reason: Done
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Low
 	- Opened: 20261201-160225
@@ -581,6 +626,19 @@ Sorted per the notes in [Template](#template).
 	- Possible cause: the stdin fallback can't tell a script read from stdin from a person's answer.
 	- Sweep: the one question in `install.bash`. SilkTerm's copy belongs in its own backlog.
 	- Estimated effort: Low
+	- Actual effort: Low
+	- Actual cause: with no terminal, the question read stdin, which held the rest of the script.
+	- Actual fix: `install.bash` notes when bash reads the script from stdin, by `s` in `$-` on bash 4 and later, or an empty `BASH_SOURCE` with no `c` on bash 3.2. Then the question has nobody to ask, so it says to run it with `--yes`, and exits 1.
+	- Progress log:
+		- Verified: dg3pf failed on the old script, which said "Stopped. Nothing was touched." and exited 0, and passes now. `bash -s -- --yes` with the script on stdin still installs.
+		- Verified: the stdin test gave the same answer under bash 3.2.57 and bash 5, piped, with `-s`, from a file, with `-c` and from `<(...)`.
+		- Verified: the quick gate's lint and test areas passed.
+	- Swept: `fConfirm` is the one question in `install.bash`. SilkTerm's `install.bash` has the same fault, and belongs in its own backlog.
+	- Test case: `installer_script_on_stdin` (dg3pf), in `cicd/tests/guards.bash`.
+	- Branch: dec2-2026120116022505
+	- Commit: ab9c4fa
+	- Acceptance signoff: Self-closed: intent clear, tests pass.
+	- Closed: 20261202-165739
 
 - Code review 20261201 item 21: After `git gc`, every build reruns the settings build script and recompiles qt.cpp
 	- ID: 2026120116022521
