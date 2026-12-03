@@ -200,7 +200,7 @@ struct Base {
 	picked: [usize; GRAPHS],
 }
 
-// None when no hue draw reads apart at this saturation and brightness
+// None when I/O wait and system look alike, or no hue draw reads apart at this saturation and brightness
 fn base(r: &mut Roll) -> Option<Base> {
 	let soft = r.unit();
 	let s = lerp(1.0, 0.33, soft) * r.within((0.85, 1.0));
@@ -210,6 +210,11 @@ fn base(r: &mut Roll) -> Option<Base> {
 	let alarm = Hsv { h: r.within(ALARM_HUES).rem_euclid(1.0), s: lerp(1.0, 0.62, soft) * r.within((0.95, 1.0)), v: r.within((0.95, 1.0)) };
 	let warn = Hsv { h: r.within(WARN_HUES), s: lerp(1.0, 0.53, soft) * r.within((0.95, 1.0)), v: lerp(0.78, 0.94, soft) * r.within((0.95, 1.05)) };
 	let alarms = [alarm, warn].map(|c| Lab::of(pick::to_rgb(c)));
+	// pale red and pale orange can meet; checked before the hue draws so a
+	// seed that passes rolls as it did before
+	if ciede2000(alarms[0], alarms[1]) < APART {
+		return None;
+	}
 	let (hues, picked) = (0..TRIES).find_map(|_| {
 		let hues = lead_hues(r);
 		steps(&hues, s, v, &alarms).map(|picked| (hues, picked))
@@ -644,6 +649,20 @@ mod tests {
 	#[test]
 	fn seed_zero_last_resort() {
 		assert!(base(&mut Roll(0)).is_some());
+	}
+
+	// Test ID: dg4k3
+	#[test]
+	fn roll_alarms_read_apart() {
+		use tukzmon_core::color::apart;
+		// 12676 was the worst of 20,000 seeds, 8.5 apart
+		let found = [12_676];
+		for seed in SEEDS.chain(found) {
+			let t = theme(seed);
+			let [alarm, warn] = config::ALARMS.map(|id| Rgb::parse(&t.iter().find(|(i, _)| *i == id).unwrap().1).unwrap());
+			let d = apart(alarm, warn);
+			assert!(d >= APART, "{seed}: {d:.1}");
+		}
 	}
 
 	// Test ID: decdx

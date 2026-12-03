@@ -297,7 +297,8 @@ Sorted per the notes in [Template](#template).
 - Code review 20261201 item 28: Randomize can roll I/O wait and System less than 10 apart
 	- ID: 2026120116022528
 	- Type: Enhancement
-	- Status: Queued
+	- Status: Closed
+	- Closed reason: Done
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Low
 	- Opened: 20261201-160225
@@ -306,6 +307,21 @@ Sorted per the notes in [Template](#template).
 	- Requirements:
 		- The alarm and warn colors Randomize rolls are 10 or more apart, as the one-color built-ins keep them. design.md calls these the ones to watch.
 	- Estimated effort: Low
+	- Actual effort: Low
+	- Reproduced: seed 66 rolled I/O wait and system 9.8 apart.
+	- Actual cause: nothing checked I/O wait against system. Pale red and pale orange can meet.
+	- Actual fix: a roll whose I/O wait and system are under 10 apart draws its saturation, brightness and alarms again, the same way as a roll whose leads can't read apart. The check comes before the hue draws, so every seed that passed rolls as before.
+	- Verified: every seed from 0 to 19,999 rolls the 2 apart.
+	- Decisions:
+		- Draw the whole base again rather than only the alarms. It's bounded by the existing redraw limit and seed 0, so it can't loop.
+		- dejbr checks the 2 apart in all 9 built-ins now. Each already passes, at 11.1 or more.
+	- Sweep: battery's on battery and critical, and temperature's critical, which take the same 2 colors. The built-ins.
+	- Swept: decdt checks the battery and temperature take CPU's alarm and warn, so dg4k3 covers them. dejbr covers the built-ins.
+	- Test case: `dice::tests::roll_alarms_read_apart` (dg4k3), over 2000 seeds and seed 12676. It fails before the fix at seed 66 and passes after. dejbr's new check fails with Primary's system set near its I/O wait.
+	- Branch: dec3-2026120116022528
+	- Commit: 39baaea
+	- Acceptance signoff: Self-closed: dg4k3 fails before and passes after.
+	- Closed: 20261203-082000
 
 - Code review 20261201 item 29: No test catches a guarded control taking the focus from the wheel
 	- ID: 2026120116022529

@@ -1664,6 +1664,9 @@ mod tests {
 					assert!(d >= APART, "{}: {} and {} are {d:.1} apart", p.key, LEADS[a].0, LEADS[b].0);
 				}
 			}
+			let [iowait, system] = ALARMS.map(|id| Rgb::parse(get(id).unwrap()).unwrap());
+			let d = apart(iowait, system);
+			assert!(d >= APART, "{}: I/O wait and system are {d:.1} apart", p.key);
 			for alarm in ALARMS {
 				let c = Rgb::parse(get(alarm).unwrap()).unwrap();
 				for (lead, (g, _)) in leads.iter().zip(LEADS) {
