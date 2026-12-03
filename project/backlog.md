@@ -198,8 +198,8 @@ Sorted per the notes in [Template](#template).
 - Design docs: reset icon and label placement in the settings window, once it passes UAT
 	- ID: 2026112016263003
 	- Type: Task
-	- Status: Stalled
-		- Held for 2026112016262892, 2026112016262929, and 2026112016262966 to be in place and pass UAT.
+	- Status: Queued
+		- 20261203: all 3 prereqs are Closed, so it's back in the queue. SilkTerm's and nemo-anywhere's docs go to their own rounds.
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Low
 	- Opened: 20261120-162628
