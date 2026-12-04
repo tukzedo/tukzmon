@@ -930,6 +930,7 @@ mod tests {
 
 	// Test ID: dg3qc
 	#[test]
+	#[cfg_attr(miri, ignore = "too slow under Miri")]
 	fn highest_stops_at_trim() {
 		let hour = 3600.0_f64;
 		// max age, sample length, and the finest tier that reaches back that far
