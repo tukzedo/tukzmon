@@ -38,8 +38,8 @@ nfpm="${NFPM:-nfpm}"
 fDie() { echo "package: $*" >&2; exit 1; }
 
 [[ "${ver}" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]] || fDie "not a version: '${ver}'"
-## The release name, Debian's name, which nfpm turns into aarch64 for the
-## .rpm, and the multiarch folder.
+## Each arch's release name, Debian's name, and multiarch folder. nfpm turns
+## Debian's arm64 into aarch64 for the .rpm.
 case "${arch}" in
 	x86_64) debArch="amd64"; multiarch="x86_64-linux-gnu" ;;
 	arm64)  debArch="arm64"; multiarch="aarch64-linux-gnu" ;;

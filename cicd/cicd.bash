@@ -79,8 +79,8 @@
 ##	                      runs the tests under Miri on the same nightly, one
 ##	                      Miri per module, longest first by the last log's
 ##	                      times, and a module past TUKZMON_MIRI_SPLIT_MINUTES
-##	                      split. TUKZMON_MIRI_FILTER=<part of a name>
-##	                      runs only those. A test that stops Miri fails, and a
+##	                      is split. TUKZMON_MIRI_FILTER=<text> runs only the
+##	                      tests whose names contain it. A test that stops Miri fails, and a
 ##	                      new Miri runs the rest of its module. A module past
 ##	                      TUKZMON_MIRI_MINUTES fails. The log, with each
 ##	                      module's time, goes to cicd/artifacts/miri/
@@ -107,7 +107,7 @@
 ##	                      sync again and push. A file edited before the step
 ##	                      that changed it, or after, is left out, since it may
 ##	                      be someone else's work. So is Cargo.lock while a
-##	                      Cargo.toml has edits. Only the default run, --quick
+##	                      Cargo.toml has edits. Only the default run, --quick,
 ##	                      and --long publish
 ##	  A step that's off isn't counted, and the first section says why it's off.
 ##	  A run whose options leave no check on fails, with exit 2.
@@ -173,7 +173,7 @@
 ##	   -q, --quiet         quieter cargo, and no prompt. Step lines still print
 ##	   -m, --message MSG   the publish step's commit message. Without it, the run
 ##	                       asks at the start, and a blank answer, --quiet, or no
-##	                       terminal takes "cicd run". Also --msg MSG and -m=MSG
+##	                       terminal means "cicd run". Also --msg MSG and -m=MSG
 ##	   -h, --help          show this help
 ##	- Jobs: half the logical CPUs, or a quarter when the 1-minute load is over
 ##	  half the CPU count, worked out before each step and passed to cargo's -j
@@ -471,7 +471,7 @@ fStepSync() {
 		fEcho_Clean "WARNING: the fetch failed, maybe offline, so the run goes on with the local tree"
 		return 0
 	fi
-	out="$(git rev-list --left-right --count "HEAD...${upstream}")" || { fEcho_Clean "git couldn't count the commits apart from ${upstream}"; return 1; }
+	out="$(git rev-list --left-right --count "HEAD...${upstream}")" || { fEcho_Clean "git couldn't count the commits ahead of and behind ${upstream}"; return 1; }
 	read -r ahead behind <<< "${out}"
 	if ((! behind)); then
 		if ((ahead)); then fEcho_Clean "${ahead} commit(s) ahead of ${upstream}, nothing to take"; else fEcho_Clean "level with ${upstream}"; fi
@@ -480,11 +480,11 @@ fStepSync() {
 	## A fast-forward refuses to touch a modified file, so stash around it.
 	if ! git diff --quiet || ! git diff --cached --quiet || [[ -n "$(git ls-files --others --exclude-standard)" ]]; then dirty=1; fi
 	if ((dirty)); then git stash push --quiet --include-untracked --message "cicd sync $(fNow)" || return 1; fi
-	## Diverged: a clean merge goes in so the run tests both sides, and one that conflicts is backed out.
+	## When the branches diverged, a clean merge is made so the run tests both sides, and one that conflicts is backed out.
 	if ((ahead)); then
 		if out="$(git merge --no-ff --no-edit --quiet "${upstream}" 2>&1)"; then ok=1; else git merge --abort > /dev/null 2>&1 || true; fi
 	elif git merge --ff-only --quiet "${upstream}"; then ok=1; fi
-	## --index puts back what was staged. It refuses, touching nothing, when upstream moved the staged lines, and then a plain pop brings the edits back unstaged. git keeps the entry when a pop conflicts.
+	## --index puts back what was staged. It refuses without touching anything when upstream moved the staged lines, and then a plain pop brings the edits back unstaged. git keeps the entry when a pop conflicts.
 	if ((dirty)); then
 		if popOut="$(git stash pop --index --quiet 2>&1)"; then :
 		elif git diff --quiet && git diff --cached --quiet && [[ -z "$(git ls-files --others --exclude-standard)" ]] && git stash pop --quiet; then
@@ -801,11 +801,11 @@ fStepPackage() {
 
 ## Installs the arm64 .deb on the arm64 test box, under VM_STATE's wrap, which
 ## takes the box in the host lock and puts a VM back as it found it. The
-## check script writes ran first, so a wrap that never started it, such as for
-## a box that's off and won't boot, or held past ARM64_BOX_WAIT, is told apart
-## from a check that failed. Those, and a box that doesn't answer ssh, are a
-## SKIP, which stepSkip says why.
-## Only a .deb this run's Packages step made goes on the box. A .deb an earlier run left in PACKAGE_DIR isn't in this run's sums, in the Packages step's work folder under TMPDIR, which the image shares.
+## check script writes a "ran" file first, so a wrap that never started it,
+## such as for a box that's off and won't boot or one held past
+## ARM64_BOX_WAIT, can be told apart from a check that failed. Those, and a
+## box that doesn't answer ssh, are a SKIP, and stepSkip says why.
+## Only a .deb this run's Packages step made goes on the box. A .deb an earlier run left in PACKAGE_DIR isn't in this run's sums file, which is in the Packages step's work folder under TMPDIR, shared with the image.
 fStepArm64Box() {
 	local ver='' deb='' out="${TMPDIR}/arm64-box" rc=0 name='' sums='' want='' got=''
 	if [[ -z "${VM_STATE:-}" || ! -x "${VM_STATE}" ]]; then
@@ -815,12 +815,12 @@ fStepArm64Box() {
 	name="tukzmon-${ver}-linux-arm64.deb"; deb="${root}/${PACKAGE_DIR}/${name}"; sums="${TMPDIR}/packages/tukzmon-${ver}-sha256sums.txt"
 	[[ -z "${ver}" || ! -f "${sums}" ]] || want="$(awk -v n="${name}" '$2 == n { print $1 }' "${sums}")"
 	if [[ -z "${want}" ]]; then
-		fEcho_Clean "this run made no arm64 .deb, by the sums in ${sums#"${TMPDIR}/"}"
+		fEcho_Clean "this run made no arm64 .deb, according to the sums in ${sums#"${TMPDIR}/"}"
 		((! handsOff)) || return 1
 		stepSkip="no arm64 .deb from this run, since there's no arm64 build"; fEcho_Clean "SKIP: ${stepSkip}"; return 0
 	fi
 	[[ ! -f "${deb}" ]] || got="$(sha256sum < "${deb}")"
-	[[ "${got%% *}" == "${want}" ]] || { fEcho_Clean "${deb#"${root}/"} isn't the one this run made, by its sum"; return 1; }
+	[[ "${got%% *}" == "${want}" ]] || { fEcho_Clean "${deb#"${root}/"} isn't the one this run made, according to its sum"; return 1; }
 	mkdir -p -- "${out}" || return 1
 	fEcho_Clean "${VM_STATE##*/} wrap ${ARM64_BOX} -- cicd/utility/arm64-box.bash ${deb#"${root}/"}"
 	"${VM_STATE}" wrap "${ARM64_BOX}" --wait "${ARM64_BOX_WAIT}" --why "${projectName}: the arm64 .deb on ${ARM64_BOX}" -- \
@@ -1269,7 +1269,7 @@ fStepDogfood() {
 	"${here}/utility/dogfood-sync.bash" "${hostTarget}/release" || return 1
 }
 
-## What each step may change that the publish step commits. Format rewrites the sources and Demo the gif. Build is the run's first cargo build, so it's the one that brings Cargo.lock in line with the manifests, and a later step that changes it is building on a manifest edited since.
+## Prints the paths a step may change that the publish step commits. Format rewrites the sources and Demo the gif. Build is the run's first cargo build, so it's the one that brings Cargo.lock in line with the manifests, and a later step that changes it is building on a manifest edited since.
 fPublishPaths() {   ## fPublishPaths FUNCTION
 	case "$1" in
 		fStepFormat) printf '%s\n' '*.rs' '*.cpp' '*.h' '*.py' ;;
@@ -1378,7 +1378,7 @@ fi
 ## Every container gets the memory cap with no swap and goes first in line for
 ## the OOM killer, and so does this run on the host, in a user scope. A step
 ## killed at the cap exits 137 and fails. No step needs more than the default,
-## since the peaks on b23 to 2026-11-08 were Miri 13.3 GB, Soak 11.3 GB, Nix
+## since the peaks seen up to 2026-11-08 were Miri 13.3 GB, Soak 11.3 GB, Nix
 ## 5.8 GB, and Packages 3.5 GB, page cache included. Sets memCap, empty for
 ## none, and fails on a bad CICD_MEM_CAP.
 fMemCap() {
@@ -1454,7 +1454,7 @@ export TMPDIR="${runTmp}" TEMP="${runTmp}" TMP="${runTmp}"
 ((! keepTemp)) || : > "${runTmp}/keep"
 runStamp="$(fPidStamp "$$")"
 
-## Build output in the repo's target folder from an older toolchain or Cargo.lock, per utility/target-prune.bash. The pinned toolchain counts as current: a unit built now gets the rustc value of an empty crate built with it, and an incremental session its rustc -V.
+## Removes build output in the repo's target folder from an older toolchain or Cargo.lock, through utility/target-prune.bash. The pinned toolchain counts as current. An empty crate built with it gives the rustc value a unit built now gets, and its rustc -V is what an incremental session records.
 fTargetPrune() {
 	local probe="${runTmp}/rustc-probe" want='' hash='' ver='' real=''
 	local -a keep=()
@@ -1782,8 +1782,8 @@ fi
 ((! publishOn)) || fEcho_Clean "Publish:	\"${publishMsg}\""
 fEcho_Clean
 
-## A step that sets stepSkip and returns 0 is a SKIP, such as a test box that
-## isn't there, and the end of the run lists it.
+## A step that sets stepSkip and returns 0, such as when a test box isn't
+## there, is a SKIP, and the end of the run lists it.
 stepCount="${#planNames[@]}"; lastNote=""; stepSkip=""; skipped=()
 for i in "${!planNames[@]}"; do
 	n=$((i + 1)); name="${planNames[i]}"
@@ -1880,7 +1880,7 @@ exit 0
 ##		- 2026-11-29: The arm64 box step installs the arm64 .deb on the arm64
 ##		  test box, with the arm64-box area, and a step can end as a SKIP.
 ##		- 2026-11-29: Cleanup prunes what an older toolchain or Cargo.lock built from the target folders.
-##		- 2026-12-02: --no-dogfood.
+##		- 2026-12-02: --no-dogfood skips the dogfood step.
 ##		- 2026-12-02: Miri starts its modules longest first by the last log,
 ##		  and splits a long one.
 ##		- 2026-12-02: Remote sync puts back what was staged.

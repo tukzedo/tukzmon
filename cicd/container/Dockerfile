@@ -158,8 +158,8 @@ RUN apt-get update \
 # Qt, GTK and the panel library for arm64 from the same snapshot, which
 # multiarch puts beside the amd64 ones. The panel library's package isn't
 # multiarch, and apt would remove the amd64 one for it, so only its library
-# is unpacked. Then the toolchain's arm64 std. Last but the env, so it doesn't
-# rebuild anything above.
+# is unpacked. Then rustup adds the toolchain's arm64 std. It's the last layer
+# before the env, so a change here doesn't rebuild anything above.
 RUN dpkg --add-architecture arm64 \
 	&& apt-get update \
 	&& apt-get install -y --no-install-recommends \

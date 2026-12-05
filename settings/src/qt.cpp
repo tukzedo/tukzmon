@@ -214,9 +214,7 @@ private:
 	bool hit = false;
 };
 
-// The wheel over a slider, number box or dropdown scrolls the page it's on,
-// focused or not, and never changes the value. One on a page that doesn't
-// scroll does nothing.
+// The wheel over a slider, number box or dropdown scrolls the page it's on, focused or not, and never changes the value. On a page that doesn't scroll, the wheel does nothing.
 class WheelToPage final : public QObject {
 public:
 	using QObject::QObject;
@@ -798,9 +796,6 @@ protected:
 	}
 };
 
-// Qt sends a change event for a tip set to what it was, and lays the grid
-// out again for a height set to what it was, and a refresh sets most to
-// what they were.
 // Plain text, since a theme name or a path can have a tag in it, which Qt's auto format would draw rather than show as typed.
 QMessageBox::StandardButton showBox(QWidget *parent, QMessageBox::Icon icon, const QString &title, const QString &text, QMessageBox::StandardButtons buttons = QMessageBox::Ok, QMessageBox::StandardButton byDefault = QMessageBox::NoButton) {
 	QMessageBox box(icon, title, text, buttons, parent);
@@ -810,6 +805,7 @@ QMessageBox::StandardButton showBox(QWidget *parent, QMessageBox::Icon icon, con
 	return QMessageBox::StandardButton(box.exec());
 }
 
+// Qt sends a change event for a tip set to what it was, and lays the grid out again for a height set to what it was, and a refresh sets most to what they were.
 void setTip(QWidget *w, const QString &tip) {
 	if (w->toolTip() != tip)
 		w->setToolTip(tip);
@@ -2286,7 +2282,7 @@ private:
 		} else
 			grid->addWidget(r.label, line, 0);
 		nameRow(r, spokenName(r));
-		// A section's grid already keeps each revert by its box.
+		// A section's grid already puts each revert by its box.
 		if (inSection || (spans(r) && !r.lineLabel)) {
 			grid->addWidget(r.control, line, 1);
 			grid->addWidget(r.revert, line, 2);
@@ -2295,9 +2291,7 @@ private:
 		line++;
 	}
 
-	// Sliders and text boxes take the width, so their reverts line up at the
-	// right edge. Anything shorter keeps its revert right after it, as the
-	// boxes on a shared line do.
+	// Sliders and text boxes take the width, so their reverts line up at the right edge. Anything shorter has its revert right after it, as the boxes on a shared line do.
 	static bool spans(const Row &r) { return r.slider || (r.line && !r.chip); }
 
 	// A layout rather than a widget, so each label stays its box's sibling,
@@ -2890,10 +2884,10 @@ private:
 				r.line->setText(text);
 				setTip(r.line, tip);
 			}
-			// a style sheet costs a restyle, and most refreshes change no color
 			// fixed but for why it's grayed, which starts every tip in the row
 			if (r.chip)
 				setTip(r.chip, st.why.empty() ? QString("Pick a color.") : qs(st.why) + "\n\nPick a color.");
+			// a style sheet costs a restyle, and most refreshes don't change any color
 			if (r.chip && text != r.chipColor) {
 				r.chipColor = text;
 				r.chip->setStyleSheet(QString("background-color: %1; border: 1px solid palette(mid);").arg(text));
@@ -3089,8 +3083,7 @@ void openSized(Window &w) {
 	// filled, which squeezed the graph list
 	for (auto *c : w.findChildren<QWidget *>())
 		c->updateGeometry();
-	// that only reaches each widget's own layout, and a row's line nested in it kept an old, narrower size, so General
-	// opened too narrow and scrolled
+	// that only invalidates each widget's own layout, and a row's line nested in it kept an old, narrower size, so General opened too narrow and scrolled
 	for (auto *l : w.findChildren<QLayout *>())
 		l->invalidate();
 	QSize size = w.sizeHint().expandedTo(QSize(560, 420));

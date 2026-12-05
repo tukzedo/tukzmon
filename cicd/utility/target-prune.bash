@@ -15,7 +15,7 @@
 ##	Syntax: target-prune.bash [--dry-run] [--rustc HASH]... [--version TEXT]... TARGET CARGO_LOCK
 ##		--rustc HASH     the "rustc" value in a unit's fingerprint .json, as the current toolchain writes it
 ##		--version TEXT   rustc -V without its "rustc ", as the current toolchain writes it into an incremental session
-##	Output: one line saying what went and about what it freed. --dry-run lists each path instead, and removes nothing.
+##	Output: one line saying what was removed and about how much it freed. --dry-run lists each path instead, and removes nothing.
 ##	Exit: 0 fine, 1 a removal failed, 2 bad arguments.
 ##	History: At bottom of file.
 
@@ -45,14 +45,14 @@ recentSince=$(($(date +%s) - recentDays * 86400))
 [[ -d "${parent}" && ! -L "${parent}" && "$(realpath -e -- "${parent}")" == "${parent}" ]] || { echo "target-prune: TARGET isn't a folder, or goes through a link: ${parent}" >&2; exit 2; }
 [[ -r "${lock}" ]] || { echo "target-prune: can't read ${lock}" >&2; exit 2; }
 
-## The one parent it may remove under, and only a unit's own entry in one of the 4 folders cargo keeps them in, a unit's own folder in the newer layout, or an incremental folder.
+## Removes only under the one parent, and only a unit's own entry in one of the 4 folders cargo keeps them in, a unit's own folder in the newer layout, or an incremental folder.
 fTargetRm() {
 	local p="${1:-}" real=''
 	if [[ "${#}" -ne 1 || "${p}" == *..* || "${p}" == *//* || "${p}" == *$'\n'* || "${p}" != "${parent}"/* ]]; then
 		printf 'target-prune: refused, not under %s: "%s"\n' "${parent}" "${p}" >&2; return 1
 	fi
 	if ! [[ "${p#"${parent}"/}" =~ ^(.+/)?(\.fingerprint|build|deps|examples)/[^/]+-[0-9a-f]{16}(\.[A-Za-z0-9_.]+)?$ || "${p#"${parent}"/}" =~ ^(.+/)?build/[A-Za-z0-9_.-]+/[0-9a-f]{16}$ || "${p#"${parent}"/}" =~ ^(.+/)?incremental/[A-Za-z0-9_]+-[0-9a-z]{6,}$ ]]; then
-		printf 'target-prune: refused, an entry of no build unit: %s\n' "${p}" >&2; return 1
+		printf 'target-prune: refused, an entry that isn'\''t a build unit'\''s: %s\n' "${p}" >&2; return 1
 	fi
 	if [[ -L "${p}" ]]; then printf 'target-prune: refused, a link: %s\n' "${p}" >&2; return 1; fi
 	real="$(realpath -e -- "${p}" 2> /dev/null)" || return 0
@@ -66,7 +66,7 @@ while read -r pv; do [[ -z "${pv}" ]] || inLock["${pv}"]=1; done < <(awk '/^\[\[
 ## A lockfile it can't read would make every registry crate look stale.
 ((${#inLock[@]})) || { echo "target-prune: read no packages from ${lock}" >&2; exit 2; }
 
-## A profile folder is one with a .fingerprint/, or, in the newer layout, a build/<package>/<hash>/fingerprint/. A folder cargo has locked with neither is one it can't read.
+## A profile folder is one with a .fingerprint/, or, in the newer layout, a build/<package>/<hash>/fingerprint/. A folder cargo has locked with neither has a layout this script can't read.
 declare -A isProfile=() locked=()
 while IFS=$'\t' read -r kind p; do
 	case "${kind}" in
@@ -84,7 +84,7 @@ done
 mapfile -t profiles < <(printf '%s\n' "${!isProfile[@]}" | LC_ALL=C sort)
 [[ -n "${profiles[0]:-}" ]] || { echo "target: no cargo profile folders under ${parent}"; exit 0; }
 
-## A profile folder a build has locked is left alone. This keeps the locks until it exits.
+## A profile folder a build has locked is left alone. The script keeps the locks until it exits.
 declare -A busy=()
 ## Newer cargo also keeps .cargo-build-lock and .cargo-artifact-lock there, so a lock on any of them counts.
 for p in "${profiles[@]}"; do
@@ -194,7 +194,7 @@ for key in "${units[@]}"; do
 	[[ -z "${stale["${key}"]:-}" ]] || continue
 	for h in ${ownOf["${key}"]}; do [[ ! "${h}" =~ ^[0-9a-f]{16}$ ]] || { fLeToDec dec "${h}"; ownLive["${dec}"]="${key}"; }; done
 done
-## Until nothing else goes, since a unit built on one that went goes too.
+## Repeats until nothing else goes, since a unit built on one that went goes too.
 changed=1
 while ((changed)); do
 	changed=0

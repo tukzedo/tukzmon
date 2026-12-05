@@ -55,9 +55,7 @@ use temp::TempReader;
 use when::Said;
 use zswap::ZswapReader;
 
-/// A file error in words for a tip or a message box. A system error gets
-/// plain words for the usual kinds, and any other error is already in them,
-/// such as one of [`keep::read`]'s.
+/// A file error in plain words for a tip or a message box. The usual system errors get words of their own, and any other error keeps its own text, such as one of [`keep::read`]'s.
 pub fn plain_error(e: &std::io::Error) -> String {
 	use std::io::ErrorKind as K;
 	if e.raw_os_error().is_none() {
@@ -166,9 +164,7 @@ pub trait Source<const N: usize>: Collector<N> {
 	/// The hover tip's text for one read.
 	fn text(&self, v: &[f32; N]) -> String;
 
-	/// As [`Self::text`], with `top`, the most each value reached in the
-	/// history kept. A graph with no clear top, such as bytes a second, adds
-	/// a line for each, and so does temperature. The rest leave it out.
+	/// As [`Self::text`], plus the highest each value got to in the kept history, which is `top`. A graph with no clear top, such as bytes a second, adds a line for each value, and so does temperature. The rest leave `top` out.
 	fn text_topped(&self, v: &[f32; N], _top: &[f32; N]) -> String {
 		self.text(v)
 	}
@@ -403,8 +399,7 @@ impl Source<2> for TempReader {
 		format!("Temperature {:.0} \u{b0}C\nCritical at {:.0} \u{b0}C", v[0] + v[1], self.limit())
 	}
 
-	// normal stops at the crit and critical starts there, so the sum of
-	// their highests is the highest reading
+	// normal stops at the critical level and critical starts there, so their highests add up to the highest reading
 	fn text_topped(&self, v: &[f32; 2], top: &[f32; 2]) -> String {
 		let line = highest(&[("Temperature", top[0] + top[1])], |x| format!("{x:.0} \u{b0}C"));
 		format!("{}\n{line}", self.text(v))
@@ -1070,7 +1065,7 @@ mod tests {
 			),
 			"{split}"
 		);
-		// the reading's highest, from normal up to the crit and critical over it
+		// highest reading is normal's top plus critical's
 		let temp = TempReader::default();
 		let tip = temp.text_topped(&[60.0, 0.0], &[95.0, 3.4]);
 		assert_eq!(tip, "Temperature 60 \u{b0}C\nCritical at 95 \u{b0}C\nHighest Temperature: 98 \u{b0}C");
@@ -1447,7 +1442,6 @@ mod tests {
 		assert_eq!(g.render(w, h, 1), plain.as_slice());
 	}
 
-	// Old temp join, now the run folder.
 	fn scratch(name: &str) -> std::path::PathBuf {
 		test_dir(&format!("graph_{name}.hist"))
 	}

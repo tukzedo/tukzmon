@@ -3,8 +3,8 @@
 #  shellcheck enable=require-variable-braces  ## Every expansion braced: "${var}", not "$var".
 
 ##	Purpose:
-##		The Dogfood step's copy to the synced exec folder, so other boxes can
-##		install the build with dogfood_tukzmon. Puts libtukzmon.so,
+##		Copies the Dogfood step's build to the synced exec folder, so other
+##		boxes can install it with dogfood_tukzmon. Puts libtukzmon.so,
 ##		tukzmon-settings and tukzmon.desktop in app/linux/tukzmon, with
 ##		build.txt beside them, which is the version line and a sha256 sum per
 ##		file. utility/dogfood_tukzmon.bash goes to util/linux/bash as
@@ -28,12 +28,12 @@ rel="${1:-}"
 [[ -n "${rel}" && -d "${rel}" ]] || fDie "no release folder: '${rel}'"
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
-## HOME is read here, not in config.bash, so a test can point it elsewhere.
+## HOME is read here rather than in config.bash, so a test can point it elsewhere.
 execDir=""
 for d in "${HOME}/synced/0-0/common/exec" "${HOME}/.synced/Dropbox/0-0/common/exec"; do
 	if [[ -d "${d}" ]]; then execDir="${d}"; break; fi
 done
-if [[ -z "${execDir}" ]]; then echo "Dogfood: no synced exec folder under ${HOME}, so nothing copied there."; exit 0; fi
+if [[ -z "${execDir}" ]]; then echo "Dogfood: no synced exec folder under ${HOME}, so nothing was copied there."; exit 0; fi
 
 appDir="${execDir}/app/linux/tukzmon"
 utilDir="${execDir}/util/linux/bash"
@@ -46,7 +46,7 @@ files=(libtukzmon.so tukzmon-settings tukzmon.desktop)
 for f in "${files[@]}"; do [[ -f "${from[${f}]}" ]] || fDie "${from[${f}]} isn't there"; done
 
 version="$(env -u DISPLAY -u WAYLAND_DISPLAY "${from[tukzmon-settings]}" --version 2> /dev/null | sed -n 1p || true)"
-[[ -n "${version}" ]] || fDie "${from[tukzmon-settings]} --version gave nothing"
+[[ -n "${version}" ]] || fDie "${from[tukzmon-settings]} --version printed nothing"
 stamp="${version}"$'\n'
 for f in "${files[@]}"; do stamp+="$(sha256sum < "${from[${f}]}" | cut -d ' ' -f 1)  ${f}"$'\n'; done
 
@@ -57,7 +57,7 @@ if [[ "$(cat -- "${appDir}/build.txt" 2> /dev/null; echo .)" == "${stamp}." ]] &
 fi
 
 mkdir -p -- "${appDir}" "${utilDir}" || fDie "couldn't make ${appDir} or ${utilDir}"
-## Beside it, then renamed, so a reader never sees half a file. The stamp
+## Copied beside the target, then renamed, so a reader never sees half a file. The stamp
 ## goes last, though the sync may still bring them over in any order.
 fPut() {
 	if ! { cp --preserve=mode -- "${1}" "${2}.new.$$" && mv -f -- "${2}.new.$$" "${2}"; }; then

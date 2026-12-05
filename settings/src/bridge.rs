@@ -189,7 +189,7 @@ pub mod ffi {
 		marks: Vec<i32>,
 	}
 
-	/// Where the last window closed, for one opened again soon after.
+	/// Where the last window closed, so the next one can go back there.
 	#[derive(Debug)]
 	struct WindowPlace {
 		/// False when there's none to go back to.
@@ -239,7 +239,7 @@ pub mod ffi {
 		fn follow_session(d: &mut Dialog) -> bool;
 		/// Where the last window closed, if this one is to go back there.
 		fn place_kept(d: &Dialog) -> WindowPlace;
-		/// Keeps this window's place, as it closes, for the next one.
+		/// Saves this window's place as it closes, for the next one.
 		fn keep_place(d: &Dialog, tab: &str, shown: &str, scroll: i32);
 		/// How often to ask follow_session, in ms.
 		fn session_check_ms() -> u32;
@@ -434,7 +434,7 @@ pub mod ffi {
 		#[allow(dead_code, reason = "only the tests ask")]
 		fn wheel_steps(d: &mut Dialog) -> Vec<String>;
 		/// Every control the wheel scrolls the page from, each wheeled once
-		/// as the user would, with the tab list focused: per control its
+		/// with the pointer over it and the tab list focused: per control its
 		/// name and "kept" when the focus stayed, "to" and what took it,
 		/// "covered" when something else was under the pointer, or "never
 		/// shown" when no tab showed it.
@@ -2143,7 +2143,7 @@ mod tests {
 			let screens = dir.join(format!("test_tukzmon-settings_{}_page_bars.json", std::process::id()));
 			std::fs::write(&screens, r#"{"windowFrameMargins": false, "screens": [{"name": "big", "x": 0, "y": 0, "width": 1920, "height": 1200, "logicalDpi": 96, "logicalBaseDpi": 96, "dpr": 1}]}"#).unwrap();
 			let mut d = Dialog::open(dir.join(format!("test_tukzmon-settings_{}_page_bars_never_written.shcl", std::process::id()))).unwrap();
-			// a bigger font makes General the widest page, which the GTK style's did
+			// a bigger font makes General the widest page, as it did under the GTK style
 			for points in [9, 12, 14] {
 				let got = ffi::page_scroll_bars(&mut d, screens.to_str().unwrap(), points);
 				assert!(got.len() >= 4, "{points} pt: {got:?}");

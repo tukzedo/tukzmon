@@ -46,7 +46,7 @@ The first version is an XFCE panel plugin. Other desktops will follow, and after
 
 Tukzmon doesn't need any of the [related projects](#related-projects). It works on any distro with a supported panel, which for now means the XFCE 4.20 panel. If you're on another desktop, it won't run there yet.
 
-The first release is 1.0.0-beta.1. It's a beta, but it's very solid. Packages for Debian, Ubuntu, and Fedora are on the [releases page](https://github.com/tukzedo/tukzmon/releases).
+The newest release is 1.0.0-beta.2. It's a beta, but it's very solid. Packages for Debian, Ubuntu, and Fedora are on the [releases page](https://github.com/tukzedo/tukzmon/releases).
 
 ## Graphs
 
@@ -70,17 +70,17 @@ The first release is 1.0.0-beta.1. It's a beta, but it's very solid. Packages fo
 
 - Battery charge and discharge are shown with the critical level.
 
-- tukzmon's own CPU use, so you can see what it costs. It's a boring graph, since that's usually a tiny fraction of a percent of one CPU, and it mostly shows nothing.
+- tukzmon graphs its own CPU use, so you can see what it costs. It's a boring graph, since that's usually a tiny fraction of a percent of one CPU, and it mostly shows nothing.
 
 ## Features
 
 - Hover over a graph to see its values at that point, and how long ago that was.
 
-- The network, disk, load, processes and temperature graphs also give the highest each value reached in the history in their tip.
+- The network, disk, load, processes, and temperature graphs also give the highest each value reached in the history in their tip.
 
 - Graphs slide along smoothly between samples, rather than jumping a step at a time. It's on by default with 8 or more CPUs.
 
-- In a remote desktop session, such as RDP or a NoMachine virtual desktop, graphs read less often and don't slide, so less goes over the network. The same goes while a viewer such as x11vnc, RustDesk or NoMachine is connected to your own desktop. Your own settings are kept for a local session, and come back once the viewer leaves.
+- In a remote desktop session, such as RDP or a NoMachine virtual desktop, graphs read less often and don't slide, so less goes over the network. The same goes while a viewer such as x11vnc, RustDesk, or NoMachine is connected to your own desktop. Your own settings are kept for a local session, and come back once the viewer leaves.
 
 - While the screen is locked, graphs keep reading but don't draw. They catch up as soon as you unlock.
 
@@ -124,7 +124,7 @@ This finds the newest release, checks its sha256, and installs it:
 bash <(curl -fsSL https://raw.githubusercontent.com/tukzedo/tukzmon/main/install.bash)
 ~~~
 
-It uses sane defaults, and says what it's going to do and asks before it changes anything. Add `--help` for the options. Running it again on an install that's current changes nothing.
+It uses sane defaults, and says what it's going to do and asks before it changes anything. Add `--release dev` to include prereleases, or `--help` for the other options. Running it again on an install that's current changes nothing.
 
 | Install           | Library and `tukzmon-settings`                         | Panel entry
 | :---              | :---                                                   | :---

@@ -9,7 +9,7 @@ namespace tukzmon {
 struct Dialog;
 std::int32_t run_dialog(Dialog &d, rust::Str snapshot);
 void say_unreadable(rust::Str text);
-// builds the window off screen and says which rows it greys, for the tests
+// builds the window off screen and says which rows it grays, for the tests
 rust::Vec<rust::String> greyed_rows(Dialog &d);
 rust::Vec<rust::String> greyed_tips_without_why(Dialog &d);
 rust::Vec<std::int32_t> graph_list_places(Dialog &d);

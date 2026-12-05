@@ -127,4 +127,4 @@ fSay "store: ${mb} MB"
 ##	History:
 ##		- 2026-10-28: Created, from the rig that first checked the package.
 ##		- 2026-10-30: TUKZMON_JOBS and TUKZMON_NIX_CAP_MB are checked for digits.
-##		- 2026-11-29: Waits for Xvfb and the panel against a deadline, not fixed sleeps.
+##		- 2026-11-29: Waits for Xvfb and the panel against a deadline rather than fixed sleeps.

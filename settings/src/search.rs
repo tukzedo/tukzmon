@@ -100,8 +100,7 @@ impl Folded {
 	}
 }
 
-// 0 for the whole text, 1 its start, 2 a word's start, 3 inside a word. The
-// best place wins, even past an earlier worse one.
+// The rank is 0 for the whole text, 1 for its start, 2 for a word's start, and 3 inside a word. The best place wins, even past an earlier worse one.
 fn literal(hay: &Folded, q: &str) -> Option<(u8, (usize, usize))> {
 	hay.text
 		.match_indices(q)

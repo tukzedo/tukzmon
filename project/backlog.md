@@ -26,17 +26,17 @@ Sorted per the notes in [Template](#template).
 	- ID: 2026120116022508
 	- Type: Enhancement
 	- Status: Waiting on automated testing
-		- 20261203: the user runs the Miri step by hand before the cut.
+		- 20261203: I run the Miri step by hand before the cut.
 		- 20261204: the `--long` run's Miri passed in 637 min at load about 30, against 528 min on 12-01. Modules started longest first and the big ones split, but render's part 2 alone took 636 min, near the 720 min cap, so the step isn't shorter.
 	- Target version: v1.0.0-beta.2
 	- Needs local test suite run?: The Miri step, by `cicd/cicd.bash --backlog-run-quick miri`, to see its parts and order in the log and the step's time against 2026-12-01's 528 minutes.
 	- Priority|Severity: High
 	- Opened: 20261201-160225
 	- Opened by: t00mietum
-	- Origin: `34329c6` (2026-11-05) and `4a7f217` (2026-10-25). Today's run needed the module limit raised from 480 to 720 minutes (`9e60ff3`).
+	- Origin: `34329c6` (2026-11-05) and `4a7f217` (2026-10-25). The 2026-12-01 run needed the module limit raised from 480 to 720 minutes (`9e60ff3`).
 	- Requirements:
 		- Start the modules longest first, by the last Miri log's times, rather than by test count. dice has 13 tests and runs 457 minutes, but starts about 72 minutes in, since 11 modules go before it.
-		- Split a module that took over 4 hours into more than one Miri. That keeps 2026-11-05's reason for one Miri per module, the spec parse each one pays, for the rest.
+		- Split a module that took over 4 hours into more than one Miri. The rest keep one Miri per module, for 2026-11-05's reason, since each Miri pays for its own spec parse.
 		- Log each module's CPU time on its heading line beside the wall time, since box load sets the wall time under nice 19 and idle I/O.
 	- Progress log:
 		- 20261201: from today's module times, the 8-slot schedule as run takes 528 minutes, longest first takes 456, and longest first with the 3 longest each split in 3 takes about 315. After about 220 minutes only 3 of the 8 slots are busy, so more jobs wouldn't help.
@@ -48,8 +48,8 @@ Sorted per the notes in [Template](#template).
 		- Verified: dg3n0 and dg3n1 failed on the old scripts and pass. dg3n0 failed with the CPU time ignored, with the filtered log read, with the crate left out of the key, and with the oldest log first. dexn3, dfsfv and df39n still pass, under mawk too. The quick gate's lint and test areas passed.
 		- Verified 20261203: dg3n0, dg3n1, dexn3 and df39n passed in the round's quick gate on dec3. The Miri step wasn't run, since it took 528 minutes on 2026-12-01 and doesn't fit a round.
 	- Decisions:
-		- 20261202: High, per the user.
-		- render, dice and history have no `unsafe` of their own. Dropping them from Miri would also save time, but that's a call for the user, not part of this item.
+		- 20261202: Set to High.
+		- render, dice and history have no `unsafe` of their own. Dropping them from Miri would also save time, but that's my call to make apart from this item.
 		- A long module is split into ceil(time / 240) parts rather than always 3. That's 2 each today, about 322 minutes against 315 for 3, with one fewer spec parse per module.
 		- Tests go to parts round-robin by name, since the log has no time per test.
 		- Each part gets the whole `MIRI_MINUTES` limit.
@@ -123,6 +123,7 @@ Sorted per the notes in [Template](#template).
 	- ID: 2026112510392174
 	- Type: Task
 	- Status: Stalled
+		- Held for a shcl release past v3.0.0-beta1.
 	- Target version: v1.0.0-beta.3
 		- 20261203: moved from beta.2, since no shcl release past v3.0.0-beta1 is out.
 	- Priority|Severity: Low
@@ -136,7 +137,6 @@ Sorted per the notes in [Template](#template).
 		- 20261125: shcl's `sync_dir` fsyncs the folder after each save. Miri can't, and ends the test binary rather than returning an error, so every test that saves through shcl is ignored under Miri. shcl's `dev` still has it. The draft gates it on `not(miri)`, as shcl's `open_no_wait` already is.
 		- Answer 20261125: yes, file it. Filed in shcl's backlog as 2026112517280964, with the draft copied to shcl's private upstream folder as `tukzmon-2026112510392174/`.
 		- 20261127: Held for a shcl release with its 2026112517280964, which closed for v3.0.0-beta.2. The newest tag is still v3.0.0-beta1, which tukzmon pins.
-		- Held for a shcl release past v3.0.0-beta1.
 	- Decisions:
 		- 20261125: the 33 tests stay as they are until then. They run natively and skip only under Miri, so commenting them out would only drop their native runs.
 
@@ -178,7 +178,7 @@ Sorted per the notes in [Template](#template).
 	- Closed reason: Done
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: High
-		- 20261203: High, per the user, since it fails the merge gate to `main`.
+		- 20261203: High, since it fails the merge gate to `main`.
 	- Opened: 20261203-085643
 	- Opened by: t00mietum
 	- Steps to reproduce: `cicd/cicd.bash --backlog-run-quick codeql` on dev at d99ab58 or later.
@@ -229,6 +229,7 @@ Sorted per the notes in [Template](#template).
 	- Branch: dec2-2026120116022501
 	- Test case: knobs `tests::star_mark_goes_with_last_change` (dg3k9) and `star_marks_round_trip` (dg3ka), and `dialog::tests::theme_change_after_revert_saved` (dg3kb), `revert_keeps_other_windows_star` (dg3kc) and `theme_edits_apply_as_shown` (dg3kd).
 		- Swept: knobs `write`'s `same` branch, `reset`'s preset branch and `load_docs`, now fixed. `drop_changes`, a pick, and `Dialog::drop_theme_changes` already took the mark out with the changes. In `Dialog::apply`, `carry_theme` copies the window's mark with its changes, and `saved` comes from `fresh`, which dg3kd checks. Nothing else in core, settings or xfce writes `changes` or `changed_on`. SilkTerm's knobs copy has the same 3 sites, still unfixed.
+			- 20261203: SilkTerm's knobs copy has the fix now, in SilkTerm dev `4cfb4e3c`.
 	- Acceptance signoff: Self-closed 20261202: the review's steps fail before the fix and pass after, and the sweep is answered.
 	- Closed: 20261202-153139
 
@@ -474,7 +475,7 @@ Sorted per the notes in [Template](#template).
 		- 20261202: `dev-install.bash` and `dogfood_tukzmon` compare the new library and `.desktop` file with the installed ones before copying, and restart the panel only when one differs. Otherwise they say the panel isn't restarted. `cicd.bash --no-dogfood` takes the Dogfood step out of the plan and lists it under Off.
 		- Verified: dg3mr, dg3ms and dg3mq each failed on the old scripts and pass now. The quick gate's format, lint and test areas passed.
 	- Decisions:
-		- 20261202: High, per the user.
+		- 20261202: Set to High.
 		- With `--no-dogfood` the release build runs in the image, as in the backlog runs, since nothing on this box installs it.
 		- A first install with no panel item yet still restarts the panel, since the panel only scans its plugin folders at start.
 	- Estimated effort: Low
@@ -2554,7 +2555,7 @@ Sorted per the notes in [Template](#template).
 	- Expected behavior: it refuses before the plan, with a plain reason, when glibc or the panel is too old, as README's "needs XFCE 4.20" implies.
 	- Reproduced: Yes, 20261201, with a stand-in `ldd` printing glibc 2.36's error.
 	- Possible cause: the missing-library check takes every ldd line with "not found", including the "version `GLIBC_2.39' not found" lines.
-	- Sweep: `dev-install.bash` builds on the box, so it can't hit this. `dogfood_tukzmon.bash` reaches only the user's own boxes.
+	- Sweep: `dev-install.bash` builds on the box, so it can't hit this. `dogfood_tukzmon.bash` is only run on my own boxes.
 	- Estimated effort: Low
 	- Actual effort: Low
 	- Actual cause: the user install never asked the panel its version, and read every ldd line with "not found", so a missing symbol version such as `GLIBC_2.39` became a note naming the file that needs it.
@@ -2591,7 +2592,7 @@ Sorted per the notes in [Template](#template).
 	- Expected behavior: only bytes the run wrote are committed, and a lockfile only with its manifest.
 	- Reproduced: Yes, 20261201, both cases, on a copy of the repo with the step's functions.
 	- Possible cause: `fPublishPaths` gives `Cargo.lock` to every step by its default arm, including Miri, Nix, the arm64 box, Profiler and Dogfood, which never write it. A file counts as the run's when it matched HEAD before the step and differs after, and the commit takes the working tree as it is at Publish.
-	- Sweep: the default arm reaches 15 step functions.
+	- Sweep: the default arm applies to 15 step functions.
 	- Actual cause: as above. A file counted as the run's by whether it matched HEAD before the step, with no record of what the step wrote, and no check on the manifests.
 	- Actual fix: only Build, the run's first cargo build, may claim `Cargo.lock`, and not while a `Cargo.toml` has edits that aren't committed. Each step records the blob hash of what it wrote, and Publish leaves out any file that no longer has those bytes, with a line saying so. A later step may change a file the run already changed, while it still has the run's bytes.
 	- Progress log:
@@ -2602,7 +2603,7 @@ Sorted per the notes in [Template](#template).
 		- A `Cargo.toml` with edits before or after Build keeps the lock out of Publish, even if that edit is committed before Publish runs.
 	- Estimated effort: Avg
 	- Test case: `publish_takes_only_what_the_run_wrote` (dg3nc), in `cicd/tests/guards.bash`. It checks every `fStep` function in `cicd.bash`: only Build gives `Cargo.lock`, and only Format, Build and Demo give any path.
-		- Swept: the 15 step functions the default arm reached, by that check over every `fStep` function, so a new step gets nothing to publish until it's named.
+		- Swept: the 15 step functions the default arm applied to, by that check over every `fStep` function, so a new step gets nothing to publish until it's named.
 	- Branch: dec2-2026120116022502
 	- Acceptance signoff: Self-closed: intent clear, test fails before and passes after.
 	- Closed: 20261202-162341
@@ -2616,7 +2617,7 @@ Sorted per the notes in [Template](#template).
 	- Priority|Severity: Avg
 	- Opened: 20261201-160225
 	- Opened by: t00mietum
-	- Origin: `ff4610a` (2026-10-25), with the merge path from `41dcb8c` (2026-11-29). Round 20261107 decided only against the empty-stash race, so this is new ground. Confirmed.
+	- Origin: `ff4610a` (2026-10-25), with the merge path from `41dcb8c` (2026-11-29). Round 20261107 filed a Decided against line only for the empty-stash race, so no earlier round saw this. Confirmed.
 	- Steps to reproduce: stage an edit, then start a run while upstream is ahead.
 	- Incorrect behavior: the staged edit comes back unstaged. Nothing is lost, but the next commit of only what's staged commits something else.
 	- Expected behavior: the index is as it was.
@@ -2666,6 +2667,8 @@ Sorted per the notes in [Template](#template).
 	- Actual effort: Low
 	- Closed reason: Done
 	- Verified: 20261202, `cicd/cicd.bash --backlog-run-full` on dec2 `c6f6d05` passed the arm64 box step on vmDebARM64. It installed this run's .deb (build dg3tx), found no upgrade or removal in the dry run, and ended back as found. dfzk3 and dg3ny passed in the same run.
+	- Acceptance signoff: Self-closed: dfzk3 failed before the fix and passes after, and the arm64 box step passed in the full run.
+	- Closed: 20261202-192838
 
 - Code review 20261201 item 6: A click in a number box that has the focus selects all of it, after its arrows or the search box's clear button were used
 	- ID: 2026120116022506
@@ -2685,7 +2688,7 @@ Sorted per the notes in [Template](#template).
 	- Estimated effort: Low
 	- Actual effort: Low
 	- Actual cause: as the possible cause says.
-	- Actual fix: `SelectOnClick` in `settings/src/qt.cpp` stays armed after a focus-in by mouse only when that same press reaches the line edit. A press on the box itself, such as on an arrow, disarms it at once.
+	- Actual fix: `SelectOnClick` in `settings/src/qt.cpp` stays armed after a focus-in by mouse only when that same press goes to the line edit. A press on the box itself, such as on an arrow, disarms it at once.
 	- Branch: dec2-2026120116022506
 	- Commit: `820a8c7`, and its test hook lint fix in `a00be28`
 	- Test case: `bridge::tests::click_after_arrow_places_caret` (dg3px). It failed with the fix taken out, with the search box and Width px both selecting all, and passes with it. dfxv2 still passes.
@@ -2720,7 +2723,7 @@ Sorted per the notes in [Template](#template).
 	- Estimated effort: Low
 	- Actual effort: Low
 	- Verified: cicd/cicd.bash --backlog-run-quick nix failed with the 6 errors before the fix. After it, --backlog-run-quick format build lint test nix passed every step, and the Nix step built the package, passed its 9 test binaries, and loaded and embedded the plugin in xfce4-panel 4.20.7.
-	- Once it compiled, 2 more tests failed in the Nix build, filed and fixed as 2026112919584732 (dena9) and 2026112919584750 (df3qt).
+	- Note: Once it compiled, 2 more tests failed in the Nix build, filed and fixed as 2026112919584732 (dena9) and 2026112919584750 (df3qt).
 	- Swept: every other dice.pick call in core/src derefs or destructures its result, or calls a method on it, so none hands a &&T to a &T parameter. settings, xfce and knobs have no pick calls.
 	- Commit: 2054b56
 
@@ -2729,12 +2732,13 @@ Sorted per the notes in [Template](#template).
 	- Type: Bug
 	- Status: Closed
 		- SilkTerm's copy of knobs still needs the same change.
+			- 20261203: SilkTerm dev `4cfb4e3c` has it.
 	- Closed reason: Done
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Avg
 	- Opened: 20261129-133145
 	- Opened by:
-	- Requirements: A value typed in a short slider's number box below its slider range, such as Width 16 to 22 or Sample ms 50 to 98, puts the handle at its low end.
+	- Requirements: Make a value typed in a short slider's number box below its slider range, such as Width 16 to 22 or Sample ms 50 to 98, put the handle at its low end.
 	- Actual cause: knobs' `Setting::to_t` took the log of a negative number for a Log slider below its reach, or an Exp slider above it, so the handle position was NaN, and NaN passes through the clamp after it.
 	- Actual fix: `to_t` clamps the value to the slider's range before the math.
 	- Progress log:
@@ -2814,6 +2818,7 @@ Sorted per the notes in [Template](#template).
 	- Test case: `bridge::tests::shared_line_reverts_by_their_boxes` (dfjv7), over every shared line on General.
 		- Swept: every `same_line` row (Max age's hours and minutes, the vertical blur), and the joined branch of `placeRow`.
 	- Note: `design.md` isn't updated with the fix. That waits until it passes UAT, as 2026112016263003.
+		- 20261203: `design.md` has it now, from 2026112016263003.
 	- Acceptance signoff: Self-closed: the layout matches the expected behavior, and dfjv7 pins it.
 	- Closed: 20261120-183700
 
@@ -2855,6 +2860,7 @@ Sorted per the notes in [Template](#template).
 		- 20261120: der54 looks for the label "Days" beside its box, where it looked for "Max age in days".
 		- Swept: every row on a shared line, the tips that quote these labels, and `OUR_ROW_KEYS` (der4w).
 	- Note: `design.md` isn't updated with the fix. That waits until it passes UAT, as 2026112016263003. `style-guide_ux.md` Groups and headings and Labels quote "Max age in days" too.
+		- 20261203: `design.md` has it now, from 2026112016263003. `style-guide_ux.md` still uses "Max age in days" as its example of a unit that's a plain word.
 	- Acceptance signoff: Self-closed: the labels and their places match the layout the expected behavior draws, and dfjv8 pins it.
 	- Closed: 20261120-183700
 
@@ -3546,7 +3552,7 @@ Sorted per the notes in [Template](#template).
 		- Window B saves a theme and picks it. Window A, still on Default, sets a color and applies.
 		- Or window B saves a color into a saved theme, and window A only renames that theme and applies.
 	- Incorrect behavior: In the first, A's color comes through but marked as made on Default, which is no longer picked, so it's dropped while Apply says it saved. In the second, A writes the theme whole with its old colors, so B's color is lost.
-	- Expected behavior: Each window's own edits reach the file, and the other one's stay.
+	- Expected behavior: Each window's own edits are written to the file, and the other one's stay.
 	- Possible cause: Apply copies each store on its own, so the theme pick and the changes made on a theme can come from different windows. A changed theme is written whole.
 	- Note: This is the third fault in how Apply merges with a changed file, in 2 rounds. A table in design.md of what Apply does for each kind of change made elsewhere would stop each case being answered on its own.
 	- Estimated effort: Avg
@@ -3711,7 +3717,7 @@ Sorted per the notes in [Template](#template).
 	- Estimated effort: Avg
 	- Actual effort: Avg
 	- Actual fix:
-		- df3nh keeps its greying checks, which still run under Miri. Its save moved to dfsfs, ignored under Miri like the others.
+		- df3nh keeps its graying checks, which still run under Miri. Its save moved to dfsfs, ignored under Miri like the others.
 		- dfsft fails in the quick gate on any settings test that calls `.apply()` with no ignore.
 		- When Miri stops on an error, the test it was on fails and a new Miri runs the rest of the module, in the same time limit.
 		- The step keeps its log in `cicd/artifacts/miri/`, rotated, with each module's time.
@@ -3775,7 +3781,7 @@ Sorted per the notes in [Template](#template).
 	- Progress log:
 		- An arm64 box step after Packages installs the arm64 `.deb` on the box named in `cicd/config.bash`, through `cicd/utility/arm64-box.bash`, under the wrap of the script `VM_STATE` names. The panel has to load the plugin and keep running, `tukzmon-settings --snapshot` has to save its pictures, and after the purge the box's package list has to match the one from before.
 		- It runs in the default run, `--long`, `--backlog-run-full` and `--merge-gate`, and with the new `arm64-box` area, which builds the packages too. `--no-remote` and `--quick` leave it off.
-		- A step can now end as a SKIP, on its step line and in a list at the end of the run. The step skips with no `VM_STATE`, a box that won't come up or answer ssh, or one held past `ARM64_BOX_WAIT`.
+		- A step can now end as a SKIP, on its step line and in a list at the end of the run. The step skips with no `VM_STATE`, a box that won't come up or respond to ssh, or one held past `ARM64_BOX_WAIT`.
 		- Verified: `--backlog-run-quick arm64-box` with `VM_STATE` set passed on vmDebARM64, with the `.deb` built in that run. apt's install, which added 36 packages with the test tools, took 70 s, the panel loaded the module, the settings window saved 5 pictures, the purge put the package set back, and the VM went back to paused. The step took 4 minutes at load 24, so it stays in the default run.
 		- A TERM or Ctrl+C mid-run still purges what the install added. The box's apt runs on after its ssh is gone, so the purge waits for apt and dpkg there to end first.
 		- Verified: a TERM to the wrap during the apt install purged the 36 packages and put the package list back, and the VM went back to paused. The first try, before the wait, purged while apt still ran and left 35 packages, which were purged by hand.
@@ -3858,6 +3864,7 @@ Sorted per the notes in [Template](#template).
 	- Note:
 		- This replaces the call in 2026110215302659 that General, Graphs, and Outline keep their arrows in one column at the right edge, for controls that don't span the width.
 		- `design.md` isn't updated with the change. That waits until it passes UAT, as 2026112016263003.
+			- 20261203: `design.md` has it now, from 2026112016263003.
 	- Actual effort: Low
 	- Progress log:
 		- On General, Outline and the theme's Name line, a checkbox, dropdown, number box or color has its arrow right after it. Sliders and text boxes still have theirs at the right edge, lined up.
@@ -3885,7 +3892,7 @@ Sorted per the notes in [Template](#template).
 	- ID: 2026112016074145
 	- Type: Feature
 	- Status: Closed
-		- Only the live dogfood is left, which a round never runs. Run `cicd/cicd.bash` on b23, then `dogfood_tukzmon` on b28l, and check its panel restarts on b23's build.
+		- 20261120: Only the live dogfood was left, which a round never runs. That's `cicd/cicd.bash` on b23, then `dogfood_tukzmon` on b28l, with a check that b28l's panel restarts on b23's build.
 	- Stand-in: none (20261120). The rest needs a real dogfood into the synced folder and a panel restart on b28l, which a round never runs. dfjx6 and dfjx7 passed in the round's gate run at d214c59, and the temp-home run already stood in for the rest.
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Avg
@@ -3906,7 +3913,7 @@ Sorted per the notes in [Template](#template).
 		- "Already the same" compares the 3 files' bytes rather than the stamp, since a build's identity is its bytes.
 		- The repo copy is `utility/dogfood_tukzmon.bash`, so lint finds it, and the synced name has no extension, as the other `dogfood_*` launchers there have.
 		- `dogfood_tukzmon` keeps its own copy of `dev-install.bash`'s folder lookup, since it runs on boxes with no checkout. dfjx7 checks it gives the same arm64 folder as deqvr.
-		- The backlog and merge gate runs don't plan the Dogfood step, so they never reach the sync. dezar already checks that each says it never dogfoods.
+		- The backlog and merge gate runs don't plan the Dogfood step, so they never run the sync. dezar already checks that each says it never dogfoods.
 	- Test case: `dogfood_sync_copies` (dfjx6) and `dogfood_installs_synced` (dfjx7), in `cicd/tests/guards.bash`.
 		- Swept: `fStepDogfood` is the only caller of the sync. `dev-install.bash` and `dogfood_tukzmon` use the same folder lookup. No other script writes to the synced folder.
 	- Branch: nov20-2026112016074145
@@ -3920,12 +3927,12 @@ Sorted per the notes in [Template](#template).
 	- Status: Closed
 	- Target version: v1.0.0-beta.2
 	- Needs external testing: No
-		- 20261120: the rig's `RIG_EARLY=Y` does that order, through `b28l-rustdesk-rig.bash`. Not run yet. dfjwf and dfjwg passed in the round's gate run at d214c59.
+		- 20261120: the rig's `RIG_EARLY=Y` does that order, through `b28l-rustdesk-rig.bash`, and it passed on b28l the same day, per the Progress log. dfjwf and dfjwg passed in the round's gate run at d214c59.
 	- Priority|Severity: Avg
 	- Opened: 20261119-183050
 	- Opened by:
 	- Related IDs: 2026111719090679
-	- Requirements: Walk the user's processes at most once a minute to find RustDesk, then follow only its processes, so a peer by ID is still seen. Today a look reads every process of the user while RustDesk runs, about 3 ms a look on b23.
+	- Requirements: Walk the user's processes at most once a minute to find RustDesk, then follow only its processes, so a peer by ID is still seen. Before this, a look read every process of the user while RustDesk ran, about 3 ms a look on b23.
 	- Estimated effort: Avg
 	- Actual effort: Avg
 	- Progress log:
@@ -3963,7 +3970,9 @@ Sorted per the notes in [Template](#template).
 		- 20261117: 2026111010281710's look is signed off, so this is Queued.
 		- 20261117: split. 2026111715360663 has the cuts that keep the same numbers, and 2026111715361287 has the rest.
 		- 20261120: both children are closed, and they split all of this item's work between them, so it closes with them.
-	- Test case: its children's: 2026111715361287: `history::tests::spread_over_as_plain` (dfehq) checks `spread_over` against a plain version that takes each step's windows from the ceil to the floor of its middle and sums each window afresh. It fails with either bound off by one.; 2026111715360663: `history::tests::whole_numbers_as_libm` (dfegt), `render::tests::pack_rounds_as_round` (dfegv), and `history::tests::block_totals_match_buckets` (der45), which now checks `max_over` too. df3s6, df4d7 and df4y1 cover the window paths.
+	- Test case: Its children's.
+		- 2026111715361287: `history::tests::spread_over_as_plain` (dfehq) checks `spread_over` against a plain version that takes each step's windows from the ceil to the floor of its middle and sums each window afresh. It fails with either bound off by one.
+		- 2026111715360663: `history::tests::whole_numbers_as_libm` (dfegt), `render::tests::pack_rounds_as_round` (dfegv), and `history::tests::block_totals_match_buckets` (der45), which now checks `max_over` too. df3s6, df4d7 and df4y1 cover the window paths.
 	- Closed: 20261120-170255
 	- Closed reason: Done
 
@@ -3973,6 +3982,7 @@ Sorted per the notes in [Template](#template).
 	- Status: Closed
 		- The tick stays far above 241 us, since the lookups are only about a third of it. The call is whether to close this and leave the rest of the cost to 2026111000270812.
 		- Waits on the 2026111715361287 question in questions.md, on closing it.
+			- 20261119: Answered, per the Progress log, and closed as Done.
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Avg
 	- Opened: 20261117-153612
@@ -3982,25 +3992,12 @@ Sorted per the notes in [Template](#template).
 	- Requirements: Bring the profiled tick near 241 us of user time, with the same pixels, after 2026111715360663 took it from about 775 to 690 to 750 at load 6 to 13 on 32 cores.
 	- Estimated effort: Avg
 	- Progress log:
-		- 20261117: draw-bench's `kinds` mode times the history lookups by column, at sample 0.5 s on the smooth curve. On a fine tier, a column up to 4 samples wide takes 0.9 us, 14 a graph, and a wider one 0.41 us, 48 a graph. The other 61 take 0.15 us. Reading the blocks is about a third of it, mostly the end buckets read one by one.
-		- Ideas left: a block level of 2 or 4 buckets, prefix sums per fine tier for the windows, and a multiply by the bucket length's inverse. Each one changes the float math, so check the pixels with draw-bench's hashes.
-		- Drawing the pixels is about a quarter of a draw.
+		- The per-column and per-phase timings, and the tries that were dropped, are in `detail_backlog.md` under this item's ID.
 		- 20261117: `spread_over` takes each step's window bounds from the whole numbers it already keeps, rather than from a floor and a ceil of the step's middle. All 24 draw-bench cases give the same pixels. At sample 1 s, a column up to 4 samples wide went from about 1.73 to 1.47 us, the lookups from about 55 to 51 us a draw, and all cases from about 111 to 106 us a draw, in 3 runs each in turn at load 2.4 to 2.7 on 32 cores.
-		- Tried and dropped, since none moved the bench past its noise: block levels of 4, 16 and 64 buckets, a multiply by the inverse of each window's weight in `spread_over` and `densest`, one bounds check per bucket read, and skipping the ring's drops while its low end stays put. All gave the same pixels.
-		- At sample 1 s, a draw's lookups are about 22 us in the 15 columns up to 4 samples wide, 20 us in the 40 wider fine-tier ones, and 9 us in the 61 on coarse tiers. Most of the first 2 is the windows, which read their buckets one at a time.
-		- Next: prefix sums of secs and of secs times max, per fine tier, would make each window 2 reads. They'd also skip gap buckets, which fixes 2026111716050389 and changes those columns' pixels by more than a step, so they wait on it. They'd cost about 32 bytes a bucket in the 2 fine tiers, about 0.4 MB per 3-series graph.
 		- The lookups were about 35% of the profiled tick in 2026111011172485's runs, so even none at all leaves the tick near 450 us, not 241. The profiler wasn't run for this cut, since its noise is bigger than the cut.
-		- 20261119: prefix sums of secs and of secs times max, per fine tier, made each window 2 reads in `densest`, `spread_over` and the buckets wholly inside `tops_over`. They gave the same pixels, but at sample 1 s a column up to 4 samples wide went from about 1.58 to 1.83 us, and wider ones stayed near 0.53 us. The windows already slide a bucket in and a bucket out, so the sums only save the first fill. Dropped.
 		- 20261119: `spread_over` steps a whole bucket at a time, taking the window in reach for the last part of each bucket as a second part, rather than stepping at each whole number of x and of x plus the reach. All 24 draw-bench cases give the same pixels. At sample 1 s the columns up to 4 samples wide went from about 22.8 to 20.3 us a draw, and all cases from about 108.7 to 104.6 us a draw, in 3 runs each in turn at load 9.5 to 11 on 32 cores.
-		- Tried and dropped: skipping the divide in `add_buckets` when all of a bucket's data is in. Coarse-tier columns went from about 9.8 to 9.2 us a draw, but the others moved the other way within the noise.
-		- At sample 1 s a draw's lookups are now about 20 us in the narrow columns, 20 us in the wider fine-tier ones, and 10 us on coarse tiers. `total_over` is about a quarter of the lookups, in every column.
 		- Verified: the profiler on nov19 at 125c908, at load about 5, gave 1079.8 us a tick, 658.2 of it user, the median of 5 runs from 1017.8 to 1154.7. That's below the 690 to 750 us of user time before, at a lower load, and far above 241. History lookups and upkeep were 37.8% of self time, the `/proc` reads 39.6%, and drawing 18.2%.
 		- Answer 20261119: keep going. Make it cheaper with no visual loss, so the same pixels, or a change of at most 1 per channel that draw-bench cmp shows.
-		- 20261119: a cycle count per phase of `span_for`, in draw-bench `kinds` at sample 1 s, takes the indices and `total_over` as 1. Against that, the end buckets are 0.39, `spike_over` 1.1, and the `spread_over` loop 1.43. Of the loop, about a third is the window sums, a third the sliding max and its sums, and the rest the stepping. Each ratio held to about 1% from run to run at load 20 to 40, where whole-draw times swing 10%.
-		- Tried and dropped, all with the same pixels:
-			- A sliding max in `spread_over` with no branch on the values, from blocks of windows with each one's max to its block's end. The loop moved about 1%, so mispredicts weren't the cost.
-			- Keeping the windows from one column for the next within a draw. Neighbors shared only about 18% of their windows, and the cases drew about 117 us against 108.
-			- Checking for a part bucket before reading it, and one divide per window rather than one per series. About 1% together.
 		- Nothing left in the lookups moves the bench past its noise. A bigger cut needs a different design, such as drawing only the graphs read at that wake, which is 2026111000270812's.
 		- Answer 20261119: close it as Done, with the cuts in 16ee014 and 1d49e84. The rest of the tick's cost stays with 2026111000270812.
 	- Decisions:
@@ -4041,7 +4038,7 @@ Sorted per the notes in [Template](#template).
 		- 20261119: the lines read "Highest Read: 80 MB/s", and the temperature tip ends with "Highest Temperature: 98 °C". `design.md` Drawing and README Features say so.
 		- Verified: the quick gate and Sanitizers passed, with the changed tests.
 	- Decisions:
-		- The graphs with a highest line are network, disk, load, processes and temperature. The tukzmon graph is a share of all CPUs, so it leaves it out.
+		- The graphs with a highest line are network, disk, load, processes and temperature. The tukzmon graph is left out, since it's a share of all CPUs.
 		- The highest lines go under the tip's own lines, one value a line, since 2026103109002399 put one pair on each line.
 		- The lines read "Highest Name: value", per the 20261119 answer, with the name as the tip gives it, so processes read "Highest Yours: 130".
 		- Temperature gets one line, for the reading, with the sum of its normal and critical highests. Normal stops at the critical level and critical starts there, so the sum is the highest reading. The critical level is left out, since the tip already gives it.
@@ -5073,7 +5070,7 @@ Sorted per the notes in [Template](#template).
 		- Each graph's own border follows the shared one, as dejkg has it in every theme. With Default's overrides on, the panel draws the same either way.
 		- The new LAN colors are 25 or more from the network's others as CIEDE2000, and system is 10 or more from every lead (dejbr).
 	- Branch: round-1110
-	- Test case: `config::tests::graph_list_b23_defaults` (df3rj) checks every graph's width, sample and vertical scale. It fails on the old defaults, as do dejbq, deja1 and der3p.
+	- Test case: `config::tests::graph_list_picked_defaults` (df3rj) checks every graph's width, sample and vertical scale. It fails on the old defaults, as do dejbq, deja1 and der3p.
 		- 2026-11-09: new values only. debhj reads system `#693d91`, the border `#595959` and the hover line `#000fff`, not `#fa72f0`, `#8b8b8b` and `#000000`. dejbq reads the same, and LAN sent and received too. dejkg's Default outlines are `#595959`. deja1 reads tukzmon at 100 and processes at 400, not 400 and 500. der3p has processes at `squared`, not Global default.
 		- Swept: every test and doc naming Default's system, border, hover or LAN colors, each graph's border row default, and the default widths, samples and vertical scales. dice's Randomize keeps its black hover line.
 		- 2026-11-10: new values only. deja1 and df3rj read processes at 500 and tukzmon at 400, not 400 and 100.
@@ -5912,7 +5909,7 @@ Sorted per the notes in [Template](#template).
 	- Opened by: t00mietum
 	- Requirements:
 		- Flyover tip text: Don't list multiple "Key: Value" pairs on the same line. Each pair gets its own line.
-		- Today the CPU tip has `User 3%  System 1%` on one line, and memory has `Buffers 2%  Cache 30%`. Each graph's `Source::text` in `core/src/lib.rs` builds them.
+		- Before this, the CPU tip had `User 3%  System 1%` on one line, and memory had `Buffers 2%  Cache 30%`. Each graph's `Source::text` in `core/src/lib.rs` builds them.
 	- Actual effort: Low
 	- Progress log:
 		- The CPU, memory, network, disk and processes tips now give each name and value on a line of their own. The other graphs' tips already did.
@@ -7452,7 +7449,7 @@ Sorted per the notes in [Template](#template).
 	- Note: The pipeline doesn't build settings without Qt, so the gates don't fail on it.
 	- Estimated effort: Low
 	- Closed reason: Done
-	- Actual cause: Most of dialog.rs, dice.rs, pick.rs, reopen.rs and search.rs is reached only from the Qt bridge. Without the qt feature nothing calls it outside the tests, so clippy's dead_code fires.
+	- Actual cause: Most of dialog.rs, dice.rs, pick.rs, reopen.rs and search.rs is called only from the Qt bridge. Without the qt feature nothing calls it outside the tests, so clippy's dead_code fires.
 	- Actual fix: In settings/src/main.rs, those 5 modules allow dead_code only when the qt feature is off.
 	- Actual effort: Low
 	- Verified: The steps to reproduce failed with 87 errors in the binary and 3 in its tests before the fix, and pass after. The 79 tests without Qt pass. The quick gate's format, build, lint and tests passed.
@@ -7676,7 +7673,7 @@ Sorted per the notes in [Template](#template).
 	- Opened: 20261201-160225
 	- Opened by: t00mietum
 	- Related IDs: 2026103115231801
-	- Origin: `f89e55e` (2026-10-23), the unbounded hour tier, reached through `9d05f13` (2026-11-01), where graph time follows a clock set forward. A gap in 2026103115231801's fix, which capped only the finite tiers. Confirmed.
+	- Origin: `f89e55e` (2026-10-23), the unbounded hour tier, exposed by `9d05f13` (2026-11-01), where graph time follows a clock set forward. A gap in 2026103115231801's fix, which capped only the finite tiers. Confirmed.
 	- Steps to reproduce: set the clock forward to 2100 while the panel runs.
 	- Incorrect behavior: one 3-series graph's history grows from 1.8 KB to 36 MB, memory rises by about 42 MB, and that read stalls 24 ms. The trim shrinks the saved history, but the memory stays, about 300 MB for 7 graphs.
 	- Expected behavior: memory stays bounded, since all that time is past the max age.
@@ -7737,7 +7734,7 @@ Sorted per the notes in [Template](#template).
 	- Priority|Severity: Low
 	- Opened: 20261201-160225
 	- Opened by: t00mietum
-	- Origin: `Look::from_model` reads no theme line plus Custom colors as Custom (`2dfcf39`, 2026-10-24). The window reaches that state through `Dialog::reset` (`f89e55e`) and `delete_theme` (`6a78316`). Not seen before. Confirmed.
+	- Origin: `Look::from_model` reads no theme line plus Custom colors as Custom (`2dfcf39`, 2026-10-24). The window gets into that state through `Dialog::reset` (`f89e55e`) and `delete_theme` (`6a78316`). Not seen before. Confirmed.
 	- Steps to reproduce: pick Custom, set System to `#c50114`, pick Fire, then click the Name revert arrow. Or pick Custom, change a color, Save as, then Delete.
 	- Incorrect behavior: the dropdown and rows say Default, but the graph list's live graphs draw Custom's colors. After Apply, everything is Default.
 	- Expected behavior: the live graphs show what Apply will save.
@@ -7787,7 +7784,7 @@ Sorted per the notes in [Template](#template).
 	- Acceptance signoff: Self-closed: its test failed before the fix and passes after.
 	- Closed: 20261202-170505
 
-- Code review 20261201 item 16: A greyed color chip's tip says "Pick a color." rather than why it's greyed
+- Code review 20261201 item 16: A grayed color chip's tip says "Pick a color." rather than why it's grayed
 	- ID: 2026120116022516
 	- Type: Bug
 	- Status: Closed
@@ -7796,10 +7793,10 @@ Sorted per the notes in [Template](#template).
 	- Opened: 20261201-160225
 	- Opened by: t00mietum
 	- Related IDs: 2026103115015700
-	- Origin: `daa7210` (2026-11-28) gave greyed rows a why-tip in `dialog.rs` only. The chip's fixed tip is from `f89e55e` (2026-10-23). Not a repeat of 2026103115015700. Confirmed.
+	- Origin: `daa7210` (2026-11-28) gave grayed rows a why-tip in `dialog.rs` only. The chip's fixed tip is from `f89e55e` (2026-10-23). Not a repeat of 2026103115015700. Confirmed.
 	- Steps to reproduce: untick "One border for every graph" on Outline, then hover the Border, Top or Bottom chip.
 	- Incorrect behavior: the chip says "Pick a color.", while its hex box says "Turn on One border for every graph to use this."
-	- Expected behavior: per design.md, a greyed row's tip starts with why.
+	- Expected behavior: per design.md, a grayed row's tip starts with why.
 	- Reproduced: Yes, 20261201, in the window's code under the offscreen platform, with `border_all` and `back_all` off.
 	- Possible cause: `refresh()` never updates the chip's tip.
 	- Sweep: the chip is the only control in a row with a fixed tip.
@@ -7972,7 +7969,7 @@ Sorted per the notes in [Template](#template).
 	- Origin: `ca4e6ee` (2026-11-19). Confirmed.
 	- Steps to reproduce: start 6 copies of the core test binary at once, each running only `remote::tests::stand_in_rustdesk_cm_seen`.
 	- Incorrect behavior: 14 of 18 runs failed at its `assert!(!after)`. A run alone passes.
-	- Expected behavior: it passes whatever else the user runs.
+	- Expected behavior: it passes whatever else runs at the same time.
 	- Reproduced: Yes, 20261201.
 	- Possible cause: the stand-in's children run on a fixed display, :76, and the walk finds the other runs' children too, since builds of one commit share the binary's name.
 	- Sweep: df3p7 can pass on another run's child on :77, which hides a failure but never causes one. dfjwg follows only its own children.
@@ -8018,6 +8015,8 @@ Sorted per the notes in [Template](#template).
 	- Swept: no other script lists or purges a box's packages. `install.bash` reads only tukzmon's own state, by `db:Status-Status`, by grep.
 	- Closed reason: Done
 	- Verified: 20261202, `cicd/cicd.bash --backlog-run-full` on dec2 `c6f6d05` passed the arm64 box step on vmDebARM64. It installed this run's .deb (build dg3tx), found no upgrade or removal in the dry run, and ended back as found. dfzk3 and dg3ny passed in the same run.
+	- Acceptance signoff: Self-closed: dg3ny failed before the fix and passes after, and the arm64 box step passed in the full run.
+	- Closed: 20261202-192838
 
 - Code review 20261201 item 24: target-prune can't see the folders cargo's newer build layout makes
 	- ID: 2026120116022524
@@ -8153,7 +8152,7 @@ Sorted per the notes in [Template](#template).
 	- Reproduced: 20261120, Confirmed off screen at 1100x900. Seen at d214c59 and at 50602f8 on dev, so it's older than round nov20. Under Qt's own style the same builds show no scroll bars. Not checked on a real XFCE screen.
 	- Possible cause: `openSized` in `settings/src/qt.cpp` sizes the window from `sizeHint`, which may not cover General's content when the GTK style draws wider boxes and text.
 		- 20261127: Reproduced with the GTK font at 12 pt on a 1100x900 screen. The window opened at 940x860 and General scrolled both ways. With the desktop's own font at 10 pt it didn't, since Graphs is wider there and sets the width.
-	- Actual cause: The lines with a short control and its arrow, such as Max age in, are layouts nested in each page's grid. They kept an old, narrower size when the window was sized, since `updateGeometry` reaches only a widget's own layout. General asked for 62 px less width than it took once shown. The font only decides whether General is the widest page.
+	- Actual cause: The lines with a short control and its arrow, such as Max age in, are layouts nested in each page's grid. They kept an old, narrower size when the window was sized, since `updateGeometry` affects only a widget's own layout. General asked for 62 px less width than it took once shown. The font only decides whether General is the widest page.
 	- Actual fix: `openSized` clears every layout's kept size before it reads the window's size.
 	- Estimated effort: Low
 	- Actual effort: Low
@@ -8180,7 +8179,7 @@ Sorted per the notes in [Template](#template).
 	- Reproduced: 20261120, once in a parallel run on round nov20. It passed alone right after, and in the quick gate's test step.
 	- Possible cause: Another test's socket took the same port, or the closed one hadn't gone yet.
 	- Actual cause: The closed socket hadn't gone yet. A close ends the connection only when the last copy of the fd closes. Tests dfh2z and df3p7 in the same binary spawn children, and a child keeps a copy of every fd until its exec. A close in that window leaves the socket open, so the lookup still finds it.
-		- Another socket on the same port can't answer, since the lookup checks the socket's cookie.
+		- Another socket on the same port can't match, since the lookup checks the socket's cookie.
 	- Estimated effort: Low
 	- Actual effort: Low
 	- Progress log:
@@ -8242,7 +8241,7 @@ Sorted per the notes in [Template](#template).
 	- Branch: fuzzser
 	- Commit: f9f1edf
 	- Test case: df4f1 (`history::tests::fuzz_decode_any_bytes`). It failed on the seed before the fix and passes after, and a 2-minute timed run passed.
-		- Swept: the other decode fuzz tests in `keep.rs` take any series count, so none has this shape.
+		- Swept: the other decode fuzz tests in `keep.rs` take any series count, so none has this problem.
 	- Acceptance signoff: Self-closed: the failure was reproduced by its seed and doesn't happen with the fix.
 	- Closed: 20261123-153600
 	- Closed reason: Done
@@ -9830,7 +9829,7 @@ Sorted per the notes in [Template](#template).
 	- Decisions:
 		- A sharer started after the last full read is seen within a minute, as the second requirement implies. Before, a link on its port found it at once.
 		- When the processes can't be told apart by user, as when `/proc/self` can't be read, a look says Local, as the full read already did.
-	- Stand-in: none (20261203). Only accepting the Against line is left, which is the user's call.
+	- Stand-in: none (20261203). Only acceptance of the Against line is left, and that's my call.
 	- Against: 2026111719090679's "The 21118 and 21117 links stay, as a reason to read the processes at once". They still do while the tables are read, which is only with a VNC or RDP sharer or NoMachine's monitor up. Following RustDesk between full reads covers a RustDesk found before.
 	- Actual fix: `Link` keeps the socket's uid from `/proc/net/tcp`, and `Probe::look` reads the tables only while `Probe::tables` is set by the last walk.
 	- Branch: dec2-2026120116022527
@@ -9855,9 +9854,9 @@ Sorted per the notes in [Template](#template).
 		- Its install table gives the `.deb`'s library folder as `/usr/lib/<multiarch>/...`, or names both, since arm64's is `aarch64-linux-gnu`.
 	- Estimated effort: Low
 	- Actual effort: Low
-	- Actual fix: README's install lines name beta.2's 4 packages, and the table gives `/usr/lib/<multiarch>/` with both values. README on `dev` reaches readers only at the merge to `main`, so it names the release that merge makes.
+	- Actual fix: README's install lines name beta.2's 4 packages, and the table gives `/usr/lib/<multiarch>/` with both values. Readers see README on `dev` only after the merge to `main`, so it names the release that merge makes.
 	- Decisions:
-		- 20261203: done now rather than after the cut, per the user.
+		- 20261203: Done now rather than after the cut.
 	- Progress log:
 		- Verified: beta.1's arm64 `.deb` from the packages step installs to `/usr/lib/aarch64-linux-gnu/xfce4/panel/plugins/`, and its `.rpm` to `/usr/lib64/`.
 	- Test case: None, since only text changed.
@@ -10035,7 +10034,7 @@ Sorted per the notes in [Template](#template).
 	- Priority|Severity: Low
 	- Opened: 20261129-133146
 	- Opened by:
-	- Requirements: Every cicd/tests case that makes its own repo calls fGitAlone, as dfz1s and dfz63 do, so hooks, signing and the default branch name have no say.
+	- Requirements: Make every cicd/tests case that makes its own repo call fGitAlone, as dfz1s and dfz63 do, so hooks, signing and the default branch name have no say.
 	- Progress log:
 		- The Nix check also waits on fixed sleeps for Xvfb and the panel. It should poll for each against a deadline.
 		- Every test in `cicd/tests/guards.bash` that makes a repo, by hand or through `fIdsTree`, now calls `fGitAlone` first, in a subshell: deqrc, df32x, df543, dfen5, dfen6, dezan, dezap, dfz1s and dfz63. `fGitAlone` refuses to run outside a subshell, so it can't reach the tests after it.
@@ -10111,12 +10110,13 @@ Sorted per the notes in [Template](#template).
 	- Type: Task
 	- Status: Closed
 		- SilkTerm's copy of knobs still needs the same change, and its window's refresh should read through a `PresetCache`.
+			- 20261203: SilkTerm dev `4cfb4e3c` has the knobs change.
 	- Closed reason: Done
 	- Target version: v1.0.0-beta.2
 	- Priority|Severity: Low
 	- Opened: 20261129-133146
 	- Opened by:
-	- Requirements: Each fix goes into SilkTerm's copy too, so the 2 stay byte-identical.
+	- Requirements: Put each fix into SilkTerm's copy too, so the 2 stay byte-identical.
 	- Progress log:
 		- A from_program chooser keeps its value untrimmed, so one with a leading space never matches a preset.
 		- A spec with 2 settings of one id keeps the first and says nothing. It should be an error.
@@ -10164,7 +10164,7 @@ Sorted per the notes in [Template](#template).
 		- 20261129: A toolchain that built something in a folder in the last 7 days counts as current, so a person's own cargo, such as Debian's 1.96.1 beside the pinned 1.96.0, keeps its cache.
 		- 20261129: A unit built against one that's gone goes too, since cargo would rebuild it anyway.
 		- 20261129: Only the repo's own `target/` is pruned. A `CARGO_TARGET_DIR` elsewhere may be shared with other projects, so it's left alone with a line saying so.
-		- 20261129: An incremental folder of the current toolchain stays even when the unit it served is gone, since its name doesn't say which unit that was.
+		- 20261129: An incremental folder of the current toolchain stays even when the unit it was for is gone, since its name doesn't say which unit that was.
 	- Branch: nov29-2026112913314639
 	- Test case: dfzm4 (`target_prune_keeps_current`)
 		- Swept: every target folder the pipeline builds into is under `target/`: the host's profiles, `target/clippy`, `target/container/target` and its cross and sanitizer folders. CodeQL, the repro check and the Nix step build in temp folders or a container store, which their runs remove.
@@ -10176,7 +10176,7 @@ Sorted per the notes in [Template](#template).
 	- ID: 2026110710005015
 	- Type: Enhancement
 	- Status: Closed
-		- Hover the General tab's Scale defaults, Spike emphasis, LAN and internet, Disk drives, and the Outline sub-tab's 2 margins, and judge the wording and length.
+		- UAT was a look at the tips of the General tab's Scale defaults, Spike emphasis, LAN and internet, and Disk drives, and the Outline sub-tab's 2 margins, for their wording and length.
 		- 20261119: b23 has build dfeb5 installed, from before the fix went in as 35a956e, so its window still shows the old tips until b23 is updated.
 	- Stand-in: none (20261119). Turns on wording and length.
 	- Target version: v1.0.0-beta.2
@@ -10265,12 +10265,12 @@ Sorted per the notes in [Template](#template).
 	- Actual effort: Avg
 	- Progress log:
 		- The scrub skips binary files and `license.txt`, and checks spelled-out numbers and dash-parens only in `.md` files and the comment part of code lines. Its not-X-it's-Y check no longer matches "net", as in "internet".
-		- The other findings were reworded in code comments, messages, test asserts, `design.md`, `style-guide_ux.md` and the backlog. Code names, shcl's tip line break, the tip's "just now" and degree sign, and the person's own backlog lines went to the scrub's allow list.
+		- The other findings were reworded in code comments, messages, test asserts, `design.md`, `style-guide_ux.md` and the backlog. Code names, shcl's tip line break, the tip's "just now" and degree sign, and my own backlog lines went to the scrub's allow list.
 		- `CONTENT_SCRUB_FAILS` is 1, so a finding fails Lint and the pre-push hook's docs checks.
 		- Verified: the scrub gave 320 lines before and none after, on the host, and Lint in the image gave "content scrub: clean". A comment line with 2 findings added to `cicd/config.bash` failed `fContentScrub`. `--backlog-run-quick format build lint test` and `sanitizers` passed, and `lint-report.bash` gave CLEAN.
 		- Verified: `scrub-rules-check.bash` in the private tools folder failed on the old scrub and passes on the new one. It checks that code names and strings are skipped, comments and `.md` lines are checked, and binary and stock files are skipped.
 	- Decisions:
-		- The person's backlog lines went to the allow list rather than being reworded. So did code names such as `Sign::Holds`, `carry()` and knobs' `hold()`, since renaming code for word choice is churn with no gain.
+		- My own backlog lines went to the allow list rather than being reworded. So did code names such as `Sign::Holds`, `carry()` and knobs' `hold()`, since renaming code for word choice is churn with no gain.
 		- `install.bash`'s comments and 2 error messages now say "extract" for what a user install does with the package.
 		- The not-X-it's-Y check was tightened past what the answer asked, since its pattern matched "internet" in 2 settings tips that read fine.
 		- The scrub's commit message check still reads the whole history in a detached worktree, or on a branch with no upstream. That passes today.
@@ -10403,7 +10403,7 @@ Sorted per the notes in [Template](#template).
 	- Test case: `tests::key_case_reads_same` (dfek0), in knobs, and `config::tests::parse_spec` (debhg).
 		- Swept: every `Document::parse(SPEC_TEXT)` in core and settings, now only in `spec_doc`, and every lookup in `read_setting`.
 	- Closed reason: Done
-	- Closed: 20261117
+	- Closed: 20261117-191320
 
 - Find why shcl's parse slows faster than its text grows under Miri
 	- ID: 2026111717051144
@@ -10534,7 +10534,7 @@ Sorted per the notes in [Template](#template).
 	- Related IDs: 2026110310450002
 	- Origin: `15993d9` (2026-11-06).
 	- Requirements:
-		- Update the README's gif only from a run of every scene, unless asked. Today only `--no-asset` keeps a `--scenes` run from replacing it.
+		- Update the README's gif only from a run of every scene, unless asked. Before this, only `--no-asset` kept a `--scenes` run from replacing it.
 	- Estimated effort: Low
 	- Actual effort: Low
 	- Progress log:
@@ -11952,7 +11952,7 @@ Sorted per the notes in [Template](#template).
 	- ID: 2026120309035756
 	- Type: Enhancement
 	- Status: Deferred
-		- 20261203: below the stop line, per the user. It costs CPU but doesn't block a release.
+		- 20261203: Moved below the stop line. It costs CPU but doesn't block a release.
 	- Priority|Severity: Low
 	- Opened: 20261203-090357
 	- Opened by: t00mietum

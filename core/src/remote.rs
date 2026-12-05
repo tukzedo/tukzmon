@@ -167,7 +167,7 @@ struct Link {
 }
 
 impl Link {
-	/// True when this link is a reason to read all of user `me`'s processes at once. A VNC or RDP sharer runs as the user it shares for, so a link of another user's, as a VM console's, isn't one. NoMachine's and RustDesk's servers can run as a user of their own.
+	/// True when this link is a reason to read all of user `me`'s processes at once. A VNC or RDP sharer runs as the user it shares for, so another user's link isn't one, such as a VM console's. NoMachine's and RustDesk's servers can run as a user of their own.
 	fn calls(&self, me: u32) -> bool {
 		match self.server {
 			Server::Vnc | Server::Rdp => self.uid == me,
@@ -243,12 +243,12 @@ fn tcp_counts(snmp: &str) -> Option<[u64; 2]> {
 /// is on a remote desktop port, to find RustDesk.
 const FIND_EVERY: Duration = Duration::from_secs(60);
 
-/// Looks for a remote viewer, without root. The kernel walks its whole connection table for each read of `/proc/net/tcp`, a few ms on a box with a lot of memory, so the tables are read only while a sharer that needs them runs, and the [`Link`]s found are kept until the TCP counters move.
+/// Looks for a remote viewer, without root. The kernel walks its whole connection table for each read of `/proc/net/tcp`, which takes a few ms on a box with a lot of memory. So the tables are read only while a sharer that needs them runs, and the [`Link`]s found are kept until the TCP counters move.
 #[derive(Debug, Default)]
 struct Probe {
 	counts: Option<[u64; 2]>,
 	links: Vec<Link>,
-	/// The last walk found a sharer whose sign needs the TCP tables.
+	/// True when the last walk found a sharer whose sign needs the TCP tables.
 	tables: bool,
 	/// When all of this user's processes were last read.
 	walked: Option<Instant>,
@@ -498,7 +498,7 @@ mod tests {
 		}
 	}
 
-	// A display no other run of these tests uses, and one beside it that no run uses at all. Builds of one commit share the binary's name, so a fixed display let one run's stand-ins count in another's look.
+	// A display no other run of these tests uses, and one beside it that no run uses at all. Builds of one commit share the binary's name, so a fixed display would let one run's stand-ins count in another's look.
 	fn own_display() -> (u32, u32) {
 		let d = 100_000 + 2 * std::process::id();
 		(d, d + 1)
@@ -648,7 +648,7 @@ mod tests {
 		)
 	}
 
-	// a VM console's viewer on a VNC port, as Looking Glass's SPICE link, is another user's, so it reads none of this user's processes
+	// a VM console's viewer on a VNC port, such as Looking Glass's SPICE link, is another user's, so it reads none of this user's processes
 	// Test ID: dg3te
 	#[test]
 	fn other_users_vnc_link_walks_nothing() {

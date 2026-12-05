@@ -210,8 +210,7 @@ fn base(r: &mut Roll) -> Option<Base> {
 	let alarm = Hsv { h: r.within(ALARM_HUES).rem_euclid(1.0), s: lerp(1.0, 0.62, soft) * r.within((0.95, 1.0)), v: r.within((0.95, 1.0)) };
 	let warn = Hsv { h: r.within(WARN_HUES), s: lerp(1.0, 0.53, soft) * r.within((0.95, 1.0)), v: lerp(0.78, 0.94, soft) * r.within((0.95, 1.05)) };
 	let alarms = [alarm, warn].map(|c| Lab::of(pick::to_rgb(c)));
-	// pale red and pale orange can meet; checked before the hue draws so a
-	// seed that passes rolls as it did before
+	// pale red and pale orange can meet, and checking before the hue draws means a seed that passes rolls as it did before
 	if ciede2000(alarms[0], alarms[1]) < APART {
 		return None;
 	}
@@ -655,7 +654,7 @@ mod tests {
 	#[test]
 	fn roll_alarms_read_apart() {
 		use tukzmon_core::color::apart;
-		// 12676 was the worst of 20,000 seeds, 8.5 apart
+		// seed 12676 was the worst of 20,000, at 8.5 apart
 		let found = [12_676];
 		for seed in SEEDS.chain(found) {
 			let t = theme(seed);

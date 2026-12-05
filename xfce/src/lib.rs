@@ -444,7 +444,7 @@ impl Plugin {
 			if keep.0 && (!keep.1 || dropped) {
 				self.save_history();
 			}
-			// turned on, load_history below reads it for every graph
+			// keep turned on this tick, so load_history below reads the file for every graph
 			let from = (keep == (true, true)).then_some(self.history.as_path());
 			if let Err(e) = self.graphs.set_look(look, from) {
 				self.history_trouble("read", &e);
@@ -866,7 +866,7 @@ extern "C" fn free_data(_plugin: *mut c_void, data: *mut c_void) {
 	);
 	// SAFETY: data came from Box::into_raw in realize, and this is its last use.
 	let mut p = unsafe { Box::from_raw(data.cast::<Plugin>()) };
-	// a signal during teardown, such as a leave, mustn't reach the freed item
+	// a signal during teardown, such as a leave, mustn't call a handler with the freed item
 	for obj in [p.xpp, p.area].into_iter().filter(|o| !o.is_null()) {
 		// SAFETY: both are live until the panel drops the item, which is after this.
 		unsafe { g_signal_handlers_disconnect_matched(obj, G_SIGNAL_MATCH_DATA, 0, 0, std::ptr::null_mut(), std::ptr::null(), data) };
