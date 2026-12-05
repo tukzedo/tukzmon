@@ -193,7 +193,7 @@ fn carry<V: Clone + PartialEq>(was: &BTreeMap<String, V>, now: &BTreeMap<String,
 	}
 }
 
-// The preset a group's changes were made on goes onto `to` when this window made a change on it, since the file may have lost its mark to another window meanwhile. Taking one out follows from the changes, since another window's "*" changes on the same preset may still be in the file, and a mark left with no change is dropped, as knobs does (2026120116022501).
+// The preset a group's changes were made on goes onto `to` when this window changed the group or that mark, since another window may have taken the mark out of the file meanwhile. The mark comes out only once `to` has no changes left in the group, as knobs does, because another window's "*" changes on that preset may still be in the file (2026120116022501).
 fn carry_marks(was: &knobs::Values, now: &knobs::Values, to: &mut knobs::Values, spec: &Spec) {
 	for g in &spec.groups {
 		let changed_here = g.members.iter().any(|m| was.changes.get(m) != now.changes.get(m));
@@ -313,8 +313,7 @@ impl Dialog {
 		self.short_sliders.iter().find(|s| s.id == id).or_else(|| self.spec.get(id))
 	}
 
-	/// Keeps the window's place in `file` as it closes, for one opened again
-	/// within [`crate::reopen::KEEP_FOR`]. Without it, nothing's kept.
+	/// Saves the window's place to `file` as it closes, so a window that's opened within [`crate::reopen::KEEP_FOR`] goes back there. Without this call, nothing's saved.
 	pub fn keep_place_in(&mut self, file: PathBuf) {
 		self.place_file = Some(file);
 	}
@@ -324,7 +323,7 @@ impl Dialog {
 		crate::reopen::load(self.place_file.as_ref()?, std::time::SystemTime::now())
 	}
 
-	/// Keeps `spot` for the next window.
+	/// Saves `spot` for the next window.
 	pub fn keep_place(&self, spot: &crate::reopen::Spot) {
 		if let Some(file) = &self.place_file {
 			crate::reopen::save(file, spot, std::time::SystemTime::now());
@@ -961,7 +960,7 @@ mod tests {
 	struct Dir(PathBuf);
 	impl Drop for Dir {
 		fn drop(&mut self) {
-			// A failing test's files are the record of what it wrote, and they keep the run's folder too.
+			// A failing test's files show what it wrote, so they stay, and so does the run's folder.
 			if std::thread::panicking() {
 				return;
 			}
@@ -1642,7 +1641,7 @@ mod tests {
 			assert_eq!(dlg.state(id).tip, plain, "{id}");
 		}
 		assert!(dlg.state("net_split").tip.starts_with("Turn on Network, on the Graphs tab, to use this.\n\n"));
-		// the remote session's why takes the same way in
+		// the remote session's why starts the tip the same way
 		dlg.watch_session(Watch::fixed(Session::Remote));
 		let tip = dlg.state("net_sample").tip;
 		assert!(tip.starts_with("Reduce motion in remote session, on the General tab,"), "{tip}");
@@ -1681,9 +1680,9 @@ mod tests {
 		dlg.set_slider("width", 0.0);
 		assert_eq!(dlg.state("width").number, 24.0);
 		assert!(dlg.set_text("width", "16"));
-		assert_eq!(dlg.state("width").slider, 0.0, "below the slider's reach");
+		assert_eq!(dlg.state("width").slider, 0.0, "below the slider's range");
 		assert!(dlg.set_text("sample_ms", "50"));
-		assert_eq!(dlg.state("sample_ms").slider, 0.0, "below the slider's reach");
+		assert_eq!(dlg.state("sample_ms").slider, 0.0, "below the slider's range");
 		assert!(dlg.set_text("sample_ms", "30000"));
 		assert!(dlg.set_text("border", "10"));
 		assert!(!dlg.set_text("border", "17"));
@@ -2542,8 +2541,7 @@ mod tests {
 		}
 	}
 
-	// After the theme's revert arrow or Delete, the graphs draw what the rows
-	// show, the colors Apply saves (2026120116022514).
+	// After the theme's revert arrow or Delete, the graphs draw what the rows show, which are the colors Apply saves (2026120116022514).
 	// Test ID: dg3kf
 	#[test]
 	#[cfg_attr(miri, ignore = "the save fsyncs its folder, which Miri can't")]

@@ -17,7 +17,7 @@
 ##		  since Miri can't say which test it came from.
 ##		A test that fails its asserts already has its own FAILED line. Each
 ##		Miri's stdout and stderr stay in NUM.PASS.out and NUM.PASS.err, and
-##		NUM.log is what the step reads. Its last line, from "## ", gives the
+##		NUM.log is what the step reads. Its last line, after "## ", gives the
 ##		module's wall and CPU time, and the part, when it's one of a module
 ##		cicd.bash split. Under nice and a busy box the wall time swings, so
 ##		cicd.bash orders the next run by the CPU time.
@@ -31,7 +31,7 @@
 ##		https://mit-license.org/
 ##	SPDX-License-Identifier: MIT
 
-## No -e, since a Miri that stops is read and reported, not fatal.
+## No -e, since a Miri that stops is read and reported rather than fatal.
 set -uo pipefail
 
 ## Arithmetic would run a command hidden in an array subscript.
@@ -114,4 +114,4 @@ exit "${bad}"
 ##		  rest of its module unrun. A new Miri runs them, in the same time
 ##		  limit.
 ##		- 2026-11-29: MINUTES is checked before any arithmetic.
-##		- 2026-12-02: --part, and the CPU time on the time line.
+##		- 2026-12-02: Takes --part, and the time line has the CPU time.

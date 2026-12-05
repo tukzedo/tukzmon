@@ -393,9 +393,7 @@ impl Graphs {
 		Which::optional().any(|w| self.slot(w).is_some() && !look[w].show)
 	}
 
-	/// Takes a new look and adds or drops graphs to match. An added graph
-	/// loads its history when `history` is given: from the sections kept in
-	/// memory once a load has run, or else from that file.
+	/// Takes a new look and adds or drops graphs to match. An added graph loads its history when `history` is given. It comes from the sections kept in memory once a load has run, or else from that file.
 	///
 	/// # Errors
 	///
@@ -1221,7 +1219,7 @@ mod tests {
 		g.set_look(hide.clone(), Some(&path)).unwrap();
 		g.set_look(two(), Some(&path)).unwrap();
 		assert_eq!(g.the::<MemoryReader, 3>().hist.last(), had, "not the file's older copy");
-		// nor nothing, with the file gone
+		// and not an empty one with the file gone
 		std::fs::remove_file(&path).unwrap();
 		g.set_look(hide, Some(&path)).unwrap();
 		g.set_look(two(), Some(&path)).unwrap();

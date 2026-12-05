@@ -28,7 +28,7 @@ fn built() {
 	for watched in ["src", "../core", "../knobs", "../toolkit", "../Cargo.toml", "../Cargo.lock"] {
 		println!("cargo:rerun-if-changed={watched}");
 	}
-	// The git watch moved to the kit.
+	// a commit or a checkout changes the build number
 	buildnum::rerun_on_head(here);
 }
 

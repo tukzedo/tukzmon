@@ -241,8 +241,7 @@ impl<const N: usize> Tier<N> {
 		}
 	}
 
-	// a deque keeps its room when emptied, so a shorter max age would
-	// leave it all held
+	// a deque keeps its capacity when emptied, so after a shorter max age the room would stay allocated
 	fn fit(&mut self) {
 		let fit = |cap: usize, len: usize| cap > 64 && cap > 4 * len;
 		if fit(self.buckets.capacity(), self.buckets.len()) {
@@ -263,7 +262,7 @@ impl<const N: usize> Tier<N> {
 	fn add(&mut self, t0: f64, t1: f64, v: &[f32; N], within: f64) {
 		let at0 = floor_i(t0 / self.len);
 		let at1 = (ceil_i(t1 / self.len) - 1).max(at0);
-		// without it a clock set years ahead makes a bucket for every hour skipped
+		// without this cap a clock set years ahead makes a bucket for every hour skipped
 		let cap = if self.keep.is_finite() || !within.is_finite() { self.cap() } else { ceil_i(within.max(0.0) / self.len).saturating_add(1) };
 		// only the newest `cap` buckets stay, so don't make older ones
 		let keep_from = at1.saturating_sub(cap - 1);
@@ -632,11 +631,7 @@ impl<const N: usize> History<N> {
 		self.last
 	}
 
-	/// The most each value reached in all the history kept, or None with no
-	/// data. A bucket's max is of the samples themselves, however long the
-	/// bucket. Each stretch is read from the finest tier that has it, so only
-	/// the bucket across a trim's cut, in the finest tier that reaches back to
-	/// it, can have a sample older than the cut.
+	/// The most each value got to in all the history kept, or None with no data. A bucket's max is of the samples themselves, however long the bucket. Each stretch is read from the finest tier that has it, so only the bucket across a trim's cut, in the finest tier that goes back that far, can have a sample older than the cut.
 	pub fn highest(&self) -> Option<[f32; N]> {
 		let first = self.first?;
 		let mut until = f64::INFINITY;
@@ -933,7 +928,7 @@ mod tests {
 	#[cfg_attr(miri, ignore = "too slow under Miri")]
 	fn highest_stops_at_trim() {
 		let hour = 3600.0_f64;
-		// max age, sample length, and the finest tier that reaches back that far
+		// max age, sample length, and the finest tier that goes back that far
 		for (age, step, finest) in [(600.0, 1.0, 0.25), (7200.0, 2.0, 2.0), (2.0 * 86400.0, 30.0, 30.0)] {
 			let mut h = History::<1>::default();
 			let now = (1.76e9 / hour).floor() * hour + 3500.0;

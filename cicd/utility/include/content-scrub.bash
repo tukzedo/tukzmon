@@ -1,10 +1,10 @@
 # shellcheck shell=bash
 
 ##	Purpose:
-##		- fContentScrub, the content scrub the Lint step and the pre-push hook
-##		  share. Source it after config.bash. The scrub script isn't in the
-##		  repo. It sits at CONTENT_SCRUB beside the main checkout, so a fresh
-##		  clone has none, and skips it with one line.
+##		- Defines fContentScrub, the content scrub that the Lint step and the
+##		  pre-push hook share. Source it after config.bash. The scrub script
+##		  isn't in the repo. It's at CONTENT_SCRUB beside the main checkout, so
+##		  a fresh clone doesn't have it and skips the scrub with one line.
 ##	History: At bottom of file.
 
 ##	Copyright © 2026 t00mietum (CryptogID: ปʬϝღถɔ4რఠΔթะ9ƾǝu)
@@ -26,13 +26,13 @@ fContentScrubPath() {   ## fContentScrubPath DIR
 	printf '%s\n' "${path}"
 }
 
-## The file in the lint log folder DIR that the findings go to. They quote
+## Prints the file in the lint log folder DIR that the findings go to. They quote
 ## repo lines, and some have "warning" in them, so they stay out of the lint
 ## log, which lint-report.bash greps for that word.
 fContentScrubFindings() { printf '%s\n' "$1/content-scrub.txt"; }   ## fContentScrubFindings DIR
 
 ## Runs the scrub over the tree at DIR. A finding fails it when
-## CONTENT_SCRUB_FAILS is 1. Otherwise it gets a count. Every run that has a
+## CONTENT_SCRUB_FAILS is 1. Otherwise the findings are only counted. Every run that has a
 ## script writes what it said to FILE, when one is given, so the file is
 ## never left over from an older run.
 fContentScrub() {   ## fContentScrub DIR [FILE]

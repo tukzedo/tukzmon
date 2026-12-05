@@ -101,8 +101,7 @@ pub fn same_line(id: &str) -> bool {
 	SAME.get_or_init(|| rows_with("same_line")).iter().any(|row| row == id)
 }
 
-/// The text a row's `line_label` puts in the label column, when its own label
-/// goes by its box, as the first of a line of boxes.
+/// The label column's text from a row's `line_label`. It's for the first of a line of boxes, whose own label is shown next to its box.
 pub fn line_label(id: &str) -> Option<&'static str> {
 	static LINES: OnceLock<Vec<(String, String)>> = OnceLock::new();
 	LINES.get_or_init(|| row_texts("line_label")).iter().find(|(k, _)| k == id).map(|(_, t)| t.as_str())
@@ -145,14 +144,12 @@ pub fn aliases(id: &str) -> &'static [String] {
 		.map_or(&[], |(_, words)| words.as_slice())
 }
 
-/// Builds in the blur radius rows, horizontal and vertical, and draws
-/// with them. Off, the settings window hides them and nothing is blurred.
+/// When on, the build has the horizontal and vertical blur radius rows and draws with them. When off, the settings window hides them and nothing is blurred.
 pub const BLUR: bool = true;
 
 const BLUR_ROWS: [&str; 2] = ["blur_x", "blur_y"];
 
-/// False for a row this build leaves out of the settings window, as the blur
-/// rows with [`BLUR`] off.
+/// False for a row this build leaves out of the settings window, such as the blur rows with [`BLUR`] off.
 pub fn built_in(id: &str) -> bool {
 	BLUR || !BLUR_ROWS.contains(&id)
 }
@@ -769,9 +766,9 @@ pub struct Look {
 	pub session: Session,
 	/// How far a squeezed column rises up toward its peak, 0 to 1.
 	pub spikes: f32,
-	/// Blur radius left and right, in logical pixels. 0 with [`BLUR`] off.
+	/// Blur radius left and right, in logical pixels. It's 0 with [`BLUR`] off.
 	pub blur_x: f32,
-	/// Blur radius up and down, in logical pixels. 0 with [`BLUR`] off.
+	/// Blur radius up and down, in logical pixels. It's 0 with [`BLUR`] off.
 	pub blur_y: f32,
 	/// The frame's width in logical pixels.
 	pub border: u32,
@@ -793,7 +790,7 @@ pub struct Look {
 	pub disk_drives: Vec<String>,
 	/// Graph names as saved, in draw order. See [`graph_order`].
 	pub order: Vec<String>,
-	/// The Outline sub-tab's border color. A graph draws with its own unless `border_all` is on, and then each one's `outline` uses it.
+	/// The Outline sub-tab's border color. A graph draws with its own unless `border_all` is on, and then every graph's `outline` uses this one.
 	pub border_color: Rgb,
 	/// Leaves out the background so the panel shows through, whatever the theme.
 	pub transparent: bool,
@@ -1300,9 +1297,7 @@ mod tests {
 	// Test ID: dejbq
 	#[test]
 	fn default_theme_keeps_picks() {
-		// b23's changes on Default as of 2026-10-28, 2026-10-31 for
-		// temperature and processes, and 2026-11-09 for the rest, kept as
-		// they were
+		// the changes picked on Default as of 2026-10-28, 2026-10-31 for temperature and processes, and 2026-11-09 for the rest
 		let picked = [("system", "#693d91"), ("net_local", "#ffed00"), ("net_sent", "#ff7777"), ("net_received", "#6ad4ff"), ("net_lan_sent", "#ff6bf1"), ("net_lan_received", "#84ff7b"), ("swap_mode", "gradient"), ("swap_used", "#a45f00"), ("zswap_mode", "gradient"), ("zswap_used", "#4a8e54"), ("load_mode", "gradient"), ("load_used", "#924444"), ("load_low", "#553030"), ("load_medium", "#924444"), ("load_high", "#eb4a4a"), ("disk_write", "#c60000"), ("disk_read", "#6bb3ff"), ("temp_mode", "gradient"), ("temp_low", "#60dae2"), ("temp_medium", "#d9da62"), ("temp_high", "#ff0000"), ("procs_system", "#707070"), ("procs_users", "#6bc9ff"), ("procs_me", "#fff02a"), ("battery_discharging", "#c46e43"), ("border_color", "#595959"), ("back_top", "#313131"), ("hover_color", "#000fff")];
 		let spec = spec();
 		let default = spec.group(THEME).unwrap().preset("default").unwrap();
@@ -1651,7 +1646,7 @@ mod tests {
 			let get = |id: &str| p.values.get(id).map(knobs::Value::as_text);
 			let leads = leads(get);
 			assert_eq!(leads.len(), LEADS.len(), "{}", p.key);
-			// both picked by hand on b23, and in Default what was picked wins
+			// both picked by hand, and in Default the picks win
 			let let_off: &[(&str, &str)] = if p.key == "default" { &[("temp", "procs")] } else { &[] };
 			// a one-color theme leads every graph alike, on purpose (dejbw)
 			let one_color = leads.iter().all(|c| *c == leads[0]);
@@ -1840,9 +1835,8 @@ mod tests {
 
 	// Test ID: df3rj
 	#[test]
-	fn graph_list_b23_defaults() {
-		// b23's widths and vertical scales as of 2026-11-09, but with tukzmon's own graph
-		// linear rather than log10, and the user's picks of 500% and 400% for processes and tukzmon
+	fn graph_list_picked_defaults() {
+		// widths and vertical scales picked by hand as of 2026-11-09, with tukzmon's own graph linear rather than log10, and 500% and 400% picked for processes and tukzmon
 		let l = Look::default();
 		let want = [(Which::Cpu, 100, 50, None), (Which::Mem, 100, 50, None), (Which::Procs, 50, 500, Some(Vertical::Squared)), (Which::Gpu, 50, 100, None), (Which::Vram, 50, 100, None), (Which::Net, 50, 100, None), (Which::Disk, 50, 100, None), (Which::Temp, 50, 100, None), (Which::Swap, 25, 200, None), (Which::Zswap, 25, 200, None), (Which::Load, 25, 200, None), (Which::Own, 12, 400, None), (Which::Battery, 100, 100, None)];
 		for (w, width, sample, vertical) in want {
@@ -2139,7 +2133,7 @@ mod tests {
 		assert_eq!(std::fs::read_to_string(&shared).unwrap(), text);
 		assert_eq!(Look::load(&own).unwrap(), Look::load(&shared).unwrap());
 		assert_ne!(Look::load(&own).unwrap(), Look::default());
-		// The kit's temp name isn't public, so no .tmp at all.
+		// toolkit's temp name isn't public, so no .tmp at all
 		assert!(std::fs::read_dir(&dir).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().ends_with(".tmp")));
 
 		// its own file wins from then on

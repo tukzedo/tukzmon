@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright © 2026 t00mietum (CryptogID: ปʬϝღถɔ4რఠΔթะ9ƾǝu)
 
-//! Where the window was when it closed. The window is a program of its own,
-//! so a small file keeps its tab and scroll for one opened again soon after.
+//! Where the window was when it closed. The window is a program of its own, so a small file keeps its tab and scroll for the next window that's opened soon after.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};

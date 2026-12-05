@@ -5,8 +5,8 @@
 ##	Purpose:
 ##		Installs the newest dogfood build of tukzmon for this user, from the
 ##		synced app/linux/tukzmon folder that cicd.bash's Dogfood step fills, and
-##		restarts the panel so it loads it, when the library or the .desktop file
-##		changed. The same user plugin folders as
+##		restarts the panel to load the new build when the library or the
+##		.desktop file changed. It uses the same user plugin folders as
 ##		utility/dev-install.bash, so no root is needed. Does nothing when the
 ##		installed build is already that one.
 ##		- cicd.bash puts it in util/linux/bash as dogfood_tukzmon.
@@ -42,8 +42,8 @@ esac; done
 files=(libtukzmon.so tukzmon-settings tukzmon.desktop)
 stampName="build.txt"
 
-## util/linux/bash sits 3 down from the exec folder that has app/linux. The
-## home spellings are for a copy run from somewhere else.
+## util/linux/bash is 3 levels below the exec folder that has app/linux. The
+## home paths are for a copy run from somewhere else.
 self="$(readlink -f -- "${BASH_SOURCE[0]}" || true)"
 src=""
 for dir in ${self:+"${self%/*}/../../../app/linux/tukzmon"} \
@@ -51,11 +51,11 @@ for dir in ${self:+"${self%/*}/../../../app/linux/tukzmon"} \
 	"${HOME}/.synced/Dropbox/0-0/common/exec/app/linux/tukzmon"; do
 	if [[ -f "${dir}/${stampName}" ]]; then src="$(cd -P -- "${dir}" && pwd)"; break; fi
 done
-[[ -n "${src}" ]] || fDie "no dogfood build found, in app/linux/tukzmon beside this script or under ~/synced"
+[[ -n "${src}" ]] || fDie "no dogfood build in app/linux/tukzmon beside this script or under ~/synced"
 
 ## The stamp is the version line, then a sha256 sum per file. The sync can
-## bring the files in any order, so a sum that doesn't match is a build still
-## on its way.
+## bring the files in any order, so a sum that doesn't match means the build
+## is still syncing.
 build="$(head -n 1 -- "${src}/${stampName}")"
 (cd -- "${src}" && tail -n +2 -- "${stampName}" | sha256sum --check --status --strict 2> /dev/null) \
 	|| fDie "${src} doesn't match its ${stampName} yet, so it may still be syncing. Try again in a while."
@@ -64,7 +64,7 @@ for f in "${files[@]}"; do
 done
 
 ## The panel looks for user plugins in a lib dir under the data dir's prefix,
-## with the same tail as its own lib dir. The same as dev-install.bash.
+## with the same tail as its own lib dir, as in dev-install.bash.
 ## The XDG spec says to ignore a relative XDG_DATA_HOME.
 dataHome="${HOME}/.local/share"; [[ "${XDG_DATA_HOME:-}" != /* ]] || dataHome="${XDG_DATA_HOME}"
 if [[ "${dataHome}" != */share ]]; then

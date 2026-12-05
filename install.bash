@@ -420,7 +420,7 @@ fMain() {
 			if [[ ! -f "${have}" || "$(fSha256 "${have}")" != "$(fSha256 "${1}")" ]]; then todo+=("${1}" "${2}" "${3}"); fi
 			shift 3
 		done
-		## A symbol version the system lacks, such as GLIBC_2.39 on Debian 12, means the panel can't load the plugin at all, so it's refused. A missing library is only noted, since it can be installed after.
+		## A symbol version the system lacks, such as GLIBC_2.39 on Debian 12, means the panel can't load the plugin at all, so the install stops. A missing library is only noted, since it can be installed after.
 		lddOut="$(ldd "${lib}" "${unpacked}/usr/bin/tukzmon-settings" 2>&1 || true)"
 		while read -r so ver; do
 			case "${ver}" in

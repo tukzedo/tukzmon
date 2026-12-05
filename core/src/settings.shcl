@@ -1,8 +1,8 @@
 ## tukzmon settings, read by the panel plugin and by tukzmon-settings.
 ##
 ## Compiled into both. The format is knobs', documented in knobs/src/lib.rs
-## and SilkTerm's knobs/demo/demo.shcl. Colors default to b23's, which started
-## as a customized multiload-ng setup.
+## and SilkTerm's knobs/demo/demo.shcl. Default's colors were picked by hand,
+## starting from a customized multiload-ng setup.
 ##
 ## These keys are tukzmon's own, and knobs ignores them. slider_range is how
 ## far a slider goes, while range is what the box beside it takes. shown_as:
@@ -97,7 +97,7 @@ settings:
 		range: [0, 100]
 		path: graph.spikes
 		default: 75
-		tip: "How far a squeezed column of older history rises from its average toward its peak. At 0% it shows only the average, and at 100% nearly its full peak, but spikes still fade toward the far left."
+		tip: "How far a squeezed column of older history rises from its average toward its peak. At 0% a column shows only its average, and at 100% it shows nearly its full peak. Spikes still fade toward the far left, even at 100%."
 
 	hover_time:
 		label: Hover shows
@@ -144,7 +144,7 @@ settings:
 		option_labels: ["Linear", "log₁₀", "χ²"]
 		path: graph.vertical
 		default: linear
-		tip: "How a graph turns values into height, unless it picks its own scale on the Graphs tab. Linear is in proportion to the value, log₁₀ lifts small values so a trickle still shows, and χ² makes big values stand out."
+		tip: "How a graph turns values into height, unless it picks its own scale on the Graphs tab. With Linear, height is in proportion to the value. log₁₀ lifts small values so a trickle still shows, and χ² makes big values stand out."
 
 	GraphsHead:
 		label: Graphs
@@ -876,10 +876,9 @@ settings:
 		path: net.split
 		default: off
 		gate: show_net
-		tip: "Split the network graph's sent and received into LAN and internet traffic. With TCP sockets only TCP traffic is sorted that way, and the rest counts as internet."
+		tip: "Split the network graph's sent and received into LAN and internet traffic. With TCP sockets, only TCP traffic is split that way, and the rest counts as internet."
 
-	## Blur against shimmer. config::BLUR off hides these and
-	## draws with no blur.
+	## Blur against shimmer. config::BLUR off hides these and draws with no blur.
 	blur_x:
 		line_label: Blur radius px
 		label: Horizontal
@@ -888,7 +887,7 @@ settings:
 		range: [0, 4]
 		path: graph.blur_x
 		default: 0.5
-		tip: "How far each pixel of a graph is blurred into its neighbors left and right, in pixels. At 0.5 a pixel keeps half its own color and takes a quarter from each side. 0 is off."
+		tip: "How far each pixel of a graph is blurred into its neighbors left and right, in pixels. At 0.5 a pixel keeps half its own color and takes a quarter from each side. At 0 there's no blur."
 
 	blur_y:
 		label: Vertical
@@ -898,7 +897,7 @@ settings:
 		path: graph.blur_y
 		same_line: true
 		default: 0.5
-		tip: "How far each pixel of a graph is blurred into its neighbors above and below, in pixels. At 0.5 a pixel keeps half its own color and takes a quarter from each side. 0 is off."
+		tip: "How far each pixel of a graph is blurred into its neighbors above and below, in pixels. At 0.5 a pixel keeps half its own color and takes a quarter from each side. At 0 there's no blur."
 
 	theme:
 		label: Name
@@ -2472,7 +2471,7 @@ settings:
 ## Each graph has its own hues in every theme, except Terminal, Vintage and
 ## Frost, which use one color for all. I/O wait and system stay red and orange
 ## everywhere, battery's On battery and Critical take those 2, and
-## temperature's Critical takes red. Default is b23's hand-picked colors, which break some of this. See
+## temperature's Critical takes red. Default's colors were picked by hand, and break some of this. See
 ## design.md Theme.
 
 groups:

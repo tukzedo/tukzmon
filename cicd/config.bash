@@ -87,7 +87,7 @@ ARM64_BOX_ROOT_SSH="root@${ARM64_BOX}"
 ARM64_BOX_WAIT=600
 
 ## The profiler runs the panel's tick in core/examples/profile.rs under
-## pprof's sampler, since perf can't record on b23. Its flamegraphs go here as
+## pprof's sampler, since perf often can't record without root. Its flamegraphs go here as
 ## flame_<stamp>.svg, rotated and gitignored, and flame-report.py's summary of
 ## the newest goes in the log. 20000 ticks take about 7 s of CPU (2026-10-25).
 PROFILE_DIR="cicd/artifacts/profiling"
@@ -112,8 +112,8 @@ LEAK_CHECKS=(
 	## own build of tukzmon-settings (2026-11-10).
 	"CodeQL|fStepCodeql|long"
 	## The tests under Miri, one Miri per module, or a few for a long one. It takes hours, which is far
-	## too long for the default run. Last, so a failure hours in doesn't keep
-	## the checks of minutes from running.
+	## too long for the default run. It runs last, so a failure hours in doesn't
+	## keep the shorter checks from running.
 	"Miri|fStepMiri|hours"
 )
 ## Steps that get a quarter of the CPUs, busy or not.
@@ -125,7 +125,7 @@ MIRI_TARGETS=(
 	"knobs --lib"
 	"tukzmon-settings --bins"
 )
-## A Miri's tests that run longer than this fail, a module's or a part's. config::tests,
+## One Miri's tests fail when they run longer than this, whether it runs a module or part of one. config::tests,
 ## the longest, took 6 hours on 2026-11-05, and the whole step 6h 12m. On
 ## 2026-12-01 render::tests ran past 8 hours, with dice and history near it.
 ## Whole minutes only, as with CICD_MAX_JOBS.

@@ -38,7 +38,7 @@ const MOST_BLUR: f32 = 4.0;
 
 // a box 2r + 1 wide centered on each pixel, so r = 0.5 mixes 1:2:1. Center
 // first, then each step out. Empty for no blur.
-// The cap goes on the logical radius before the scale, or at scale 2 every radius past MOST_BLUR / 2 drew the same. NaN is checked first, since f32::min drops it.
+// The cap goes on the logical radius before the scale, or at scale 2 every radius past MOST_BLUR / 2 would draw the same. NaN is checked first, since f32::min drops it.
 fn blur_taps(radius: f32, scale: usize, taps: &mut Vec<f32>) {
 	taps.clear();
 	if radius.is_nan() || radius <= 0.0 || scale == 0 {
@@ -52,7 +52,7 @@ fn blur_taps(radius: f32, scale: usize, taps: &mut Vec<f32>) {
 
 // the taps as whole numbers out of 256, so 2 channels fit a u32 with room to
 // spare. What rounding down leaves goes to the side pairs that lost the most,
-// rather than all to the center, which put a wide blur 3 steps off.
+// rather than all to the center, which would put a wide blur 3 steps off.
 fn blur_weights(taps: &[f32], out: &mut Vec<u32>) {
 	out.clear();
 	out.extend(taps.iter().map(|&t| (t * 256.0) as u32));
@@ -1191,7 +1191,7 @@ mod tests {
 		}
 	}
 
-	// 28 draws, too slow under Miri, where dfh89 runs the same blur
+	// too slow under Miri at 28 draws, and dfh89 runs the same blur there
 	// Test ID: dg3rx
 	#[test]
 	#[cfg_attr(miri, ignore)]

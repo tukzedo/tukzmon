@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-#  shellcheck disable=2016  ## 'Expressions don't expand in single quotes.' The remote part expands on the box, not here.
+#  shellcheck disable=2016  ## 'Expressions don't expand in single quotes.' The remote part expands on the box.
 #  shellcheck enable=require-variable-braces  ## Every expansion braced: "${var}", not "$var".
 
 ##	Purpose:
@@ -8,9 +8,9 @@
 ##		  xfce4-panel there on a private Xvfb with tukzmon as its only plugin,
 ##		  checks the panel loaded it and kept running, then opens the settings
 ##		  window with --snapshot, which saves a picture of each tab.
-##		- apt's dry run says what the install will add first. One that would
-##		  upgrade or remove a package fails before anything is installed,
-##		  since a purge can't put that back.
+##		- apt's dry run says what the install will add first. An install that
+##		  would upgrade or remove a package fails before anything is
+##		  installed, since a purge can't put that back.
 ##		- Then purges what the dry run said the install adds, or removes
 ##		  one that had only its config files before, and checks that the
 ##		  box's packages, with their versions and states, are the ones from
@@ -39,7 +39,7 @@ set -Euo pipefail
 usage="usage: arm64-box.bash DEB OUT_DIR"
 deb="${1:-}"; out="${2:-}"
 [[ -f "${deb}" && -d "${out}" ]] || { echo "${usage}" >&2; exit 2; }
-user="${ARM64_BOX_SSH:?ARM64_BOX_SSH names the box}"; rootUser="${ARM64_BOX_ROOT_SSH:?ARM64_BOX_ROOT_SSH names root on the box}"
+user="${ARM64_BOX_SSH:?needs the box's ssh target}"; rootUser="${ARM64_BOX_ROOT_SSH:?needs the ssh target for root on the box}"
 : > "${out}/ran"
 log="${out}/box.log"; : > "${log}"
 fSsh() { ssh -n -o BatchMode=yes -o ConnectTimeout=20 "${user}" "$@"; }
@@ -125,19 +125,19 @@ fSshRoot "bash '${rdir}/check.bash' plan '${rdir}' ${tools}" || { fFail "apt-get
 cant="$(fSsh "cat '${rdir}/cant.txt'" 2> /dev/null | tr '\n' ' ')"
 [[ -z "${cant// /}" ]] || { fFail "the install would change packages already on the box, which a purge can't put back, so it didn't run: ${cant}"; fRemoteRm; exit 1; }
 
-## What the dry run said the install adds goes, tukzmon included, and only
-## that, so a package someone else put on the box meanwhile stays, and fails
-## the check. A TERM or Ctrl+C runs it too, since the wrap waits for this
-## before it puts the VM back. An apt-get stopped here runs on there, so this
-## waits for the box's apt and dpkg to end.
+## Removes what the dry run said the install adds, tukzmon included, and
+## nothing else. A package someone else put on the box meanwhile stays, and
+## fails the check. A TERM or Ctrl+C runs this too, since the wrap waits for
+## it before it puts the VM back. An apt-get stopped here keeps running on the
+## box, so this waits for the box's apt and dpkg to finish.
 fPutBack() {
-	fSshRoot 'for _ in $(seq 1 180); do pgrep -x "apt-get|apt|dpkg" > /dev/null || exit 0; sleep 5; done; exit 1' || fFail "apt or dpkg still runs on the box after 15 minutes"
+	fSshRoot 'for _ in $(seq 1 180); do pgrep -x "apt-get|apt|dpkg" > /dev/null || exit 0; sleep 5; done; exit 1' || fFail "apt or dpkg is still running on the box after 15 minutes"
 	local n=''
 	n="$(fSsh "cat '${rdir}/purge.txt' '${rdir}/remove.txt' | wc -l" 2> /dev/null || echo 0)"
 	fSay "apt-get purge of the ${n} packages the install added, or remove of one that had only its config files"
 	fSshRoot "cd '${rdir}' && xargs -r -a purge.txt env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 purge -y && xargs -r -a remove.txt env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 remove -y" > "${out}/purge.log" 2>&1 \
 		|| fFail "apt-get purge or remove failed: $(tail -n 3 "${out}/purge.log" | tr '\n' ' ')"
-	if fSsh "bash '${rdir}/check.bash' list '${rdir}/final.txt' && cmp -s '${rdir}/before.txt' '${rdir}/final.txt'"; then fSay "ok: the box's packages, versions and states are back as found"
+	if fSsh "bash '${rdir}/check.bash' list '${rdir}/final.txt' && cmp -s '${rdir}/before.txt' '${rdir}/final.txt'"; then fSay "ok: the box's packages, versions, and states are back as they were"
 	else fFail "the box's packages differ from before, as state, name and version: $(fSsh "cd '${rdir}' && LC_ALL=C comm -3 before.txt final.txt | head -n 5 | tr '\n' ' '" 2> /dev/null)"; fi
 	fRemoteRm || fSay "WARNING: couldn't remove ${rdir} on the box"
 }
@@ -163,5 +163,5 @@ exit "${failed}"
 ##	History:
 ##		- 2026-11-29: Created from the hand check of the arm64 .deb on the
 ##		  arm64 test box.
-##		- 2026-12-02: Packages compared with their state and version, and
+##		- 2026-12-02: Packages are compared with their state and version, and
 ##		  the purge takes only what apt's dry run said the install adds.

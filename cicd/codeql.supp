@@ -8,5 +8,5 @@
 # null the list started as.
 rust/access-invalid-pointer core/src/net.rs let ifa = &*at;
 
-# A fuzz test's assert message. The uid in it is one the test picked from a fixed list to build a fake TCP table, not anyone's.
+# A fuzz test's assert message. The uid in it comes from a fixed list the test uses to build a fake TCP table, so it isn't anyone's.
 rust/cleartext-logging core/src/remote.rs assert_eq!(got, want, "{text:?}");

@@ -32,9 +32,9 @@ export TUKZMON_TARGET_PRUNE=0
 trap 'fSafeRm "${work}" || true' EXIT
 
 fWhy() { printf '    %s\n' "$*"; }
-## For a test's own repos, so the box's git config and identity have no say. Only in a subshell, so the rest of the tests keep the box's.
+## Sets up a test's own repos so the box's git config and identity don't apply. Only in a subshell, so the rest of the tests keep the box's.
 fGitAlone() {
-	((BASH_SUBSHELL)) || { echo "fGitAlone: not in a subshell, so it would reach every test after this one" >&2; return 1; }
+	((BASH_SUBSHELL)) || { echo "fGitAlone: not in a subshell, so it would affect every test after this one" >&2; return 1; }
 	export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
 	unset GIT_CONFIG_COUNT GIT_DIR GIT_WORK_TREE
 }
@@ -448,7 +448,7 @@ fTest_hook_runs_content_scrub() (
 	echo bad > "${r}/README.md"
 	{ "${g[@]}" add -- README.md && "${g[@]}" commit -qm doc; } || { fWhy "commit failed"; return 1; }
 	sha="$("${g[@]}" rev-parse HEAD)"
-	## The checkout's own README says fine, so a scrub of it would pass.
+	## The checkout's own README has "fine" in it, so a scrub of it would pass.
 	echo fine > "${r}/README.md"
 	for fails in 1 0; do
 		sed -i "s/^CONTENT_SCRUB_FAILS=.*/CONTENT_SCRUB_FAILS=${fails}/" "${r}/cicd/config.bash"
@@ -1953,7 +1953,7 @@ fTest_arm64_box_skips_or_fails() {
 		## This run's Packages step lists what it made in its work folder.
 		mkdir -p -- "${TMPDIR}/packages"
 		printf '%s  tukzmon-1.2.3-linux-arm64.deb\n' "$(sha256sum < /dev/null | cut -d ' ' -f 1)" > "${TMPDIR}/packages/tukzmon-1.2.3-sha256sums.txt"
-		## The check stands in for the box, exiting CHECK_RC once it wrote ran.
+		## The check stands in for the box, exiting CHECK_RC once it has written ran.
 		printf '#!/usr/bin/env bash\n: > "$2/ran"; exit "${CHECK_RC}"\n' > "${here}/utility/arm64-box.bash"
 		## The wrap runs the command unless WRAP_RC says it never got that far.
 		printf '#!/usr/bin/env bash\nwhile [[ "$1" != -- ]]; do shift; done; shift\n[[ -z "${WRAP_RC:-}" ]] || exit "${WRAP_RC}"\nexec "$@"\n' > "${t}/vm-state"
@@ -1972,10 +1972,10 @@ fTest_arm64_box_skips_or_fails() {
 		done
 		#  shellcheck disable=2034  ## As above.
 		VM_STATE="${t}/vm-state"; WRAP_RC=''; CHECK_RC=0; stepSkip=''
-		## A .deb in the package folder that isn't the one this run's sums list fails, and never reaches the box.
+		## A .deb in the package folder that isn't the one this run's sums list fails, and never goes on the box.
 		printf 'old' > "${root}/pkg/tukzmon-1.2.3-linux-arm64.deb"; rm -f -- "${TMPDIR}/arm64-box/ran"
 		if fStepArm64Box > /dev/null 2>&1 || [[ -e "${TMPDIR}/arm64-box/ran" ]]; then fWhy "a .deb this run didn't make went on the box"; exit 1; fi
-		## An earlier run's .deb with this run's sums listing none skips, as no .deb at all does, and neither reaches the box. A hands-off run fails on both.
+		## An earlier run's .deb with this run's sums listing none skips, as no .deb at all does, and neither goes on the box. A hands-off run fails on both.
 		: > "${TMPDIR}/packages/tukzmon-1.2.3-sha256sums.txt"
 		for c in old none; do
 			[[ "${c}" == old ]] || rm -f -- "${root}/pkg/tukzmon-1.2.3-linux-arm64.deb"
@@ -2056,7 +2056,7 @@ fTest_own_repos_skip_box_git_config() {
 		/fGitAlone/ { alone = 1 }
 		/git (-C [^ ]+ )?(init|clone)|[}]" init|fIdsTree / { makes = 1 }' "${BASH_SOURCE[0]}")"
 	[[ -z "${bare}" ]] || { fWhy "makes a repo under the box's git config: ${bare//$'\n'/ }"; return 1; }
-	## Outside a subshell it would reach every test after it, so it refuses.
+	## Outside a subshell it would affect every test after it, so it refuses.
 	if bash -c "$(declare -f fGitAlone); fGitAlone; [[ \${GIT_CONFIG_GLOBAL:-} == /dev/null ]]" 2> /dev/null; then fWhy "ran outside a subshell"; return 1; fi
 	( fGitAlone && [[ "${GIT_CONFIG_GLOBAL}" == /dev/null && -n "${GIT_CONFIG_NOSYSTEM}" ]] ) || { fWhy "didn't set the git env in a subshell"; return 1; }
 }

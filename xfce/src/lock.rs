@@ -328,7 +328,7 @@ extern "C" fn saver_gone(_connection: *mut c_void, _sender: *const c_char, _path
 	let _ = catch_unwind(AssertUnwindSafe(|| {
 		// SAFETY: as saver_changed. The string lives as long as its child.
 		unsafe {
-			// another type has no 3rd string, and GLib would hand back null
+			// another type has no third string, and GLib would return null
 			if CStr::from_ptr(g_variant_get_type_string(parameters)).to_bytes() != b"(sss)" {
 				return;
 			}
