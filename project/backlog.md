@@ -29,7 +29,7 @@ Sorted per the notes in [Template](#template).
 		- 20261203: I run the Miri step by hand before the cut.
 		- 20261204: the `--long` run's Miri passed in 637 min at load about 30, against 528 min on 12-01. Modules started longest first and the big ones split, but render's part 2 alone took 636 min, near the 720 min cap, so the step isn't shorter.
 	- Target version: v1.0.0-beta.2
-	- Needs local test suite run?: The Miri step, by `cicd/cicd.bash --backlog-run-quick miri`, to see its parts and order in the log and the step's time against 2026-12-01's 528 minutes.
+	- Needs local test suite run?: The Miri step, by `cicd/cicd.bash --backlog-run-quick miri`, to see the 3 modules left out and the step's time, which should be about 5 hours against 637 minutes on 2026-12-04.
 	- Priority|Severity: High
 	- Opened: 20261201-160225
 	- Opened by: t00mietum
@@ -50,6 +50,7 @@ Sorted per the notes in [Template](#template).
 	- Decisions:
 		- 20261202: Set to High.
 		- render, dice and history have no `unsafe` of their own. Dropping them from Miri would also save time, but that's my call to make apart from this item.
+			- 20261205: Dropped. `MIRI_SKIP` in `cicd/config.bash` lists them, and the step's log names what it left out. The longest module left took about 250 min on 12-04.
 		- A long module is split into ceil(time / 240) parts rather than always 3. That's 2 each today, about 322 minutes against 315 for 3, with one fewer spec parse per module.
 		- Tests go to parts round-robin by name, since the log has no time per test.
 		- Each part gets the whole `MIRI_MINUTES` limit.
@@ -57,7 +58,7 @@ Sorted per the notes in [Template](#template).
 	- Actual effort: Avg
 	- Branch: dec2-2026120116022508
 	- Commit: a53d7a6
-	- Test case: dg3n0 and dg3n1, in `cicd/tests/guards.bash`. dexn3's time line assert now ends with the CPU time (20261202).
+	- Test case: dg3n0 and dg3n1, in `cicd/tests/guards.bash`. dexn3's time line assert now ends with the CPU time (20261202). dg7g6 checks `MIRI_SKIP` (20261205).
 		- Swept: every reader of the module time lines (the step's summary awk skips them, dexn3) and of `fMiriList`'s list (`fStepMiri`, df39n).
 
 - Installer script for a direct install
@@ -139,6 +140,26 @@ Sorted per the notes in [Template](#template).
 		- 20261127: Held for a shcl release with its 2026112517280964, which closed for v3.0.0-beta.2. The newest tag is still v3.0.0-beta1, which tukzmon pins.
 	- Decisions:
 		- 20261125: the 33 tests stay as they are until then. They run natively and skip only under Miri, so commenting them out would only drop their native runs.
+
+- The installer notes name "the XFCE 4.20 panel" as fixed text, while its version check uses `minPanel`
+	- ID: 2026120509443678
+	- Type: Bug
+	- Status: Queued
+	- Target version: v1.0.0-beta.3
+	- Priority|Severity: Low
+	- Opened: 20261205-094436
+	- Opened by: t00mietum
+	- Requirements: Build the 2 notes in `install.bash` from `${minPanel}`, so a change to the minimum changes them too.
+
+- The per-graph Vertical scale dropdowns say "Global default", but the Time axis dropdowns beside them say "Default"
+	- ID: 2026120509443657
+	- Type: Bug
+	- Status: Queued
+	- Target version: v1.0.0-beta.3
+	- Priority|Severity: Low
+	- Opened: 20261205-094436
+	- Opened by: t00mietum
+	- Requirements: Use one label for the option that follows the shared setting, in both dropdowns, the Graphs tab header tip in `qt.cpp`, and any test that pins them.
 
 - Pre-next-cut: Don't error on a config file with values that no longer exist
 	- ID: 2026102913122701

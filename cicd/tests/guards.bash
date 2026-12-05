@@ -913,6 +913,30 @@ fTest_miri_plan_by_last_times() {
 	((ok))
 }
 
+## Test ID: dg7g6
+fTest_miri_skip_list() {
+	local t="${work}/miri-skip" ok=0
+	mkdir -p -- "${t}/bin"
+	printf '#!/usr/bin/env bash\nwhile [[ "$1" != -p ]]; do shift; done\nsed "s/$/: test/" "${STUB}/$2"\n' > "${t}/bin/cargo"
+	chmod +x -- "${t}/bin/cargo"
+	printf '%s\n' a::t1 big::b1 big::sub::b2 bigger::x1 tests::c1 > "${t}/core-x"
+	printf '%s\n' big::k0 tests::k1 > "${t}/kn"
+	(
+		eval "$(awk '/^fMiriList\(\)/, /^}/' "${cicd}/cicd.bash")"
+		fEcho_Clean() { printf '%s\n' "$*"; }
+		# shellcheck disable=2034  ## Read by fMiriList, from cicd.bash.
+		{ MIRI_TARGETS=("core-x --lib" "kn --lib"); MIRI_SKIP=("core-x big" "kn tests"); miriEnv=(X=1); locked=(); RUST_NIGHTLY=x; MIRI_SPLIT_MINUTES=240; }
+		local d="${t}/out" n=''
+		mkdir -- "${d}"
+		PATH="${t}/bin:${PATH}" STUB="${t}" fMiriList "${d}" "${t}/nowhere" > /dev/null 2>&1 || { fWhy "failed"; exit 1; }
+		## big goes from core-x with its submodule, but bigger stays, and kn keeps its big and loses its tests.
+		[[ "$(cut -d' ' -f2- -- "${d}/list" | sort)" == "$(printf '%s\n' 'core-x --lib a::t1' 'core-x --lib bigger::x1' 'core-x --lib tests::c1' 'kn --lib big::k0' | sort)" ]] || { fWhy "the plan: $(cat -- "${d}/list")"; exit 1; }
+		read -r n < "${d}/count"
+		[[ "${n}" == 4 ]] || { fWhy "${n} test(s), not 4"; exit 1; }
+	) && ok=1
+	((ok))
+}
+
 ## Test ID: dg3n1
 fTest_miri_part_and_cpu_time() {
 	local dir="${work}/miri-part" log='' rc=0 cpu=''
@@ -2224,3 +2248,4 @@ exit "${failed}"
 ##		- 2026-12-02: target-prune in cargo's newer build layout.
 ##		- 2026-12-02: The installers ignore a relative XDG_DATA_HOME.
 ##		- 2026-12-02: The settings build script watches only git paths that are there.
+##		- 2026-12-05: Miri leaves out the modules MIRI_SKIP names.

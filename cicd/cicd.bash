@@ -79,7 +79,8 @@
 ##	                      runs the tests under Miri on the same nightly, one
 ##	                      Miri per module, longest first by the last log's
 ##	                      times, and a module past TUKZMON_MIRI_SPLIT_MINUTES
-##	                      is split. TUKZMON_MIRI_FILTER=<text> runs only the
+##	                      is split. MIRI_SKIP in config.bash lists the modules
+##	                      it leaves out. TUKZMON_MIRI_FILTER=<text> runs only the
 ##	                      tests whose names contain it. A test that stops Miri fails, and a
 ##	                      new Miri runs the rest of its module. A module past
 ##	                      TUKZMON_MIRI_MINUTES fails. The log, with each
@@ -907,25 +908,28 @@ fStepSanitizers() {
 ## by test count, as every module does with no log. One that took over
 ## MIRI_SPLIT_MINUTES is split into enough Miris, every Kth test each, to
 ## take about that long. A filtered run's log is left out. The test count
-## goes into DIR/count. A target that won't build or list fails the call,
+## goes into DIR/count. A module in MIRI_SKIP isn't listed. A target that won't build or list fails the call,
 ## with its errors, once every target has had its try. fStepMiri calls it,
 ## and it reads fStepMiri's miriEnv.
 fMiriList() {   ## fMiriList DIR [PAST]
-	local dir="$1" past="${2:-}" sel pkg kind i=0 code bad=0
+	local dir="$1" past="${2:-}" sel pkg kind i=0 code bad=0 skip s sp sm
 	local -a pastLogs=()
 	: > "${dir}/modules" || return 1
 	for sel in "${MIRI_TARGETS[@]}"; do
 		read -r pkg kind <<< "${sel}"
-		i=$((i + 1)); code=0
+		i=$((i + 1)); code=0; skip=''
+		for s in "${MIRI_SKIP[@]}"; do read -r sp sm <<< "${s}"; [[ "${sp}" != "${pkg}" ]] || skip+=" ${sm}"; done
 		env -u DISPLAY -u WAYLAND_DISPLAY "${miriEnv[@]}" cargo "+${RUST_NIGHTLY}" miri test -q "${locked[@]}" -p "${pkg}" "${kind}" -- --list --format terse \
 			> "${dir}/target-${i}.out" 2> "${dir}/target-${i}.err" || code=$?
 		if ((code != 0)); then
 			cat -- "${dir}/target-${i}.err"
 			fEcho_Clean "couldn't list the tests of ${sel} under Miri, exit ${code}"; bad=1; continue
 		fi
-		awk -v sel="${sel}" -v want="${TUKZMON_MIRI_FILTER:-}" '
+		awk -v sel="${sel}" -v want="${TUKZMON_MIRI_FILTER:-}" -v skip="${skip}" '
+			BEGIN { split(skip, a, " "); for (j in a) out[a[j]] = 1 }
 			!/: test$/ { next }
-			{ t = $0; sub(/: test$/, "", t) }
+			{ t = $0; sub(/: test$/, "", t); top = t; sub(/::.*/, "", top) }
+			top in out { next }
 			want != "" && !index(t, want) { next }
 			{ m = t; sub(/::[^:]+$/, "", m); if (m == t) m = ""; if (!(m in names)) order[++k] = m; names[m] = names[m] " " t; count[m]++ }
 			END { for (i = 1; i <= k; i++) print count[order[i]], sel names[order[i]] }' "${dir}/target-${i}.out" >> "${dir}/modules" || return 1
@@ -978,7 +982,7 @@ fMiriList() {   ## fMiriList DIR [PAST]
 ## names the test it was on. timeout signals the whole process group, so the
 ## miri under cargo stops too.
 fStepMiri() {
-	local dir="${CARGO_TARGET_DIR:-${root}/target}" logs="${TMPDIR}/miri" art="${root}/${MIRI_DIR}" stamp='' n=0 rc=0
+	local dir="${CARGO_TARGET_DIR:-${root}/target}" logs="${TMPDIR}/miri" art="${root}/${MIRI_DIR}" stamp='' skipped='' n=0 rc=0
 	local -a miriEnv=()
 	if [[ "$(rustup toolchain list 2> /dev/null || true)" != *"${RUST_NIGHTLY}-"* ]] \
 		|| [[ "$(rustup component list --installed --toolchain "${RUST_NIGHTLY}" 2> /dev/null || true)" != *miri* ]]; then
@@ -997,6 +1001,7 @@ fStepMiri() {
 	fEcho_Clean "cargo +${RUST_NIGHTLY} miri test --no-run -j ${jobs}"
 	env -u DISPLAY -u WAYLAND_DISPLAY "${miriEnv[@]}" cargo "+${RUST_NIGHTLY}" miri test --workspace "${locked[@]}" --no-run -j "${jobs}" || return 1
 	fMiriList "${logs}" "${art}" || return 1
+	if ((${#MIRI_SKIP[@]})); then printf -v skipped '%s, ' "${MIRI_SKIP[@]}"; fEcho_Clean "left out of Miri, per MIRI_SKIP: ${skipped%, }"; fi
 	read -r n < "${logs}/count" || n=0
 	[[ -z "${TUKZMON_MIRI_FILTER:-}" ]] || fEcho_Clean "only the tests with '${TUKZMON_MIRI_FILTER}' in their name"
 	((n > 0)) || { fEcho_Clean "Miri found no tests"; return 1; }
