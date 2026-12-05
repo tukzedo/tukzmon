@@ -39,7 +39,7 @@ set -Euo pipefail
 usage="usage: arm64-box.bash DEB OUT_DIR"
 deb="${1:-}"; out="${2:-}"
 [[ -f "${deb}" && -d "${out}" ]] || { echo "${usage}" >&2; exit 2; }
-user="${ARM64_BOX_SSH:?needs the box's ssh target}"; rootUser="${ARM64_BOX_ROOT_SSH:?needs the ssh target for root on the box}"
+user="${ARM64_BOX_SSH:?needs the ssh target of the box}"; rootUser="${ARM64_BOX_ROOT_SSH:?needs the ssh target for root on the box}"
 : > "${out}/ran"
 log="${out}/box.log"; : > "${log}"
 fSsh() { ssh -n -o BatchMode=yes -o ConnectTimeout=20 "${user}" "$@"; }
