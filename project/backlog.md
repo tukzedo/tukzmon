@@ -27,6 +27,7 @@ Sorted per the notes in [Template](#template).
 	- Type: Enhancement
 	- Status: Waiting on automated testing
 		- 20261203: the user runs the Miri step by hand before the cut.
+		- 20261204: the `--long` run's Miri passed in 637 min at load about 30, against 528 min on 12-01. Modules started longest first and the big ones split, but render's part 2 alone took 636 min, near the 720 min cap, so the step isn't shorter.
 	- Target version: v1.0.0-beta.2
 	- Needs local test suite run?: The Miri step, by `cicd/cicd.bash --backlog-run-quick miri`, to see its parts and order in the log and the step's time against 2026-12-01's 528 minutes.
 	- Priority|Severity: High
