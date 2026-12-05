@@ -125,6 +125,12 @@ MIRI_TARGETS=(
 	"knobs --lib"
 	"tukzmon-settings --bins"
 )
+## Modules Miri leaves out, as "package module". None has unsafe code of its own, and they took most of the 637 minutes on 2026-12-04. The plain tests and sanitizers still run them.
+MIRI_SKIP=(
+	"tukzmon-core render"
+	"tukzmon-core history"
+	"tukzmon-settings dice"
+)
 ## One Miri's tests fail when they run longer than this, whether it runs a module or part of one. config::tests,
 ## the longest, took 6 hours on 2026-11-05, and the whole step 6h 12m. On
 ## 2026-12-01 render::tests ran past 8 hours, with dice and history near it.
