@@ -163,6 +163,23 @@ Sorted per the notes in [Template](#template).
 	- Opened by: t00mietum
 	- Requirements: Use one label for the option that follows the shared setting, in both dropdowns, the Graphs tab header tip in `qt.cpp`, and any test that pins them.
 
+- Core's `xdg::base` isn't called from anywhere, and test dg3rh checks only it
+	- ID: 2026120604162440
+	- Type: Task
+	- Status: Queued
+	- Target version: v1.0.0-beta.3
+	- Priority|Severity: Low
+	- Opened: 20261206-041624
+	- Opened by: t00mietum
+	- Related IDs: 2026120217460321, 2026120116022518
+	- Origin: Branch `xdg-paths`, which moved `config_dir`, `data_dir`, and `default_file` onto the shared toolkit's `paths`. It hasn't had a review before this one. Confirmed by grep, which doesn't find any call of `xdg::base` in the Rust code.
+	- Note: The branch kept `core/src/xdg.rs` on purpose, since the shared toolkit doesn't have a public form of `pick` for dg3rh to call. It's a `pub mod`, so the compiler doesn't warn about it.
+	- Requirements:
+		- Move dg3rj into the tests in `core/src/config.rs`, and change the test name that it starts its child with. It still checks `config_dir` and `data_dir` from end to end, and dg3rk checks `default_file` the same way.
+		- Then remove `core/src/xdg.rs`, which has `base`, `pick`, and dg3rh. The shared toolkit's own tests check the same mixes of values that dg3rh checks.
+		- Drop the comment at `core/src/keep.rs` L17. It names `xdg::base` and repeats the doc comment above it.
+	- Estimated effort: Low
+
 - Pre-next-cut: Don't error on a config file with values that no longer exist
 	- ID: 2026102913122701
 	- Type: Bug
