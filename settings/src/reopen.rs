@@ -26,9 +26,9 @@ pub struct Spot {
 	pub scroll: i64,
 }
 
-/// `$XDG_STATE_HOME/tukzmon/settings-window.shcl`, else in `~/.local/state/tukzmon`, per [`tukzmon_core::xdg::base`]. None when neither is an absolute path, so nothing is written to whatever folder the panel started in.
+/// `$XDG_STATE_HOME/tukzmon/settings-window.shcl`, else in `~/.local/state/tukzmon`, per [`toolkit::paths::xdg_state_home`]. None when neither is an absolute path, so nothing is written to whatever folder the panel started in.
 pub fn default_file() -> Option<PathBuf> {
-	tukzmon_core::xdg::base("XDG_STATE_HOME", ".local/state").map(|d| d.join("tukzmon").join("settings-window.shcl"))
+	toolkit::paths::xdg_state_home().map(|d| d.join("tukzmon").join("settings-window.shcl"))
 }
 
 fn secs(t: SystemTime) -> Option<i64> {

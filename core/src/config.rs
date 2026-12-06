@@ -982,9 +982,9 @@ pub fn graph_order(text: &str) -> Vec<String> {
 	names
 }
 
-/// `$XDG_CONFIG_HOME/tukzmon`, else `~/.config/tukzmon`, per [`crate::xdg::base`]. `./tukzmon` with no usable folder.
+/// `$XDG_CONFIG_HOME/tukzmon`, else `~/.config/tukzmon`, per [`toolkit::paths::xdg_config_home`]. `./tukzmon` with no usable folder.
 pub fn config_dir() -> PathBuf {
-	let base = crate::xdg::base("XDG_CONFIG_HOME", ".config").unwrap_or_else(|| PathBuf::from("."));
+	let base = toolkit::paths::xdg_config_home().unwrap_or_else(|| PathBuf::from("."));
 	base.join("tukzmon")
 }
 
