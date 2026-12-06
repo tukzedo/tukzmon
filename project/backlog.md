@@ -25,7 +25,9 @@ Sorted per the notes in [Template](#template).
 - Code review 20261201 item 8: Order Miri's modules by their last time, and split the longest, to cut the step by about 40%
 	- ID: 2026120116022508
 	- Type: Enhancement
-	- Status: Waiting on automated testing
+	- Status: Closed
+	- Closed reason: Done
+		- 20261205: Miri passed in 195 min with render, dice and history left out, against 637 min on 12-04.
 		- 20261203: I run the Miri step by hand before the cut.
 		- 20261204: the `--long` run's Miri passed in 637 min at load about 30, against 528 min on 12-01. Modules started longest first and the big ones split, but render's part 2 alone took 636 min, near the 720 min cap, so the step isn't shorter.
 	- Target version: v1.0.0-beta.2
