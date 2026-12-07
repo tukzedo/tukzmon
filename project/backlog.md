@@ -66,8 +66,8 @@ Sorted per the notes in [Template](#template).
 - Installer script for a direct install
 	- ID: 2026110310450005
 	- Type: Feature
-	- Status: Stalled
-		- Held for the README one-liner, which runs only once `install.bash` is on `main`.
+	- Status: Closed
+	- Closed reason: Done
 	- Target version: v1.0.0-rc.1
 		- 20261207: moved from beta.2, since rc.1 is cut in its place.
 	- Priority|Severity: Avg
@@ -96,6 +96,7 @@ Sorted per the notes in [Template](#template).
 		- Verified 20261111: `--target system --yes`, as a user with sudo on clean Debian 13 and Fedora 42, installed the real v1.0.0-beta.1 package and its dependencies through apt-get and dnf. A second run said up to date and changed nothing, and the installed `tukzmon-settings --version` gave v1.0.0-beta.1 build df1j9. A user install into an empty home with this round's `install.bash` did the same.
 		- 20261129: the plan names the release page it downloads from, and df4xb checks it. README's heading is now "Direct stable and dev install script".
 		- Verified 20261129: the README one-liner, pointed at the `installers` branch, installed v1.0.0-beta.1 build df1j9 into an empty home, and a second run changed nothing. Only the `main` URL is left.
+		- Verified 20261207: the README one-liner from `main`, with `--target user --yes`, installed v1.0.0-rc.1 build dganf into an empty home, and a second run said up to date and changed nothing.
 	- Decisions:
 		- 20261116: both calls below stay as built.
 		- The package is downloaded and checked in a temp folder before the plan, so the plan lists only what would change. The release has no tarball, so a user install extracts the package with whatever tool is there.
@@ -106,6 +107,8 @@ Sorted per the notes in [Template](#template).
 		- It's Stalled rather than Waiting on UAT, since the system install passed on both, and only the one-liner from `main` is left (20261111).
 	- Branch: round-1111
 	- Test case: `installer_version_order` (df4xa) and `installer_installs` (df4xb), in `cicd/tests/guards.bash`.
+	- Acceptance signoff: Self-closed 20261207: the one-liner from `main` against the real v1.0.0-rc.1.
+	- Closed: 20261207-155500
 
 - Reproducible builds: map the Rust paths through cargo's trim-paths once it's stable
 	- ID: 2026111021133143
@@ -185,6 +188,20 @@ Sorted per the notes in [Template](#template).
 		- Then remove `core/src/xdg.rs`, which has `base`, `pick`, and dg3rh. The shared toolkit's own tests check the same mixes of values that dg3rh checks.
 		- Drop the comment at `core/src/keep.rs` L17. It names `xdg::base` and repeats the doc comment above it.
 	- Estimated effort: Low
+
+- A release's packages show the build date in `--version` unless `TUKZMON_RELEASE=1` is set by hand
+	- ID: 2026120715560001
+	- Type: Bug
+	- Status: Queued
+	- Target version: v1.0.0-rc.2
+	- Priority|Severity: Low
+	- Opened: 20261207-155600
+	- Opened by: t00mietum
+	- Incorrect behavior: packages built by `cicd/cicd.bash --backlog-run-quick package` from the rc.1 tag gave `tukzmon-settings v1.0.0-rc.1 build dganf (2026-12-07)`. They were rebuilt with `TUKZMON_RELEASE=1` before upload.
+	- Expected behavior: a build of a tagged release commit leaves the date off without an env value to remember.
+	- Requirements:
+		- Set `TUKZMON_RELEASE=1` in the pipeline when HEAD is exactly on a `v*` tag and the tree is clean, or add a flag for a release build, whichever is simpler.
+		- A test that fails when a build on a release tag shows the date.
 
 - Pre-next-cut: Don't error on a config file with values that no longer exist
 	- ID: 2026102913122701
