@@ -15,9 +15,9 @@ Tukzmon is a system monitor for your desktop panel. It shows graphs for CPU, mem
 
 <!-- Video: [Watch the demo on YouTube](https://www.youtube.com/watch?v=VIDEO_ID) -->
 
-The time axis is logarithmic by default. The last minute gets the most room, and older history is squeezed to the left, so one small graph shows the last few seconds and the last few weeks at once. History is kept across restarts and reboots (by default), with gaps where the computer was off.
+The time axis is logarithmic by default. The last minute gets the most room, and older history is squeezed to the left, so one small graph shows the last few seconds and the last few weeks at once. By default, history is kept across restarts and reboots, with gaps where the computer was off.
 
-Height can go up on a straight, log, or squared scale, for every graph or one at a time. Log allows trickles to be visible next to large bursts; whereas squared exaggerates differences.
+Height can go up on a straight, log, or squared scale, for every graph or one at a time. Log lets a trickle show up next to a large burst, while squared exaggerates differences.
 
 <!-- TOC ignore:true -->
 ## Table of contents
@@ -29,22 +29,24 @@ Height can go up on a straight, log, or squared scale, for every graph or one at
 - [Features](#features)
 - [Installation](#installation)
 	- [Debian, Ubuntu, Fedora](#debian-ubuntu-fedora)
+	- [Direct stable and dev install script](#direct-stable-and-dev-install-script)
 	- [NixOS](#nixos)
 	- [DIY](#diy)
 - [Set up development environment](#set-up-development-environment)
 - [Related projects](#related-projects)
 - [Background](#background)
+- [Support](#support)
 - [Copyright and license](#copyright-and-license)
 
 <!-- /TOC -->
 
 ## Status
 
-The first version is an XFCE panel plugin. Other desktops will follow. And then after that - Windows, macOS, and the BSDs.
+The first version is an XFCE panel plugin. Other desktops will follow, and after that Windows, macOS, and the BSDs.
 
-Tukzmon doesn't need any of the [related projects](#related-projects). It works on any distro with a supported panel.
+Tukzmon doesn't need any of the [related projects](#related-projects). It works on any distro with a supported panel, which for now means the XFCE 4.20 panel. If you're on another desktop, it won't run there yet.
 
-The first release is 1.0.0-beta.1. Although beta, it's very solid. Packages for Debian, Ubuntu, and Fedora are on the [releases page](https://github.com/tukzedo/tukzmon/releases).
+The newest release is 1.0.0-rc.1, the first release candidate for 1.0.0. Packages for Debian, Ubuntu, and Fedora are on the [releases page](https://github.com/tukzedo/tukzmon/releases).
 
 ## Graphs
 
@@ -52,7 +54,7 @@ The first release is 1.0.0-beta.1. Although beta, it's very solid. Packages for 
 
 - Memory is split the same way into programs, buffers, and cache.
 
-- GPU use and GPU memory each have a graph, for an NVIDIA or AMD card.
+- GPU use and GPU memory each have a graph, for an NVIDIA or AMD card. Intel graphics get the GPU use graph only.
 
 - The network graph shows local, sent, and received traffic.
 
@@ -68,11 +70,19 @@ The first release is 1.0.0-beta.1. Although beta, it's very solid. Packages for 
 
 - Battery charge and discharge are shown with the critical level.
 
-- tukzmon's own CPU use, so you can see what it costs. (A boring indicator as it is typically a tiny fraction of a % of one CPU, and usually shows nothing.)
+- tukzmon graphs its own CPU use, so you can see what it costs. It's a boring graph, since that's usually a tiny fraction of a percent of one CPU, and it mostly shows nothing.
 
 ## Features
 
 - Hover over a graph to see its values at that point, and how long ago that was.
+
+- The network, disk, load, processes, and temperature graphs also give the highest each value reached in the history in their tip.
+
+- Graphs slide along smoothly between samples, rather than jumping a step at a time. It's on by default with 8 or more CPUs.
+
+- In a remote desktop session, such as RDP or a NoMachine virtual desktop, graphs read less often and don't slide, so less goes over the network. The same goes while a viewer such as x11vnc, RustDesk, or NoMachine is connected to your own desktop. Your own settings are kept for a local session, and come back once the viewer leaves.
+
+- While the screen is locked, graphs keep reading but don't draw. They catch up as soon as you unlock.
 
 - There are 9 built-in color themes, plus any you save yourself. Randomize rolls a new set of colors that stay easy to tell apart.
 
@@ -94,15 +104,35 @@ The first release is 1.0.0-beta.1. Although beta, it's very solid. Packages for 
 
 ### Debian, Ubuntu, Fedora
 
-Get the `.deb` or `.rpm` from the [releases page](https://github.com/tukzedo/tukzmon/releases). It needs XFCE 4.20, which is in Debian 13, Ubuntu 25.04, and Fedora 42 or later.
+Get the `.deb` or `.rpm` from the [releases page](https://github.com/tukzedo/tukzmon/releases). It needs XFCE 4.20, which is in Debian 13, Ubuntu 25.04, and Fedora 42 or later. There are `linux-x86_64` and `linux-arm64` builds.
 
 ~~~bash
-sudo apt install ./tukzmon-1.0.0-beta.1-linux-x86_64.deb    ## Debian, Ubuntu
-sudo dnf install ./tukzmon-1.0.0-beta.1-linux-x86_64.rpm    ## Fedora
+sudo apt install ./tukzmon-1.0.0-rc.1-linux-x86_64.deb    ## Debian, Ubuntu
+sudo dnf install ./tukzmon-1.0.0-rc.1-linux-x86_64.rpm    ## Fedora
+sudo apt install ./tukzmon-1.0.0-rc.1-linux-arm64.deb     ## Debian, Ubuntu on arm64
+sudo dnf install ./tukzmon-1.0.0-rc.1-linux-arm64.rpm     ## Fedora on arm64
 xfce4-panel -r
 ~~~
 
 After the panel restarts, tukzmon is in its Add New Items list.
+
+### Direct stable and dev install script
+
+This finds the newest release, checks its sha256, and installs it:
+
+~~~bash
+bash <(curl -fsSL https://raw.githubusercontent.com/tukzedo/tukzmon/main/install.bash)
+~~~
+
+It uses sane defaults, and says what it's going to do and asks before it changes anything. Add `--release dev` to include prereleases, or `--help` for the other options. Running it again on an install that's current changes nothing.
+
+| Install           | Library and `tukzmon-settings`                         | Panel entry
+| :---              | :---                                                   | :---
+| User (no sudo)    | `~/.local/<lib>/xfce4/panel/plugins/`                  | `~/.local/share/xfce4/panel/plugins/tukzmon.desktop`
+| System (.deb)     | `/usr/lib/<multiarch>/xfce4/panel/plugins/`            | `/usr/share/xfce4/panel/plugins/tukzmon.desktop`
+| System (.rpm)     | `/usr/lib64/xfce4/panel/plugins/`                      | `/usr/share/xfce4/panel/plugins/tukzmon.desktop`
+
+`<multiarch>` is `x86_64-linux-gnu` or `aarch64-linux-gnu`. `<lib>` follows the panel's own library folder, so it's `lib/<multiarch>` on Debian and Ubuntu, and `lib64` on Fedora. A user install goes ahead of a system one for that user.
 
 ### NixOS
 
@@ -124,6 +154,8 @@ To try it from a checkout you need Rust, XFCE 4.20, Qt 6, a C++ compiler, and pk
 
 - `cicd/cicd.bash --help` lists the steps and options. The packages step builds a `.deb` and an `.rpm`.
 
+- Release builds are reproducible. A release build of one commit gives the same bytes from any checkout folder, target folder, or home, and the pipeline checks it by building a second time from a copy of the tree in another folder. A plain `cargo build --release` needs the path maps from `utility/path-maps.bash` for that, which `utility/dev-install.bash` uses too.
+
 - `git config core.hooksPath cicd/hooks` turns on the pre-push hook, which runs the full merge gate before a push to `main`.
 
 Work is done on `dev`, and releases are merged into `main`.
@@ -132,11 +164,15 @@ Work is done on `dev`, and releases are merged into `main`.
 
 - [Tukzedo Linux](https://github.com/tukzedo/tukzedo-linux), an ultra-secure distro with similar design principles.
 
-- [LXQtukz](https://github.com/tukzedo/lxqtukz), a highly configurable desktop with multiple "personas" out-of-the-box. (An LXQt panel version of tukzmon is in the works for it.)
+- [LXQtukz](https://github.com/tukzedo/lxqtukz), a highly configurable desktop with multiple "personas" out of the box. An LXQt panel version of tukzmon is in the works for it.
 
 ## Background
 
-Inspired by A) The "Non-linear time" scale option in XFCE4's "CPU Graph", and B) The now-abandoned and stale "Multiload-ng" project. (The latter was a revival fork of the defunct "Multiload" project, which was a reimplementation of the original monitors available in the original Gnome desktop panel - and also available in MATE.)
+Tukzmon was inspired by the "Non-linear time" scale option in XFCE's CPU Graph plugin, and by the now abandoned Multiload-ng project. Multiload-ng was a revival fork of the defunct Multiload, which reimplemented the monitors from the original GNOME desktop panel, also found in MATE.
+
+## Support
+
+If tukzmon is useful to you, you can support its development through [GitHub Sponsors](https://github.com/sponsors/t00mietum).
 
 ## Copyright and license
 

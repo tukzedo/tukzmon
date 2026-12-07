@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright © 2026 t00mietum (CryptogID: ปʬϝღถɔ4რఠΔթะ9ƾǝu)
 
-//! Randomize on the Themes tab. One scheme from one seed: a lead hue of its
-//! own for each graph, the quiet series that hue muted, and the ones to watch
-//! kept red and orange like every built-in. See design.md Theme.
+//! Randomize on the Themes tab. Each seed rolls one scheme. Every graph gets a
+//! lead hue of its own, its quiet series get that hue muted, and the ones to
+//! watch stay red and orange as in every built-in. See design.md Theme.
 
 use crate::pick::{self, Hsv};
 use tukzmon_core::color::{APART, Lab, ciede2000};
@@ -13,10 +13,10 @@ use tukzmon_core::color::{APART, Lab, ciede2000};
 pub enum Role {
 	/// The graph's lead color, such as the user share.
 	Lead,
-	/// Nice, cache: the lead hue, muted.
+	/// Nice and cache, in the lead hue muted.
 	Calm,
-	/// Buffers, which sit on cache: muted too, on the other side of the lead,
-	/// so the 2 are told apart.
+	/// Buffers, drawn on top of cache. Its hue is muted too, on the other side
+	/// of the lead, so the 2 can be told apart.
 	Hush,
 	/// I/O wait.
 	Alarm,
@@ -24,10 +24,11 @@ pub enum Role {
 	Warn,
 	/// The pale end of a gradient.
 	Tint,
-	/// LAN sent: Hush's hue, between the lead and Tint, and kept apart from
+	/// LAN sent, in Hush's hue between the lead and Tint, and kept apart from
 	/// the network's other colors.
 	Pale,
-	/// LAN received: Hush's hue, between Calm and the lead, kept apart too.
+	/// LAN received, in Hush's hue between Calm and the lead, and kept apart
+	/// too.
 	Deep,
 	/// A graph's border.
 	Border,
@@ -39,15 +40,16 @@ pub enum Role {
 	Hover,
 	/// A graph's mode, which Randomize always sets to Detailed.
 	Mode,
-	/// A margin. A roll is colors, so it leaves these as the theme has them.
+	/// A margin. A roll only changes colors, so margins stay as the theme has
+	/// them.
 	Margin,
 	/// A checkbox that puts the Outline sub-tab's colors over every graph's.
-	/// Left alone, like the margins.
+	/// A roll leaves it alone, like the margins.
 	Switch,
 }
 
 /// Which graph a member colors. Each graph gets its own lead hue, and its
-/// background goes with it. The Outline sub-tab's go with CPU's.
+/// background follows it. The Outline sub-tab's colors follow CPU's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part {
 	Cpu = 0,
@@ -66,155 +68,31 @@ pub enum Part {
 	Back = 13,
 }
 
-const GRAPHS: usize = 13;
+const GRAPHS: usize = Part::Back as usize;
 
 /// Every member of the theme group, by graph and role. A member missing here
-/// gets no random value, and `dice::tests::every_theme_member_has_a_role`
+/// doesn't get a random value, and `dice::tests::theme_members_have_roles`
 /// fails.
-pub const ROLES: &[(&str, Part, Role)] = &[
-	("cpu_mode", Part::Cpu, Role::Mode),
-	("iowait", Part::Cpu, Role::Alarm),
-	("system", Part::Cpu, Role::Warn),
-	("user", Part::Cpu, Role::Lead),
-	("nice", Part::Cpu, Role::Calm),
-	("cpu_low", Part::Cpu, Role::Calm),
-	("cpu_medium", Part::Cpu, Role::Lead),
-	("cpu_high", Part::Cpu, Role::Tint),
-	("cpu_border_color", Part::Cpu, Role::Border),
-	("cpu_back_top", Part::Cpu, Role::Top),
-	("cpu_back_bottom", Part::Cpu, Role::Bottom),
-	("mem_mode", Part::Mem, Role::Mode),
-	("mem_user", Part::Mem, Role::Lead),
-	("mem_buffers", Part::Mem, Role::Hush),
-	("mem_cache", Part::Mem, Role::Calm),
-	("mem_low", Part::Mem, Role::Calm),
-	("mem_medium", Part::Mem, Role::Lead),
-	("mem_high", Part::Mem, Role::Tint),
-	("mem_border_color", Part::Mem, Role::Border),
-	("mem_back_top", Part::Mem, Role::Top),
-	("mem_back_bottom", Part::Mem, Role::Bottom),
-	("swap_mode", Part::Swap, Role::Mode),
-	("swap_used", Part::Swap, Role::Lead),
-	("swap_low", Part::Swap, Role::Calm),
-	("swap_medium", Part::Swap, Role::Lead),
-	("swap_high", Part::Swap, Role::Tint),
-	("swap_border_color", Part::Swap, Role::Border),
-	("swap_back_top", Part::Swap, Role::Top),
-	("swap_back_bottom", Part::Swap, Role::Bottom),
-	("zswap_mode", Part::Zswap, Role::Mode),
-	("zswap_used", Part::Zswap, Role::Lead),
-	("zswap_low", Part::Zswap, Role::Calm),
-	("zswap_medium", Part::Zswap, Role::Lead),
-	("zswap_high", Part::Zswap, Role::Tint),
-	("zswap_border_color", Part::Zswap, Role::Border),
-	("zswap_back_top", Part::Zswap, Role::Top),
-	("zswap_back_bottom", Part::Zswap, Role::Bottom),
-	("net_mode", Part::Net, Role::Mode),
-	("net_local", Part::Net, Role::Calm),
-	("net_lan_sent", Part::Net, Role::Pale),
-	("net_lan_received", Part::Net, Role::Deep),
-	("net_sent", Part::Net, Role::Tint),
-	("net_received", Part::Net, Role::Lead),
-	("net_low", Part::Net, Role::Calm),
-	("net_medium", Part::Net, Role::Lead),
-	("net_high", Part::Net, Role::Tint),
-	("net_border_color", Part::Net, Role::Border),
-	("net_back_top", Part::Net, Role::Top),
-	("net_back_bottom", Part::Net, Role::Bottom),
-	("load_mode", Part::Load, Role::Mode),
-	("load_used", Part::Load, Role::Lead),
-	("load_low", Part::Load, Role::Calm),
-	("load_medium", Part::Load, Role::Lead),
-	("load_high", Part::Load, Role::Tint),
-	("load_border_color", Part::Load, Role::Border),
-	("load_back_top", Part::Load, Role::Top),
-	("load_back_bottom", Part::Load, Role::Bottom),
-	("disk_mode", Part::Disk, Role::Mode),
-	("disk_write", Part::Disk, Role::Tint),
-	("disk_read", Part::Disk, Role::Lead),
-	("disk_low", Part::Disk, Role::Calm),
-	("disk_medium", Part::Disk, Role::Lead),
-	("disk_high", Part::Disk, Role::Tint),
-	("disk_border_color", Part::Disk, Role::Border),
-	("disk_back_top", Part::Disk, Role::Top),
-	("disk_back_bottom", Part::Disk, Role::Bottom),
-	("temp_mode", Part::Temp, Role::Mode),
-	("temp_normal", Part::Temp, Role::Lead),
-	("temp_critical", Part::Temp, Role::Alarm),
-	("temp_low", Part::Temp, Role::Calm),
-	("temp_medium", Part::Temp, Role::Lead),
-	("temp_high", Part::Temp, Role::Tint),
-	("temp_border_color", Part::Temp, Role::Border),
-	("temp_back_top", Part::Temp, Role::Top),
-	("temp_back_bottom", Part::Temp, Role::Bottom),
-	("battery_mode", Part::Battery, Role::Mode),
-	("battery_charging", Part::Battery, Role::Lead),
-	("battery_discharging", Part::Battery, Role::Warn),
-	("battery_critical", Part::Battery, Role::Alarm),
-	("battery_low", Part::Battery, Role::Calm),
-	("battery_medium", Part::Battery, Role::Lead),
-	("battery_high", Part::Battery, Role::Tint),
-	("battery_border_color", Part::Battery, Role::Border),
-	("battery_back_top", Part::Battery, Role::Top),
-	("battery_back_bottom", Part::Battery, Role::Bottom),
-	("self_mode", Part::Own, Role::Mode),
-	("self_used", Part::Own, Role::Lead),
-	("self_low", Part::Own, Role::Calm),
-	("self_medium", Part::Own, Role::Lead),
-	("self_high", Part::Own, Role::Tint),
-	("self_border_color", Part::Own, Role::Border),
-	("self_back_top", Part::Own, Role::Top),
-	("self_back_bottom", Part::Own, Role::Bottom),
-	("gpu_mode", Part::Gpu, Role::Mode),
-	("gpu_busy", Part::Gpu, Role::Lead),
-	("gpu_low", Part::Gpu, Role::Calm),
-	("gpu_medium", Part::Gpu, Role::Lead),
-	("gpu_high", Part::Gpu, Role::Tint),
-	("gpu_border_color", Part::Gpu, Role::Border),
-	("gpu_back_top", Part::Gpu, Role::Top),
-	("gpu_back_bottom", Part::Gpu, Role::Bottom),
-	("vram_mode", Part::Vram, Role::Mode),
-	("vram_used", Part::Vram, Role::Lead),
-	("vram_low", Part::Vram, Role::Calm),
-	("vram_medium", Part::Vram, Role::Lead),
-	("vram_high", Part::Vram, Role::Tint),
-	("vram_border_color", Part::Vram, Role::Border),
-	("vram_back_top", Part::Vram, Role::Top),
-	("vram_back_bottom", Part::Vram, Role::Bottom),
-	("procs_mode", Part::Procs, Role::Mode),
-	("procs_system", Part::Procs, Role::Calm),
-	("procs_users", Part::Procs, Role::Hush),
-	("procs_me", Part::Procs, Role::Lead),
-	("procs_low", Part::Procs, Role::Calm),
-	("procs_medium", Part::Procs, Role::Lead),
-	("procs_high", Part::Procs, Role::Tint),
-	("procs_border_color", Part::Procs, Role::Border),
-	("procs_back_top", Part::Procs, Role::Top),
-	("procs_back_bottom", Part::Procs, Role::Bottom),
-	("border_all", Part::Back, Role::Switch),
-	("border_color", Part::Back, Role::Border),
-	("back_all", Part::Back, Role::Switch),
-	("back_top", Part::Back, Role::Top),
-	("back_bottom", Part::Back, Role::Bottom),
-	("hover_color", Part::Back, Role::Hover),
-	("margin_tb", Part::Back, Role::Margin),
-	("margin_lr", Part::Back, Role::Margin),
-];
+pub const ROLES: &[(&str, Part, Role)] = &[("cpu_mode", Part::Cpu, Role::Mode), ("iowait", Part::Cpu, Role::Alarm), ("system", Part::Cpu, Role::Warn), ("user", Part::Cpu, Role::Lead), ("nice", Part::Cpu, Role::Calm), ("cpu_low", Part::Cpu, Role::Calm), ("cpu_medium", Part::Cpu, Role::Lead), ("cpu_high", Part::Cpu, Role::Tint), ("cpu_border_color", Part::Cpu, Role::Border), ("cpu_back_top", Part::Cpu, Role::Top), ("cpu_back_bottom", Part::Cpu, Role::Bottom), ("mem_mode", Part::Mem, Role::Mode), ("mem_user", Part::Mem, Role::Lead), ("mem_buffers", Part::Mem, Role::Hush), ("mem_cache", Part::Mem, Role::Calm), ("mem_low", Part::Mem, Role::Calm), ("mem_medium", Part::Mem, Role::Lead), ("mem_high", Part::Mem, Role::Tint), ("mem_border_color", Part::Mem, Role::Border), ("mem_back_top", Part::Mem, Role::Top), ("mem_back_bottom", Part::Mem, Role::Bottom), ("swap_mode", Part::Swap, Role::Mode), ("swap_used", Part::Swap, Role::Lead), ("swap_low", Part::Swap, Role::Calm), ("swap_medium", Part::Swap, Role::Lead), ("swap_high", Part::Swap, Role::Tint), ("swap_border_color", Part::Swap, Role::Border), ("swap_back_top", Part::Swap, Role::Top), ("swap_back_bottom", Part::Swap, Role::Bottom), ("zswap_mode", Part::Zswap, Role::Mode), ("zswap_used", Part::Zswap, Role::Lead), ("zswap_low", Part::Zswap, Role::Calm), ("zswap_medium", Part::Zswap, Role::Lead), ("zswap_high", Part::Zswap, Role::Tint), ("zswap_border_color", Part::Zswap, Role::Border), ("zswap_back_top", Part::Zswap, Role::Top), ("zswap_back_bottom", Part::Zswap, Role::Bottom), ("net_mode", Part::Net, Role::Mode), ("net_local", Part::Net, Role::Calm), ("net_lan_sent", Part::Net, Role::Pale), ("net_lan_received", Part::Net, Role::Deep), ("net_sent", Part::Net, Role::Tint), ("net_received", Part::Net, Role::Lead), ("net_low", Part::Net, Role::Calm), ("net_medium", Part::Net, Role::Lead), ("net_high", Part::Net, Role::Tint), ("net_border_color", Part::Net, Role::Border), ("net_back_top", Part::Net, Role::Top), ("net_back_bottom", Part::Net, Role::Bottom), ("load_mode", Part::Load, Role::Mode), ("load_used", Part::Load, Role::Lead), ("load_low", Part::Load, Role::Calm), ("load_medium", Part::Load, Role::Lead), ("load_high", Part::Load, Role::Tint), ("load_border_color", Part::Load, Role::Border), ("load_back_top", Part::Load, Role::Top), ("load_back_bottom", Part::Load, Role::Bottom), ("disk_mode", Part::Disk, Role::Mode), ("disk_write", Part::Disk, Role::Tint), ("disk_read", Part::Disk, Role::Lead), ("disk_low", Part::Disk, Role::Calm), ("disk_medium", Part::Disk, Role::Lead), ("disk_high", Part::Disk, Role::Tint), ("disk_border_color", Part::Disk, Role::Border), ("disk_back_top", Part::Disk, Role::Top), ("disk_back_bottom", Part::Disk, Role::Bottom), ("temp_mode", Part::Temp, Role::Mode), ("temp_normal", Part::Temp, Role::Lead), ("temp_critical", Part::Temp, Role::Alarm), ("temp_low", Part::Temp, Role::Calm), ("temp_medium", Part::Temp, Role::Lead), ("temp_high", Part::Temp, Role::Tint), ("temp_border_color", Part::Temp, Role::Border), ("temp_back_top", Part::Temp, Role::Top), ("temp_back_bottom", Part::Temp, Role::Bottom), ("battery_mode", Part::Battery, Role::Mode), ("battery_charging", Part::Battery, Role::Lead), ("battery_discharging", Part::Battery, Role::Warn), ("battery_critical", Part::Battery, Role::Alarm), ("battery_low", Part::Battery, Role::Calm), ("battery_medium", Part::Battery, Role::Lead), ("battery_high", Part::Battery, Role::Tint), ("battery_border_color", Part::Battery, Role::Border), ("battery_back_top", Part::Battery, Role::Top), ("battery_back_bottom", Part::Battery, Role::Bottom), ("self_mode", Part::Own, Role::Mode), ("self_used", Part::Own, Role::Lead), ("self_low", Part::Own, Role::Calm), ("self_medium", Part::Own, Role::Lead), ("self_high", Part::Own, Role::Tint), ("self_border_color", Part::Own, Role::Border), ("self_back_top", Part::Own, Role::Top), ("self_back_bottom", Part::Own, Role::Bottom), ("gpu_mode", Part::Gpu, Role::Mode), ("gpu_busy", Part::Gpu, Role::Lead), ("gpu_low", Part::Gpu, Role::Calm), ("gpu_medium", Part::Gpu, Role::Lead), ("gpu_high", Part::Gpu, Role::Tint), ("gpu_border_color", Part::Gpu, Role::Border), ("gpu_back_top", Part::Gpu, Role::Top), ("gpu_back_bottom", Part::Gpu, Role::Bottom), ("vram_mode", Part::Vram, Role::Mode), ("vram_used", Part::Vram, Role::Lead), ("vram_low", Part::Vram, Role::Calm), ("vram_medium", Part::Vram, Role::Lead), ("vram_high", Part::Vram, Role::Tint), ("vram_border_color", Part::Vram, Role::Border), ("vram_back_top", Part::Vram, Role::Top), ("vram_back_bottom", Part::Vram, Role::Bottom), ("procs_mode", Part::Procs, Role::Mode), ("procs_system", Part::Procs, Role::Calm), ("procs_users", Part::Procs, Role::Hush), ("procs_me", Part::Procs, Role::Lead), ("procs_low", Part::Procs, Role::Calm), ("procs_medium", Part::Procs, Role::Lead), ("procs_high", Part::Procs, Role::Tint), ("procs_border_color", Part::Procs, Role::Border), ("procs_back_top", Part::Procs, Role::Top), ("procs_back_bottom", Part::Procs, Role::Bottom), ("border_all", Part::Back, Role::Switch), ("border_color", Part::Back, Role::Border), ("back_all", Part::Back, Role::Switch), ("back_top", Part::Back, Role::Top), ("back_bottom", Part::Back, Role::Bottom), ("hover_color", Part::Back, Role::Hover), ("margin_tb", Part::Back, Role::Margin), ("margin_lr", Part::Back, Role::Margin)];
 
-// Lead hues stay out of the red and orange the alarms use, in turns.
+// Lead hues stay out of the alarms' red and orange. Hues are in turns.
 const LEAD_HUES: (f64, f64) = (75.0 / 360.0, 300.0 / 360.0);
 const ALARM_HUES: (f64, f64) = (-10.0 / 360.0, 2.0 / 360.0);
 const WARN_HUES: (f64, f64) = (18.0 / 360.0, 32.0 / 360.0);
-// The least gap between 2 graphs' lead hues. 13 of them at this gap leave
-// 45 degrees of the lead range to roll in. At 16 or more some seeds take
-// hundreds of draws to read apart, or never do.
+// The smallest gap between 2 graphs' lead hues. With 13 graphs at this gap,
+// 45 degrees of the lead range are left to roll in. At 16 degrees or more,
+// some seeds take hundreds of draws to read apart, or never do.
 const LEAD_GAP: f64 = 15.0 / 360.0;
-// Hue draws tried for leads that all read apart, before settling for the
-// last. The worst of dejbv's seeds takes 140.
+// How many hue draws to try for leads that all read apart, before the
+// saturation, brightness, and alarms are drawn again. The worst of dejbv's
+// seeds takes 140, and about 1 roll in 7,500 runs out, all near the pastel end.
 const TRIES: usize = 256;
+// After this many fresh draws, a roll starts over from seed 0, whose first
+// draw reads apart (df34z).
+const REROLLS: usize = 64;
 
-// splitmix64, so a seed always rolls the same theme
-struct Roll(u64);
+/// splitmix64, so a seed always rolls the same theme.
+pub(crate) struct Roll(pub(crate) u64);
 
 impl Roll {
 	fn next(&mut self) -> u64 {
@@ -233,7 +111,8 @@ impl Roll {
 		lo + (hi - lo) * self.unit()
 	}
 
-	fn below(&mut self, n: usize) -> usize {
+	/// 0 to `n` - 1.
+	pub(crate) fn below(&mut self, n: usize) -> usize {
 		((self.unit() * n as f64) as usize).min(n - 1)
 	}
 }
@@ -242,9 +121,9 @@ fn lerp(a: f64, b: f64, t: f64) -> f64 {
 	a + (b - a) * t
 }
 
-// One lead hue per graph, at least LEAD_GAP apart, in a random order. Sorted
+// One lead hue per graph, at least LEAD_GAP apart, in random order. Sorted
 // draws over the room left after the gaps, with a gap added back after each,
-// spread every allowed set evenly.
+// give every allowed set the same odds.
 fn lead_hues(r: &mut Roll) -> [f64; GRAPHS] {
 	let room = (LEAD_HUES.1 - LEAD_HUES.0) - LEAD_GAP * (GRAPHS - 1) as f64;
 	let mut h = [0.0; GRAPHS];
@@ -262,8 +141,8 @@ fn lead_hues(r: &mut Roll) -> [f64; GRAPHS] {
 }
 
 // Where 2 leads would look alike, one of them steps darker or paler, tried
-// in this order. 13 hues share too little of the circle to read apart by hue
-// alone, most of all when pale.
+// in this order. The 13 hues share too little of the circle to read apart by
+// hue alone, most of all when pale.
 fn step(n: usize, s: f64, v: f64) -> (f64, f64) {
 	match n {
 		0 => (s, v),
@@ -275,11 +154,7 @@ fn step(n: usize, s: f64, v: f64) -> (f64, f64) {
 const STEPS: usize = 3;
 
 // Depth first over the graphs in `Part` order, CPU first.
-fn place(
-	g: usize,
-	pick: &mut [usize; GRAPHS],
-	fits: &dyn Fn(&[usize; GRAPHS], usize, usize) -> bool,
-) -> bool {
+fn place(g: usize, pick: &mut [usize; GRAPHS], fits: &dyn Fn(&[usize; GRAPHS], usize, usize) -> bool) -> bool {
 	if g == GRAPHS {
 		return true;
 	}
@@ -296,28 +171,54 @@ fn place(
 }
 
 // Each graph's step, or None when no choice reads apart from the rest and
-// from the alarms. CPU's lead is the roll's own, and the rest fit round it.
+// from the alarms. CPU's lead is the roll's own, and the rest fit around it.
 fn steps(hues: &[f64; GRAPHS], s: f64, v: f64, alarms: &[Lab]) -> Option<[usize; GRAPHS]> {
 	let lab = |g: usize, n: usize| {
 		let (s, v) = step(n, s, v);
 		Lab::of(pick::to_rgb(Hsv { h: hues[g], s, v }))
 	};
-	let labs: Vec<Lab> = (0..GRAPHS * STEPS)
-		.map(|i| lab(i / STEPS, i % STEPS))
-		.collect();
-	let clear: Vec<bool> = labs
-		.iter()
-		.map(|c| alarms.iter().all(|a| ciede2000(*c, *a) >= APART))
-		.collect();
-	let near: Vec<bool> = (0..labs.len() * labs.len())
-		.map(|i| ciede2000(labs[i / labs.len()], labs[i % labs.len()]) < APART)
-		.collect();
+	let labs: Vec<Lab> = (0..GRAPHS * STEPS).map(|i| lab(i / STEPS, i % STEPS)).collect();
+	let clear: Vec<bool> = labs.iter().map(|c| alarms.iter().all(|a| ciede2000(*c, *a) >= APART)).collect();
+	let near: Vec<bool> = (0..labs.len() * labs.len()).map(|i| ciede2000(labs[i / labs.len()], labs[i % labs.len()]) < APART).collect();
 	let at = |g: usize, n: usize| g * STEPS + n;
-	let fits = |pick: &[usize; GRAPHS], g: usize, n: usize| {
-		clear[at(g, n)] && (0..g).all(|o| !near[at(g, n) * labs.len() + at(o, pick[o])])
-	};
+	let fits = |pick: &[usize; GRAPHS], g: usize, n: usize| clear[at(g, n)] && (0..g).all(|o| !near[at(g, n) * labs.len() + at(o, pick[o])]);
 	let mut pick = [0; GRAPHS];
 	place(0, &mut pick, &fits).then_some(pick)
+}
+
+/// What every graph's colors start from: the shared saturation and
+/// brightness, the alarms, and each graph's lead hue with its step.
+struct Base {
+	soft: f64,
+	s: f64,
+	v: f64,
+	calm_s: f64,
+	calm_v: f64,
+	alarm: Hsv,
+	warn: Hsv,
+	hues: [f64; GRAPHS],
+	picked: [usize; GRAPHS],
+}
+
+// None when I/O wait and system look alike, or no hue draw reads apart at this saturation and brightness
+fn base(r: &mut Roll) -> Option<Base> {
+	let soft = r.unit();
+	let s = lerp(1.0, 0.33, soft) * r.within((0.85, 1.0));
+	let v = r.within((0.85, 1.0));
+	let calm_s = s * r.within((0.55, 0.75));
+	let calm_v = lerp(0.37, 0.54, soft) * r.within((0.9, 1.1));
+	let alarm = Hsv { h: r.within(ALARM_HUES).rem_euclid(1.0), s: lerp(1.0, 0.62, soft) * r.within((0.95, 1.0)), v: r.within((0.95, 1.0)) };
+	let warn = Hsv { h: r.within(WARN_HUES), s: lerp(1.0, 0.53, soft) * r.within((0.95, 1.0)), v: lerp(0.78, 0.94, soft) * r.within((0.95, 1.05)) };
+	let alarms = [alarm, warn].map(|c| Lab::of(pick::to_rgb(c)));
+	// pale red and pale orange can meet, and checking before the hue draws means a seed that passes rolls as it did before
+	if ciede2000(alarms[0], alarms[1]) < APART {
+		return None;
+	}
+	let (hues, picked) = (0..TRIES).find_map(|_| {
+		let hues = lead_hues(r);
+		steps(&hues, s, v, &alarms).map(|picked| (hues, picked))
+	})?;
+	Some(Base { soft, s, v, calm_s, calm_v, alarm, warn, hues, picked })
 }
 
 /// One graph's colors.
@@ -339,26 +240,10 @@ struct Back {
 }
 
 impl Back {
-	// a hue of the graph's, darker and grayer, with the border under a lead
+	// the graph's hue, darker and grayer, with the border kept below a lead
 	// that stepped darker
 	fn on(h: f64, s: f64, soft: f64, lead: Hsv) -> Back {
-		Back {
-			border: Hsv {
-				h,
-				s: s * 0.5,
-				v: lerp(0.5, 0.63, soft).min(lead.v * 0.85),
-			},
-			top: Hsv {
-				h,
-				s: s * 0.5,
-				v: lerp(0.15, 0.14, soft),
-			},
-			bottom: Hsv {
-				h,
-				s: s * 0.25,
-				v: lerp(0.0, 0.08, soft),
-			},
-		}
+		Back { border: Hsv { h, s: s * 0.5, v: lerp(0.5, 0.63, soft).min(lead.v * 0.85) }, top: Hsv { h, s: s * 0.5, v: lerp(0.15, 0.14, soft) }, bottom: Hsv { h, s: s * 0.25, v: lerp(0.0, 0.08, soft) } }
 	}
 }
 
@@ -378,19 +263,7 @@ impl Part {
 	/// owns.
 	const fn graph(self) -> Option<usize> {
 		match self {
-			Part::Cpu
-			| Part::Mem
-			| Part::Swap
-			| Part::Battery
-			| Part::Zswap
-			| Part::Net
-			| Part::Load
-			| Part::Disk
-			| Part::Temp
-			| Part::Own
-			| Part::Gpu
-			| Part::Vram
-			| Part::Procs => Some(self as usize),
+			Part::Cpu | Part::Mem | Part::Swap | Part::Battery | Part::Zswap | Part::Net | Part::Load | Part::Disk | Part::Temp | Part::Own | Part::Gpu | Part::Vram | Part::Procs => Some(self as usize),
 			Part::Back => None,
 		}
 	}
@@ -407,38 +280,22 @@ impl Scheme {
 	}
 }
 
-// `soft` runs from the standard themes at 0 to the pastel ones at 1, and the
-// numbers at each end are the built-ins'. Every graph leads at one saturation
-// and brightness, so they read as one set, unless it steps darker or paler to
+// `soft` goes from the standard themes at 0 to the pastel ones at 1, and the
+// built-ins set the numbers at each end. Every lead has one saturation and
+// brightness so they read as one set, unless a lead steps darker or paler to
 // read apart.
 fn scheme(seed: u64) -> Scheme {
 	let mut r = Roll(seed);
-	let soft = r.unit();
-	let s = lerp(1.0, 0.33, soft) * r.within((0.85, 1.0));
-	let v = r.within((0.85, 1.0));
-	let calm_s = s * r.within((0.55, 0.75));
-	let calm_v = lerp(0.37, 0.54, soft) * r.within((0.9, 1.1));
-	let alarm = Hsv {
-		h: r.within(ALARM_HUES).rem_euclid(1.0),
-		s: lerp(1.0, 0.62, soft) * r.within((0.95, 1.0)),
-		v: r.within((0.95, 1.0)),
-	};
-	let warn = Hsv {
-		h: r.within(WARN_HUES),
-		s: lerp(1.0, 0.53, soft) * r.within((0.95, 1.0)),
-		v: lerp(0.78, 0.94, soft) * r.within((0.95, 1.05)),
-	};
-	let alarms = [alarm, warn].map(|c| Lab::of(pick::to_rgb(c)));
-	let mut hues = lead_hues(&mut r);
-	let mut picked = steps(&hues, s, v, &alarms);
-	for _ in 1..TRIES {
-		if picked.is_some() {
-			break;
+	let mut drawn = 0;
+	let Base { soft, s, v, calm_s, calm_v, alarm, warn, hues, picked } = loop {
+		if let Some(b) = base(&mut r) {
+			break b;
 		}
-		hues = lead_hues(&mut r);
-		picked = steps(&hues, s, v, &alarms);
-	}
-	let picked = picked.unwrap_or_default();
+		drawn += 1;
+		if drawn == REROLLS {
+			r = Roll(0);
+		}
+	};
 	let mut calm_hs = [0.0; GRAPHS];
 	let mut graphs: [Hues; GRAPHS] = std::array::from_fn(|i| {
 		let h = hues[i];
@@ -453,63 +310,26 @@ fn scheme(seed: u64) -> Scheme {
 		let off = calm_h - h;
 		let hush_h = (h - off.signum() * (1.0 / 12.0 - off.abs() / 2.0)).rem_euclid(1.0);
 		let calm_sv = (calm_s * ks, (calm_v * kv).min(lead_v * 0.62));
-		Hues {
-			lead: Hsv {
-				h,
-				s: lead_s,
-				v: lead_v,
-			},
-			calm: Hsv {
-				h: calm_h,
-				s: calm_sv.0,
-				v: calm_sv.1,
-			},
-			hush: Hsv {
-				h: hush_h,
-				s: calm_s * ks,
-				v: (calm_v * 1.2 * kv).min(lead_v * 0.72),
-			},
-			tint: Hsv {
-				h,
-				s: lead_s * 0.25,
-				v: 1.0,
-			},
-			pale: Hsv {
-				h: hush_h,
-				s: lead_s * 0.625,
-				v: f64::midpoint(lead_v, 1.0),
-			},
-			deep: Hsv {
-				h: hush_h,
-				s: f64::midpoint(calm_sv.0, lead_s),
-				v: f64::midpoint(calm_sv.1, lead_v),
-			},
-		}
+		Hues { lead: Hsv { h, s: lead_s, v: lead_v }, calm: Hsv { h: calm_h, s: calm_sv.0, v: calm_sv.1 }, hush: Hsv { h: hush_h, s: calm_s * ks, v: (calm_v * 1.2 * kv).min(lead_v * 0.72) }, tint: Hsv { h, s: lead_s * 0.25, v: 1.0 }, pale: Hsv { h: hush_h, s: lead_s * 0.625, v: f64::midpoint(lead_v, 1.0) }, deep: Hsv { h: hush_h, s: f64::midpoint(calm_sv.0, lead_s), v: f64::midpoint(calm_sv.1, lead_v) } }
 	});
-	// the LAN's 2 sit among local, sent and received, so they move off
-	// those till they read apart
+	// the 2 LAN colors fall between local, sent, and received, so they move
+	// away from those until they read apart
 	let net = &mut graphs[Part::Net as usize];
 	net.deep = clear_of(net.deep, &[net.lead, net.calm, net.tint]);
 	net.pale = clear_of(net.pale, &[net.lead, net.calm, net.tint, net.deep]);
-	// a background takes its graph's lead hue or its calm one, and the
-	// Outline sub-tab's CPU's
+	// a background takes its graph's lead or calm hue, and the Outline
+	// sub-tab's takes CPU's
 	let mut back_on = |i: usize| {
 		let h = if r.unit() < 0.5 { hues[i] } else { calm_hs[i] };
 		Back::on(h, s, soft, graphs[i].lead)
 	};
 	let back = back_on(Part::Cpu as usize);
 	let backs = std::array::from_fn(back_on);
-	Scheme {
-		graphs,
-		alarm,
-		warn,
-		back,
-		backs,
-	}
+	Scheme { graphs, alarm, warn, back, backs }
 }
 
-/// The nearest color to `want` that reads apart from each of `others`, by
-/// hue, saturation and brightness steps. `want` when none does.
+/// The nearest color to `want` that reads apart from each of `others`, found
+/// by stepping hue, saturation, and brightness. It's `want` when none does.
 fn clear_of(want: Hsv, others: &[Hsv]) -> Hsv {
 	let lab = |c: Hsv| Lab::of(pick::to_rgb(c));
 	let others: Vec<Lab> = others.iter().map(|&c| lab(c)).collect();
@@ -527,11 +347,7 @@ fn clear_of(want: Hsv, others: &[Hsv]) -> Hsv {
 	});
 	steps
 		.into_iter()
-		.map(|(dh, ds, dv)| Hsv {
-			h: (want.h + dh).rem_euclid(1.0),
-			s: (want.s + ds).clamp(0.0, 1.0),
-			v: (want.v + dv).clamp(0.0, 1.0),
-		})
+		.map(|(dh, ds, dv)| Hsv { h: (want.h + dh).rem_euclid(1.0), s: (want.s + ds).clamp(0.0, 1.0), v: (want.v + dv).clamp(0.0, 1.0) })
 		.find(|&c| {
 			let c = lab(c);
 			others.iter().all(|o| ciede2000(c, *o) >= APART + 1.0)
@@ -565,7 +381,7 @@ pub fn theme(seed: u64) -> Vec<(&'static str, String)> {
 				Role::Border => hex(k.back_of(part).border),
 				Role::Top => hex(k.back_of(part).top),
 				Role::Bottom => hex(k.back_of(part).bottom),
-				// black, as in every built-in
+				// black, like every built-in but Default
 				Role::Hover => "#000000".to_string(),
 			};
 			Some((id, v))
@@ -589,21 +405,7 @@ mod tests {
 	use knobs::Value;
 	use tukzmon_core::config::{self, Rgb, THEME};
 
-	const PARTS: [Part; GRAPHS] = [
-		Part::Cpu,
-		Part::Mem,
-		Part::Swap,
-		Part::Battery,
-		Part::Zswap,
-		Part::Net,
-		Part::Load,
-		Part::Disk,
-		Part::Temp,
-		Part::Own,
-		Part::Gpu,
-		Part::Vram,
-		Part::Procs,
-	];
+	const PARTS: [Part; GRAPHS] = [Part::Cpu, Part::Mem, Part::Swap, Part::Battery, Part::Zswap, Part::Net, Part::Load, Part::Disk, Part::Temp, Part::Own, Part::Gpu, Part::Vram, Part::Procs];
 
 	fn hsv_of(text: &str) -> Hsv {
 		pick::from_rgb(Rgb::parse(text).unwrap(), Hsv::default())
@@ -611,11 +413,7 @@ mod tests {
 
 	// every member of one graph with one role
 	fn all_of<'a>(t: &'a [(&str, String)], part: Part, role: Role) -> Vec<&'a str> {
-		ROLES
-			.iter()
-			.filter(|(_, p, r)| *p == part && *r == role)
-			.map(|(id, _, _)| t.iter().find(|(i, _)| i == id).unwrap().1.as_str())
-			.collect()
+		ROLES.iter().filter(|(_, p, r)| *p == part && *r == role).map(|(id, _, _)| t.iter().find(|(i, _)| i == id).unwrap().1.as_str()).collect()
 	}
 
 	fn role_of(t: &[(&str, String)], part: Part, role: Role) -> Hsv {
@@ -633,7 +431,7 @@ mod tests {
 
 	// Test ID: decdr
 	#[test]
-	fn every_theme_member_has_a_role() {
+	fn theme_members_have_roles() {
 		let spec = config::spec();
 		let members = &spec.group(THEME).unwrap().members;
 		for id in members {
@@ -646,15 +444,12 @@ mod tests {
 
 	// Test ID: decds
 	#[test]
-	fn every_roll_is_a_value_its_setting_takes_and_never_a_gradient() {
+	fn rolls_are_valid_never_gradient() {
 		let spec = config::spec();
 		for seed in SEEDS {
 			for (id, v) in theme(seed) {
 				let s = spec.get(id).unwrap();
-				assert!(
-					spec.valid(s, &Value::Text(v.clone())).is_ok(),
-					"{seed} {id} {v}"
-				);
+				assert!(spec.valid(s, &Value::Text(v.clone())).is_ok(), "{seed} {id} {v}");
 				if s.control == knobs::Control::Dropdown {
 					assert_eq!(v, "detailed", "{seed} {id}");
 				}
@@ -664,37 +459,22 @@ mod tests {
 
 	// Test ID: decdt
 	#[test]
-	fn the_lead_rules_and_the_alarms_stay_red_and_orange() {
+	fn lead_and_alarms_stay_warm() {
 		for seed in SEEDS {
 			let t = theme(seed);
 			let alarm = role_of(&t, Part::Cpu, Role::Alarm);
 			let warn = role_of(&t, Part::Cpu, Role::Warn);
-			assert_eq!(
-				all_of(&t, Part::Battery, Role::Alarm),
-				all_of(&t, Part::Cpu, Role::Alarm)
-			);
-			assert_eq!(
-				all_of(&t, Part::Temp, Role::Alarm),
-				all_of(&t, Part::Cpu, Role::Alarm)
-			);
-			assert_eq!(
-				all_of(&t, Part::Battery, Role::Warn),
-				all_of(&t, Part::Cpu, Role::Warn)
-			);
+			assert_eq!(all_of(&t, Part::Battery, Role::Alarm), all_of(&t, Part::Cpu, Role::Alarm));
+			assert_eq!(all_of(&t, Part::Temp, Role::Alarm), all_of(&t, Part::Cpu, Role::Alarm));
+			assert_eq!(all_of(&t, Part::Battery, Role::Warn), all_of(&t, Part::Cpu, Role::Warn));
 			assert!(hue_gap(alarm.h, 0.0) <= 11.0 / 360.0, "{seed} {alarm:?}");
-			assert!(
-				(17.0 / 360.0..=33.0 / 360.0).contains(&warn.h),
-				"{seed} {warn:?}"
-			);
+			assert!((17.0 / 360.0..=33.0 / 360.0).contains(&warn.h), "{seed} {warn:?}");
 			assert!(hue_gap(alarm.h, warn.h) >= 15.0 / 360.0, "{seed}");
 			for part in PARTS {
 				let lead = role_of(&t, part, Role::Lead);
 				for a in [alarm, warn] {
 					assert!(a.s >= 0.45 && a.v >= 0.7, "{seed} {a:?}");
-					assert!(
-						hue_gap(a.h, lead.h) >= 40.0 / 360.0,
-						"{seed} {part:?} {lead:?} {a:?}"
-					);
+					assert!(hue_gap(a.h, lead.h) >= 40.0 / 360.0, "{seed} {part:?} {lead:?} {a:?}");
 				}
 				// 0.85 at least, or 0.72 of that where a lead steps darker
 				assert!(lead.v >= 0.6, "{seed} {part:?} {lead:?}");
@@ -704,16 +484,13 @@ mod tests {
 
 	// Test ID: decdv
 	#[test]
-	fn the_quiet_ones_are_muted_and_near_the_lead() {
+	fn quiet_colors_stay_muted() {
 		for seed in SEEDS {
 			let t = theme(seed);
 			for part in PARTS {
 				let lead = role_of(&t, part, Role::Lead);
 				let calm = role_of(&t, part, Role::Calm);
-				assert!(
-					calm.v < lead.v * 0.75 && calm.s <= lead.s,
-					"{seed} {part:?} {lead:?} {calm:?}"
-				);
+				assert!(calm.v < lead.v * 0.75 && calm.s <= lead.s, "{seed} {part:?} {lead:?} {calm:?}");
 				// a dark gray-ish calm reads its hue back a few degrees off
 				assert!(hue_gap(calm.h, lead.h) <= 36.0 / 360.0, "{seed} {part:?}");
 			}
@@ -721,16 +498,13 @@ mod tests {
 			let border = role_of(&t, Part::Back, Role::Border);
 			let top = role_of(&t, Part::Back, Role::Top);
 			let bottom = role_of(&t, Part::Back, Role::Bottom);
-			assert!(
-				bottom.v < top.v && top.v < border.v && border.v < lead.v,
-				"{seed}"
-			);
+			assert!(bottom.v < top.v && top.v < border.v && border.v < lead.v, "{seed}");
 		}
 	}
 
 	// Test ID: dejkf
 	#[test]
-	fn each_graph_rolls_a_background_of_its_own_hue() {
+	fn backgrounds_roll_own_hue() {
 		let mut apart = 0;
 		for seed in SEEDS {
 			let t = theme(seed);
@@ -741,10 +515,7 @@ mod tests {
 				let border = role_of(&t, part, Role::Border);
 				let top = role_of(&t, part, Role::Top);
 				let bottom = role_of(&t, part, Role::Bottom);
-				assert!(
-					bottom.v < top.v && top.v < border.v && border.v < lead.v,
-					"{seed} {part:?}"
-				);
+				assert!(bottom.v < top.v && top.v < border.v && border.v < lead.v, "{seed} {part:?}");
 				// grayed hues read back a few degrees off
 				let near = |h: f64| hue_gap(h, lead.h).min(hue_gap(h, calm.h)) <= 12.0 / 360.0;
 				assert!(near(top.h) && near(border.h), "{seed} {part:?} {top:?}");
@@ -765,7 +536,7 @@ mod tests {
 
 	// Test ID: decdw
 	#[test]
-	fn the_gradient_runs_from_calm_through_the_lead() {
+	fn gradient_calm_to_lead() {
 		for seed in SEEDS {
 			let t = theme(seed);
 			let get = |id: &str| t.iter().find(|(i, _)| *i == id).unwrap().1.clone();
@@ -776,17 +547,14 @@ mod tests {
 					let all = all_of(&t, part, role);
 					assert!(all.iter().all(|c| *c == all[0]), "{seed} {part:?} {all:?}");
 				}
-				assert!(
-					role_of(&t, part, Role::Tint).s < role_of(&t, part, Role::Lead).s,
-					"{seed} {part:?}"
-				);
+				assert!(role_of(&t, part, Role::Tint).s < role_of(&t, part, Role::Lead).s, "{seed} {part:?}");
 			}
 		}
 	}
 
 	// Test ID: dedq0
 	#[test]
-	fn buffers_and_cache_are_muted_and_told_apart() {
+	fn buffers_cache_muted_distinct() {
 		for seed in SEEDS {
 			let t = theme(seed);
 			let get = |id: &str| t.iter().find(|(i, _)| *i == id).unwrap().1.clone();
@@ -795,31 +563,19 @@ mod tests {
 			assert_ne!(get("mem_user"), get("user"), "{seed}");
 			assert_eq!(get("mem_cache"), get("mem_low"), "{seed}");
 			assert_ne!(get("mem_buffers"), get("mem_cache"), "{seed}");
-			assert!(
-				buffers.v < lead.v * 0.75 && buffers.s <= lead.s,
-				"{seed} {lead:?} {buffers:?}"
-			);
+			assert!(buffers.v < lead.v * 0.75 && buffers.s <= lead.s, "{seed} {lead:?} {buffers:?}");
 			// a dark gray-ish one reads its hue back a few degrees off
 			assert!(hue_gap(buffers.h, lead.h) <= 36.0 / 360.0, "{seed}");
 			let mem = scheme(seed).graphs[Part::Mem as usize];
-			assert!(
-				hue_gap(mem.hush.h, mem.calm.h) >= 30.0 / 360.0 - 1e-9,
-				"{seed}"
-			);
+			assert!(hue_gap(mem.hush.h, mem.calm.h) >= 30.0 / 360.0 - 1e-9, "{seed}");
 		}
 	}
 
 	// Test ID: demw2
 	#[test]
-	fn the_lan_rolls_colors_that_read_apart_from_the_rest() {
+	fn lan_colors_distinct() {
 		use tukzmon_core::color::apart;
-		let ids = [
-			"net_local",
-			"net_sent",
-			"net_received",
-			"net_lan_received",
-			"net_lan_sent",
-		];
+		let ids = ["net_local", "net_sent", "net_received", "net_lan_received", "net_lan_sent"];
 		for seed in SEEDS {
 			let t = theme(seed);
 			let rgb = |id: &str| Rgb::parse(&t.iter().find(|(i, _)| *i == id).unwrap().1).unwrap();
@@ -835,7 +591,7 @@ mod tests {
 
 	// Test ID: defxd
 	#[test]
-	fn each_graph_leads_with_a_hue_of_its_own() {
+	fn graph_lead_hues_differ() {
 		let mut cpu = (1.0_f64, 0.0_f64);
 		for seed in SEEDS {
 			let t = theme(seed);
@@ -852,33 +608,67 @@ mod tests {
 		assert!(cpu.0 < 90.0 / 360.0 && cpu.1 > 285.0 / 360.0, "{cpu:?}");
 	}
 
+	fn leads_read_apart(seed: u64) {
+		use tukzmon_core::color::{apart, closest};
+		let t = theme(seed);
+		let get = |id: &str| t.iter().find(|(i, _)| *i == id).map(|(_, v)| v.as_str());
+		let leads = config::leads(get);
+		assert_eq!(leads.len(), GRAPHS);
+		let (d, a, b) = closest(&leads).unwrap();
+		assert!(d >= APART, "{seed}: {a} and {b} are {d:.1} apart");
+		for alarm in config::ALARMS {
+			let c = Rgb::parse(get(alarm).unwrap()).unwrap();
+			for lead in &leads {
+				assert!(apart(*lead, c) >= APART, "{seed} {alarm} {lead:?}");
+			}
+		}
+	}
+
 	// Test ID: dejbv
 	#[test]
-	fn every_roll_leads_each_graph_with_a_color_that_reads_apart() {
-		use tukzmon_core::color::{apart, closest};
+	fn roll_leads_read_apart() {
 		for seed in SEEDS {
+			leads_read_apart(seed);
+		}
+	}
+
+	// Test ID: df34y
+	#[test]
+	fn roll_redraws_on_exhaustion() {
+		// each ran out of hue draws near the pastel end, and kept 2 leads
+		// about 3 apart
+		let ran_out = [2_615, 14_998, 15_441, 18_671, 31_350, 35_377, 48_426, 66_870, 68_202, 71_463, 85_226, 91_247, 97_577, 103_322, 109_093];
+		for seed in ran_out {
+			assert!(base(&mut Roll(seed)).is_none(), "{seed}");
+			leads_read_apart(seed);
+		}
+	}
+
+	// Test ID: df34z
+	#[test]
+	fn seed_zero_last_resort() {
+		assert!(base(&mut Roll(0)).is_some());
+	}
+
+	// Test ID: dg4k3
+	#[test]
+	fn roll_alarms_read_apart() {
+		use tukzmon_core::color::apart;
+		// seed 12676 was the worst of 20,000, at 8.5 apart
+		let found = [12_676];
+		for seed in SEEDS.chain(found) {
 			let t = theme(seed);
-			let get = |id: &str| t.iter().find(|(i, _)| *i == id).map(|(_, v)| v.as_str());
-			let leads = config::leads(get);
-			assert_eq!(leads.len(), GRAPHS);
-			let (d, a, b) = closest(&leads).unwrap();
-			assert!(d >= APART, "{seed}: {a} and {b} are {d:.1} apart");
-			for alarm in config::ALARMS {
-				let c = Rgb::parse(get(alarm).unwrap()).unwrap();
-				for lead in &leads {
-					assert!(apart(*lead, c) >= APART, "{seed} {alarm} {lead:?}");
-				}
-			}
+			let [alarm, warn] = config::ALARMS.map(|id| Rgb::parse(&t.iter().find(|(i, _)| *i == id).unwrap().1).unwrap());
+			let d = apart(alarm, warn);
+			assert!(d >= APART, "{seed}: {d:.1}");
 		}
 	}
 
 	// Test ID: decdx
 	#[test]
-	fn a_seed_rolls_the_same_theme_and_seeds_differ() {
+	fn seed_is_repeatable() {
 		assert_eq!(theme(7), theme(7));
-		let leads: std::collections::BTreeSet<String> = SEEDS
-			.map(|s| theme(s).into_iter().find(|(i, _)| *i == "user").unwrap().1)
-			.collect();
+		let leads: std::collections::BTreeSet<String> = SEEDS.map(|s| theme(s).into_iter().find(|(i, _)| *i == "user").unwrap().1).collect();
 		assert!(leads.len() * 100 > SEEDS.count() * 95, "{}", leads.len());
 		assert_ne!(fresh_seed(), fresh_seed());
 	}

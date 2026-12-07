@@ -21,9 +21,9 @@ const SECTOR: f64 = 512.0;
 /// Which drives the graph counts.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Drives {
-	/// Every disk with hardware behind it. That leaves out partitions, and
-	/// what sits on top of a disk, such as LVM, LUKS, RAID and loop
-	/// devices, so nothing is counted twice. zram isn't a disk either.
+	/// Every disk with hardware behind it. Partitions and the layers built on
+	/// a disk, such as LVM, LUKS, RAID, and loop devices, are left out, so
+	/// nothing is counted twice. zram isn't counted either.
 	All,
 	/// These, by their kernel names, as in `/proc/diskstats`, such as `sda`
 	/// or `nvme0n1`.
@@ -55,11 +55,7 @@ struct Picker {
 
 impl Picker {
 	fn new(drives: Drives, block: &str, class: &str) -> Self {
-		Picker {
-			drives,
-			block: block.to_owned(),
-			class: class.to_owned(),
-		}
+		Picker { drives, block: block.to_owned(), class: class.to_owned() }
 	}
 
 	/// What's counted now, sorted for [`Drives::All`].
@@ -73,7 +69,8 @@ impl Picker {
 				};
 				let mut names: Vec<String> = dir
 					.filter_map(|e| e.ok()?.file_name().into_string().ok())
-					// partitions sit a level down, under their disk
+					// loop, dm, and zram have no device link, and partitions
+					// are a level down, under their disk
 					.filter(|n| Path::new(&self.block).join(n).join("device").exists())
 					.collect();
 				names.sort();
@@ -89,7 +86,7 @@ impl Picker {
 }
 
 /// Bytes per second read and written over the drives picked. A drive that
-/// comes or goes, or a counter that wraps or resets, makes a gap.
+/// comes or goes, or a counter that wraps or resets, leaves a gap.
 #[derive(Debug)]
 pub struct DiskReader {
 	picker: Picker,
@@ -108,13 +105,7 @@ impl DiskReader {
 
 	fn new_at(drives: Drives, block: &str, class: &str, at: Instant) -> Option<Self> {
 		let all = drives == Drives::All;
-		let mut r = DiskReader {
-			picker: Picker::new(drives, block, class),
-			disks: Vec::new(),
-			listed: None,
-			climb: Climb::default(),
-			buf: String::new(),
-		};
+		let mut r = DiskReader { picker: Picker::new(drives, block, class), disks: Vec::new(), listed: None, climb: Climb::default(), buf: String::new() };
 		r.read_at(at);
 		let any = !all || !r.climb.last().is_empty();
 		(r.climb.primed() && any).then_some(r)
@@ -134,15 +125,12 @@ impl DiskReader {
 	}
 
 	fn read_at(&mut self, at: Instant) -> Option<[f32; 2]> {
-		if self
-			.listed
-			.is_none_or(|then| at.saturating_duration_since(then) >= RELIST)
-		{
+		if self.listed.is_none_or(|then| at.saturating_duration_since(then) >= RELIST) {
 			self.list(at);
 		}
 		let rows = self.climb.next();
 		for (name, stat) in &mut self.disks {
-			// one that doesn't read is left out, so its going is a gap
+			// a drive that can't be read is left out, so losing it leaves a gap
 			if let Some(counts) = stat.read(&mut self.buf).and_then(parse_stat) {
 				rows.push(name, counts);
 			}
@@ -183,13 +171,10 @@ mod tests {
 
 	// Test ID: defne
 	#[test]
-	fn reads_a_drives_stat() {
+	fn drive_stat_read() {
 		assert_eq!(parse_stat(&stat(8, 16)), Some([8, 16]));
 		// kernels before 4.18 have 11 columns
-		assert_eq!(
-			parse_stat("100 0 200 0 50 0 400 0 0 0 0\n"),
-			Some([200, 400])
-		);
+		assert_eq!(parse_stat("100 0 200 0 50 0 400 0 0 0 0\n"), Some([200, 400]));
 		for junk in ["1 0 2 0 3 0\n", "1 0 x 0 3 0 4\n", ""] {
 			assert_eq!(parse_stat(junk), None, "{junk}");
 		}
@@ -197,46 +182,19 @@ mod tests {
 
 	// Test ID: defnf
 	#[test]
-	fn all_leaves_out_partitions_and_stacked_devices() {
-		let t = Tree::new(
-			"disk_all",
-			&[
-				("sda/device", ""),
-				("dm-0/", ""),
-				("loop0/", ""),
-				("zram0/", ""),
-				("nvme0n1/device", ""),
-			],
-		);
+	fn all_skips_partitions() {
+		let t = Tree::new("disk_all", &[("sda/device", ""), ("dm-0/", ""), ("loop0/", ""), ("zram0/", ""), ("nvme0n1/device", "")]);
 		let all = Picker::new(Drives::All, &t.at(""), "/proc/no/such");
 		assert_eq!(all.names(), ["nvme0n1", "sda"]);
-		let only = Picker::new(
-			Drives::Only(vec!["sda1".into(), "dm-0".into()]),
-			"/proc/no/such",
-			"/proc/no/such",
-		);
+		let only = Picker::new(Drives::Only(vec!["sda1".into(), "dm-0".into()]), "/proc/no/such", "/proc/no/such");
 		assert_eq!(only.names(), ["sda1", "dm-0"]);
-		assert!(
-			Picker::new(Drives::All, "/proc/no/such", "")
-				.names()
-				.is_empty()
-		);
+		assert!(Picker::new(Drives::All, "/proc/no/such", "").names().is_empty());
 	}
 
 	// Test ID: defng
 	#[test]
-	fn the_drives_picked_add_up_and_a_change_is_a_gap() {
-		let t = Tree::new(
-			"disk_rates",
-			&[
-				("sda/device", ""),
-				("sda/stat", &stat(0, 0)),
-				("sda1/stat", &stat(0, 0)),
-				("sdb/device", ""),
-				("sdb/stat", &stat(100, 100)),
-				("sdc/stat", &stat(0, 0)),
-			],
-		);
+	fn picked_drives_sum_and_gap() {
+		let t = Tree::new("disk_rates", &[("sda/device", ""), ("sda/stat", &stat(0, 0)), ("sda1/stat", &stat(0, 0)), ("sdb/device", ""), ("sdb/stat", &stat(100, 100)), ("sdc/stat", &stat(0, 0))]);
 		let set = |name: &str, read: u64, written: u64| {
 			std::fs::write(t.at(&format!("{name}/stat")), stat(read, written)).unwrap();
 		};
@@ -248,8 +206,8 @@ mod tests {
 		set("sda1", 4, 8);
 		set("sdb", 104, 108);
 		assert_eq!(r.read_at(t0 + s(2)), Some([4096.0, 2048.0]));
-		// a drive plugged in counts from the next list, then its counters
-		// back from 0 after a replug
+		// a drive plugged in is counted from the next list, and a replug
+		// that sets its counters back to 0 leaves a gap
 		std::fs::write(t.at("sdc/device"), "").unwrap();
 		set("sdc", 50, 0);
 		assert_eq!(r.read_at(t0 + s(3)), Some([0.0, 0.0]));
@@ -283,20 +241,49 @@ mod tests {
 		};
 		// every disk the box lists, and none of its partitions
 		let block = std::fs::read_dir(CLASS).unwrap();
-		let partitions: Vec<String> = block
-			.filter_map(|e| e.ok()?.file_name().into_string().ok())
-			.filter(|n| Path::new(CLASS).join(n).join("partition").exists())
-			.collect();
-		assert!(
-			partitions
-				.iter()
-				.all(|p| r.disks.iter().all(|(n, _)| n != p)),
-			"{partitions:?}"
-		);
+		let partitions: Vec<String> = block.filter_map(|e| e.ok()?.file_name().into_string().ok()).filter(|n| Path::new(CLASS).join(n).join("partition").exists()).collect();
+		assert!(partitions.iter().all(|p| r.disks.iter().all(|(n, _)| n != p)), "{partitions:?}");
 		std::thread::sleep(Duration::from_millis(20));
 		if let Some(v) = r.read() {
 			assert!(v.iter().all(|x| x.is_finite() && *x >= 0.0), "{v:?}");
 		}
 		assert!(DiskReader::new(Drives::Only(vec!["no-such-drive".into()])).is_some());
+	}
+
+	// Test ID: df4gn
+	#[test]
+	fn fuzz_stat_sectors_finite() {
+		let tally = crate::fuzz::run("disk stat", |dice| {
+			let mut climb = Climb::<2>::default();
+			let t0 = Instant::now();
+			let mut good = true;
+			let mut v: Vec<u64> = Vec::new();
+			for step in 0..3u32 {
+				// 11 columns before 4.18, then 15, then 17
+				let cols = *dice.pick(&[11, 15, 17]);
+				v.resize_with(cols, || crate::fuzz::count(dice));
+				for x in &mut v {
+					*x = x.wrapping_add(dice.below(5000) as u64);
+				}
+				let cols: Vec<String> = v.iter().map(|x| format!("{x:>8}")).collect();
+				let text = cols.join(" ") + "\n";
+				let (text, whole) = crate::fuzz::maybe_hurt(dice, text);
+				let got = parse_stat(&text);
+				if whole {
+					assert_eq!(got, Some([v[2], v[6]]), "{text:?}");
+				}
+				good &= got.is_some();
+				let rows = climb.next();
+				if let Some(sectors) = got {
+					rows.push("sda", sectors);
+				}
+				let at = t0 + Duration::from_millis(u64::from(step) * 1000 + dice.below(3) as u64);
+				if let Some(r) = climb.step(at, bin) {
+					assert!(r.iter().all(|x| x.is_finite() && *x >= 0.0), "{r:?}");
+				}
+			}
+			good
+		});
+		tally.assert_mixed();
 	}
 }

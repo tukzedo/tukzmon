@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright © 2026 t00mietum (CryptogID: ปʬϝღถɔ4რఠΔթะ9ƾǝu)
 
-//! What every graph's source sits behind. See design.md, Data sources on
-//! Linux.
+//! The trait every graph's source implements, and the file readers they
+//! share. See design.md, Data sources on Linux.
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -16,7 +16,7 @@ pub trait Collector<const N: usize>: Sized {
 	/// None when the source isn't on this box, so its graph is hidden.
 	fn probe() -> Option<Self>;
 
-	/// Each series in the source's own unit, [`Self::SERIES`] order. Shares
+	/// Each series in the source's own unit, in [`Self::SERIES`] order. Shares
 	/// are 0 to 1. None is a gap. A source that counts up, like CPU, only
 	/// primes on its first call.
 	fn read(&mut self) -> Option<[f32; N]>;
@@ -30,8 +30,8 @@ pub(crate) fn slurp<'a>(path: &str, buf: &'a mut String) -> Option<&'a str> {
 }
 
 /// A `/proc` or `/sys` file read each tick. It's kept open and read again
-/// from the start, since the open is most of what a read costs. A read that
-/// fails, as when its device went away, closes it, and the next opens it
+/// from the start, since the open costs more than the read. A failed read,
+/// such as when its device goes away, closes it, and the next read opens it
 /// again.
 #[derive(Debug)]
 pub(crate) struct Kept {
@@ -41,10 +41,7 @@ pub(crate) struct Kept {
 
 impl Kept {
 	pub(crate) fn new(path: impl Into<String>) -> Self {
-		Kept {
-			path: path.into(),
-			file: None,
-		}
+		Kept { path: path.into(), file: None }
 	}
 
 	#[cfg(test)]
@@ -61,9 +58,7 @@ impl Kept {
 		};
 		// through Take, as File's own read_to_string asks the size first,
 		// and /proc says 0
-		let read = file
-			.seek(SeekFrom::Start(0))
-			.and_then(|_| file.take(u64::MAX).read_to_string(buf));
+		let read = file.seek(SeekFrom::Start(0)).and_then(|_| file.take(u64::MAX).read_to_string(buf));
 		if read.is_err() {
 			self.file = None;
 			return None;
@@ -97,6 +92,11 @@ impl<const K: usize> Counts<K> {
 		self.values.len()
 	}
 
+	#[cfg(test)]
+	pub(crate) fn rows(&self) -> Vec<(&str, [u64; K])> {
+		self.names().iter().map(String::as_str).zip(self.values.iter().copied()).collect()
+	}
+
 	pub(crate) fn is_empty(&self) -> bool {
 		self.values.is_empty()
 	}
@@ -107,10 +107,7 @@ impl<const K: usize> Counts<K> {
 
 	/// Each row's rise since `was`. None when the rows aren't the same ones,
 	/// or a counter went down, as when it wraps or resets.
-	fn rise_since<'a>(
-		&'a self,
-		was: &'a Self,
-	) -> Option<impl Iterator<Item = (&'a str, [u64; K])>> {
+	fn rise_since<'a>(&'a self, was: &'a Self) -> Option<impl Iterator<Item = (&'a str, [u64; K])>> {
 		if self.names() != was.names() {
 			return None;
 		}
@@ -118,12 +115,7 @@ impl<const K: usize> Counts<K> {
 		if pairs().any(|(now, then)| now.iter().zip(then).any(|(n, t)| n < t)) {
 			return None;
 		}
-		Some(
-			self.names()
-				.iter()
-				.map(String::as_str)
-				.zip(pairs().map(|(now, then)| std::array::from_fn(|i| now[i] - then[i]))),
-		)
+		Some(self.names().iter().map(String::as_str).zip(pairs().map(|(now, then)| std::array::from_fn(|i| now[i] - then[i]))))
 	}
 }
 
@@ -143,6 +135,12 @@ impl<const K: usize> Climb<K> {
 		&mut self.now
 	}
 
+	/// The rows filled since [`Self::next`].
+	#[cfg(test)]
+	pub(crate) fn next_rows(&self) -> Vec<(&str, [u64; K])> {
+		self.now.rows()
+	}
+
 	/// Whether a read has gone through, so the next step can give rates.
 	pub(crate) fn primed(&self) -> bool {
 		self.at.is_some()
@@ -156,15 +154,8 @@ impl<const K: usize> Climb<K> {
 	/// Rates since the last step, with `bin` adding each row's rise into
 	/// its series. None on the first step, when no time passed, and as a
 	/// gap rather than a spike when [`Counts::rise_since`] gives none.
-	pub(crate) fn step<const N: usize>(
-		&mut self,
-		at: Instant,
-		bin: impl Fn(&str, [u64; K], &mut [f64; N]),
-	) -> Option<[f32; N]> {
-		let secs = self
-			.at
-			.replace(at)
-			.map(|then| at.saturating_duration_since(then).as_secs_f64());
+	pub(crate) fn step<const N: usize>(&mut self, at: Instant, bin: impl Fn(&str, [u64; K], &mut [f64; N])) -> Option<[f32; N]> {
+		let secs = self.at.replace(at).map(|then| at.saturating_duration_since(then).as_secs_f64());
 		let out = secs.filter(|s| *s > 0.0).and_then(|secs| {
 			let mut sum = [0.0; N];
 			for (name, rise) in self.now.rise_since(&self.was)? {
@@ -190,19 +181,11 @@ impl Tree {
 	pub(crate) fn new(name: &str, files: &[(&str, &str)]) -> Tree {
 		let root = std::env::temp_dir().join(format!("test_tukzmon_{}_{name}", std::process::id()));
 		std::fs::create_dir(&root).unwrap();
-		let mut t = Tree {
-			root,
-			made: Vec::new(),
-		};
+		let mut t = Tree { root, made: Vec::new() };
 		for (rel, text) in files {
 			let path = t.root.join(rel);
 			let is_dir = rel.ends_with('/');
-			let missing: Vec<std::path::PathBuf> = path
-				.ancestors()
-				.skip(usize::from(!is_dir))
-				.take_while(|d| *d != t.root && !d.exists())
-				.map(std::path::Path::to_path_buf)
-				.collect();
+			let missing: Vec<std::path::PathBuf> = path.ancestors().skip(usize::from(!is_dir)).take_while(|d| *d != t.root && !d.exists()).map(std::path::Path::to_path_buf).collect();
 			for dir in missing.into_iter().rev() {
 				std::fs::create_dir(&dir).unwrap();
 				t.made.push(dir);
@@ -223,8 +206,7 @@ impl Tree {
 #[cfg(test)]
 impl Drop for Tree {
 	fn drop(&mut self) {
-		self.made
-			.sort_by_key(|p| std::cmp::Reverse(p.components().count()));
+		self.made.sort_by_key(|p| std::cmp::Reverse(p.components().count()));
 		// a drop can't fail, and a leftover under temp_dir does no harm
 		for p in &self.made {
 			let _ = std::fs::remove_file(p).or_else(|_| std::fs::remove_dir(p));
@@ -252,7 +234,7 @@ mod tests {
 
 	// Test ID: defnd
 	#[test]
-	fn climb_primes_then_gives_rates_and_gaps() {
+	fn climb_primes_then_rates() {
 		let t = Instant::now();
 		let s = Duration::from_secs;
 		let mut c = Climb::default();
@@ -273,7 +255,7 @@ mod tests {
 
 	// Test ID: decaw
 	#[test]
-	fn slurp_reuses_and_misses() {
+	fn slurp_reuse_and_miss() {
 		let mut buf = String::from("left over");
 		assert!(slurp("/proc/self/stat", &mut buf).is_some_and(|s| !s.contains("left over")));
 		assert!(slurp("/proc/no/such/file", &mut buf).is_none());
@@ -282,7 +264,7 @@ mod tests {
 	// Test ID: denba
 	#[test]
 	#[cfg_attr(miri, ignore = "Miri can't seek on a folder")]
-	fn kept_reads_the_file_anew_and_opens_it_again_after_a_failed_read() {
+	fn kept_reopens_after_failure() {
 		let t = Tree::new("kept", &[("a", "one\n"), ("b/", "")]);
 		let mut f = Kept::new(t.at("a"));
 		let mut buf = String::from("left over");
@@ -292,7 +274,7 @@ mod tests {
 		assert_eq!(f.read(&mut buf), Some("two, longer\n"));
 		std::fs::write(t.at("a"), "3\n").unwrap();
 		assert_eq!(f.read(&mut buf), Some("3\n"));
-		// a folder opens but doesn't read, as a removed sysfs file
+		// a folder opens but doesn't read, like a removed sysfs file
 		let mut b = Kept::new(t.at("b"));
 		assert_eq!(b.read(&mut buf), None);
 		assert!(!b.is_open());
@@ -305,10 +287,7 @@ mod tests {
 		let mut stat = Kept::new("/proc/self/stat");
 		let pid = std::process::id().to_string();
 		for _ in 0..2 {
-			assert!(
-				stat.read(&mut buf)
-					.is_some_and(|s| s.split(' ').next() == Some(pid.as_str()))
-			);
+			assert!(stat.read(&mut buf).is_some_and(|s| s.split(' ').next() == Some(pid.as_str())));
 		}
 	}
 }

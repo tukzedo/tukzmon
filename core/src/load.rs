@@ -22,10 +22,7 @@ pub struct LoadReader {
 
 impl Default for LoadReader {
 	fn default() -> Self {
-		LoadReader {
-			file: Kept::new(LOADAVG),
-			buf: String::new(),
-		}
+		LoadReader { file: Kept::new(LOADAVG), buf: String::new() }
 	}
 }
 
@@ -49,20 +46,10 @@ mod tests {
 
 	// Test ID: defnj
 	#[test]
-	fn the_first_column_is_the_load() {
-		assert_eq!(
-			parse_loadavg("15.59 15.59 17.06 20/5598 4128420\n"),
-			Some(15.59)
-		);
+	fn first_column_load() {
+		assert_eq!(parse_loadavg("15.59 15.59 17.06 20/5598 4128420\n"), Some(15.59));
 		assert_eq!(parse_loadavg("0.00 0.01 0.05 1/90 12\n"), Some(0.0));
-		for junk in [
-			"",
-			"\n",
-			"lots 1.0 1.0 1/2 3\n",
-			"-1.00 0 0 1/2 3\n",
-			"NaN 0 0\n",
-			"inf 0 0\n",
-		] {
+		for junk in ["", "\n", "lots 1.0 1.0 1/2 3\n", "-1.00 0 0 1/2 3\n", "NaN 0 0\n", "inf 0 0\n"] {
 			assert_eq!(parse_loadavg(junk), None, "{junk:?}");
 		}
 	}
@@ -72,5 +59,22 @@ mod tests {
 	fn live_proc_loadavg_reads() {
 		let mut r = LoadReader::probe().unwrap();
 		assert!(r.read().is_some_and(|[x]| x >= 0.0));
+	}
+
+	// Test ID: df4gk
+	#[test]
+	fn fuzz_loadavg_or_none() {
+		let tally = crate::fuzz::run("loadavg", |dice| {
+			let load = dice.below(100_000) as f32 / 100.0;
+			let text = format!("{load:.2} {:.2} 0.59 {}/{} {}\n", dice.unit() * 9.0, dice.below(9), dice.below(9999), dice.below(4_000_000));
+			let (text, whole) = crate::fuzz::maybe_hurt(dice, text);
+			let got = parse_loadavg(&text);
+			if whole {
+				assert!(got.is_some_and(|x| (x - load).abs() < 0.01), "{text:?}");
+			}
+			assert!(got.is_none_or(|x| x.is_finite() && x >= 0.0), "{got:?}");
+			got.is_some()
+		});
+		tally.assert_mixed();
 	}
 }

@@ -6,7 +6,7 @@
 
 use crate::config::Rgb;
 
-/// 2 graphs' leads at least this far apart read as 2 colors at a glance.
+/// Leads of 2 graphs at least this far apart read as 2 colors at a glance.
 pub const APART: f64 = 10.0;
 
 /// CIELAB, D65.
@@ -25,33 +25,21 @@ impl Lab {
 	pub fn of(c: Rgb) -> Lab {
 		let lin = |v: u8| {
 			let v = f64::from(v) / 255.0;
-			if v <= 0.04045 {
-				v / 12.92
-			} else {
-				((v + 0.055) / 1.055).powf(2.4)
-			}
+			if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
 		};
 		let (r, g, b) = (lin(c.0), lin(c.1), lin(c.2));
 		let x = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.950_47;
 		let y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
 		let z = (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.088_83;
 		let f = |t: f64| {
-			if t > 0.008_856 {
-				t.cbrt()
-			} else {
-				7.787 * t + 16.0 / 116.0
-			}
+			if t > 0.008_856 { t.cbrt() } else { 7.787 * t + 16.0 / 116.0 }
 		};
 		let (fx, fy, fz) = (f(x), f(y), f(z));
-		Lab {
-			l: 116.0 * fy - 16.0,
-			a: 500.0 * (fx - fy),
-			b: 200.0 * (fy - fz),
-		}
+		Lab { l: 116.0 * fy - 16.0, a: 500.0 * (fx - fy), b: 200.0 * (fy - fz) }
 	}
 }
 
-/// Sharma, Wu and Dalal's form, which their test pairs check.
+/// Sharma, Wu, and Dalal's form, checked against their test pairs.
 pub fn ciede2000(x: Lab, y: Lab) -> f64 {
 	let c7 = |c: f64| c.powi(7);
 	let mean_c = f64::midpoint(x.a.hypot(x.b), y.a.hypot(y.b));
@@ -59,11 +47,7 @@ pub fn ciede2000(x: Lab, y: Lab) -> f64 {
 	let (a1, a2) = (x.a * (1.0 + g), y.a * (1.0 + g));
 	let (c1, c2) = (a1.hypot(x.b), a2.hypot(y.b));
 	let hue = |b: f64, a: f64| {
-		if b == 0.0 && a == 0.0 {
-			0.0
-		} else {
-			b.atan2(a).to_degrees().rem_euclid(360.0)
-		}
+		if b == 0.0 && a == 0.0 { 0.0 } else { b.atan2(a).to_degrees().rem_euclid(360.0) }
 	};
 	let (h1, h2) = (hue(x.b, a1), hue(y.b, a2));
 	let gray = c1 * c2 == 0.0;
@@ -88,9 +72,7 @@ pub fn ciede2000(x: Lab, y: Lab) -> f64 {
 		(h1 + h2 - 360.0) / 2.0
 	};
 	let cos = |deg: f64| deg.to_radians().cos();
-	let t =
-		1.0 - 0.17 * cos(mean_h - 30.0) + 0.24 * cos(2.0 * mean_h) + 0.32 * cos(3.0 * mean_h + 6.0)
-			- 0.20 * cos(4.0 * mean_h - 63.0);
+	let t = 1.0 - 0.17 * cos(mean_h - 30.0) + 0.24 * cos(2.0 * mean_h) + 0.32 * cos(3.0 * mean_h + 6.0) - 0.20 * cos(4.0 * mean_h - 63.0);
 	let turn = 30.0 * (-((mean_h - 275.0) / 25.0).powi(2)).exp();
 	let rc = 2.0 * (c7(mean_cp) / (c7(mean_cp) + c7(25.0))).sqrt();
 	let sl = 1.0 + 0.015 * (mean_l - 50.0).powi(2) / (20.0 + (mean_l - 50.0).powi(2)).sqrt();
@@ -127,8 +109,8 @@ mod tests {
 
 	// Test ID: dejbs
 	#[test]
-	fn the_published_test_pairs_come_out_right() {
-		// Sharma, Wu and Dalal 2005, table 1: Lab 1, Lab 2, and the distance
+	fn published_pairs_match() {
+		// Sharma, Wu, and Dalal 2005, table 1: Lab 1, Lab 2, and the distance
 		// to 4 places
 		#[rustfmt::skip]
 		let pairs: [([f64; 3], [f64; 3], f64); 34] = [
@@ -167,30 +149,19 @@ mod tests {
 			([ 6.7747,  -0.2908,  -2.4247], [ 5.8714,  -0.0985,  -2.2286],  0.6377),
 			([ 2.0776,   0.0795,  -1.1350], [ 0.9033,  -0.0636,  -0.5514],  0.9082),
 		];
-		let lab = |v: [f64; 3]| Lab {
-			l: v[0],
-			a: v[1],
-			b: v[2],
-		};
+		let lab = |v: [f64; 3]| Lab { l: v[0], a: v[1], b: v[2] };
 		for (n, (x, y, want)) in pairs.into_iter().enumerate() {
 			for got in [ciede2000(lab(x), lab(y)), ciede2000(lab(y), lab(x))] {
-				assert!(
-					(got - want).abs() < 5e-5,
-					"pair {}: {got} not {want}",
-					n + 1
-				);
+				assert!((got - want).abs() < 5e-5, "pair {}: {got} not {want}", n + 1);
 			}
 		}
 	}
 
 	// Test ID: dejbt
 	#[test]
-	fn rgb_turns_into_lab_and_the_closest_pair_is_found() {
+	fn lab_conversion_closest_pair() {
 		let near = |c: Lab, l: f64, a: f64, b: f64| {
-			assert!(
-				(c.l - l).abs() < 0.05 && (c.a - a).abs() < 0.05 && (c.b - b).abs() < 0.05,
-				"{c:?}"
-			);
+			assert!((c.l - l).abs() < 0.05 && (c.a - a).abs() < 0.05 && (c.b - b).abs() < 0.05, "{c:?}");
 		};
 		// published sRGB values, to 2 places
 		near(Lab::of(Rgb(0, 0, 0)), 0.0, 0.0, 0.0);
@@ -199,12 +170,7 @@ mod tests {
 		near(Lab::of(Rgb(0, 0, 255)), 32.30, 79.19, -107.86);
 		near(Lab::of(Rgb(128, 128, 128)), 53.59, 0.0, 0.0);
 		assert_eq!(apart(Rgb(1, 2, 3), Rgb(1, 2, 3)), 0.0);
-		let colors = [
-			Rgb(255, 0, 0),
-			Rgb(0, 0, 255),
-			Rgb(250, 0, 0),
-			Rgb(0, 255, 0),
-		];
+		let colors = [Rgb(255, 0, 0), Rgb(0, 0, 255), Rgb(250, 0, 0), Rgb(0, 255, 0)];
 		let (d, a, b) = closest(&colors).unwrap();
 		assert_eq!((a, b), (0, 2));
 		assert!(d > 0.0 && d < 2.0, "{d}");

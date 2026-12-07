@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright © 2026 t00mietum (CryptogID: ปʬϝღถɔ4რఠΔթะ9ƾǝu)
 
-//! The color picker's model, the same as SilkTerm's: a saturation and
-//! brightness square, a hue strip, and value boxes, all over one HSV color.
+//! The color picker's model, the same as SilkTerm's. It has a saturation and
+//! brightness square, a hue strip, and value boxes, all for one HSV color.
 
 use tukzmon_core::config::Rgb;
 
-/// Hue 0 to 1 (wrapping), saturation and brightness 0 to 1. The picker keeps
-/// this rather than the bytes, since a gray has no hue to read back and black
-/// has no saturation either.
+/// Hue, saturation, and brightness, each 0 to 1, with hue wrapping. The picker
+/// keeps this rather than the bytes, since a gray doesn't have a hue to read
+/// back and black doesn't have a saturation.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Hsv {
 	/// Hue.
@@ -22,11 +22,7 @@ pub struct Hsv {
 /// The fully lit color at this hue, 0 to 1 per channel.
 fn hue_rgb(h: f64) -> [f64; 3] {
 	let k = h.rem_euclid(1.0) * 6.0;
-	[
-		((k - 3.0).abs() - 1.0).clamp(0.0, 1.0),
-		(2.0 - (k - 2.0).abs()).clamp(0.0, 1.0),
-		(2.0 - (k - 4.0).abs()).clamp(0.0, 1.0),
-	]
+	[((k - 3.0).abs() - 1.0).clamp(0.0, 1.0), (2.0 - (k - 2.0).abs()).clamp(0.0, 1.0), (2.0 - (k - 4.0).abs()).clamp(0.0, 1.0)]
 }
 
 /// The color `c` names, rounded to 8 bits a channel.
@@ -38,7 +34,7 @@ pub fn to_rgb(c: Hsv) -> Rgb {
 }
 
 /// `keep` gives what the bytes can't, so typing 0 into Brightness doesn't
-/// reset the hue and saturation just set.
+/// reset the hue and saturation that were set.
 pub fn from_rgb(c: Rgb, keep: Hsv) -> Hsv {
 	let [r, g, b] = [c.0, c.1, c.2].map(|x| f64::from(x) / 255.0);
 	let max = r.max(g).max(b);
@@ -52,11 +48,7 @@ pub fn from_rgb(c: Rgb, keep: Hsv) -> Hsv {
 	} else {
 		((r - g) / span + 4.0) / 6.0
 	};
-	Hsv {
-		h,
-		s: if max <= 0.0 { keep.s } else { span / max },
-		v: max,
-	}
+	Hsv { h, s: if max <= 0.0 { keep.s } else { span / max }, v: max }
 }
 
 /// As `#rrggbb`, lower case.
@@ -83,14 +75,7 @@ pub enum Field {
 
 impl Field {
 	/// In order.
-	pub const ALL: [Field; 6] = [
-		Field::Red,
-		Field::Green,
-		Field::Blue,
-		Field::Brightness,
-		Field::Saturation,
-		Field::Hex,
-	];
+	pub const ALL: [Field; 6] = [Field::Red, Field::Green, Field::Blue, Field::Brightness, Field::Saturation, Field::Hex];
 
 	/// The text beside its box.
 	pub fn label(self) -> &'static str {
@@ -104,6 +89,18 @@ impl Field {
 		}
 	}
 
+	/// Its box's tip.
+	pub fn tip(self) -> &'static str {
+		match self {
+			Field::Red => "How much red is in the color, from 0 to 100.",
+			Field::Green => "How much green is in the color, from 0 to 100.",
+			Field::Blue => "How much blue is in the color, from 0 to 100.",
+			Field::Brightness => "How bright the color is, from 0 to 100. At 0 it's black.",
+			Field::Saturation => "How strong the color is, from 0 to 100. At 0 it's a gray.",
+			Field::Hex => "The color as #rrggbb, with 2 hex digits each for red, green, and blue.",
+		}
+	}
+
 	fn channel(self, c: &mut Rgb) -> Option<&mut u8> {
 		match self {
 			Field::Red => Some(&mut c.0),
@@ -113,7 +110,7 @@ impl Field {
 		}
 	}
 
-	/// The whole percent the box shows while nobody types in it, or None
+	/// The whole percent the box shows while it isn't being typed in, or None
 	/// for the hex box.
 	pub fn percent(self, c: Hsv) -> Option<i32> {
 		let mut rgb = to_rgb(c);
@@ -121,15 +118,13 @@ impl Field {
 			Field::Hex => return None,
 			Field::Brightness => c.v,
 			Field::Saturation => c.s,
-			Field::Red | Field::Green | Field::Blue => self
-				.channel(&mut rgb)
-				.map_or(0.0, |x| f64::from(*x) / 255.0),
+			Field::Red | Field::Green | Field::Blue => self.channel(&mut rgb).map_or(0.0, |x| f64::from(*x) / 255.0),
 		};
 		Some((x * 100.0).round().clamp(0.0, 100.0) as i32)
 	}
 
-	/// A typed value read back into the color. None for one that says nothing
-	/// yet, such as a half-typed hex or an empty box.
+	/// A typed value read back into the color, or None while it's incomplete,
+	/// such as a half-typed hex or an empty box.
 	pub fn apply(self, c: Hsv, typed: &str) -> Option<Hsv> {
 		match self {
 			Field::Hex => {
@@ -162,11 +157,11 @@ mod tests {
 		Hsv { h, s, v }
 	}
 
-	// Every edit crosses this both ways, so a color that shifted on the way
-	// would creep each time the picker opened.
+	// Every edit converts both ways, so a color that shifted would creep each
+	// time the picker opened.
 	// Test ID: decd5
 	#[test]
-	fn a_color_survives_the_trip_through_hsv() {
+	fn color_hsv_round_trip() {
 		let seed = hsv(0.25, 0.5, 0.5);
 		for r in (0..=255).step_by(5) {
 			for g in (0..=255).step_by(5) {
@@ -180,7 +175,7 @@ mod tests {
 
 	// Test ID: decd6
 	#[test]
-	fn a_gray_keeps_the_hue_and_saturation_it_had() {
+	fn gray_keeps_hue_and_saturation() {
 		let held = hsv(0.6, 0.8, 0.4);
 		let gray = from_rgb(Rgb(128, 128, 128), held);
 		assert_eq!(gray.h, held.h);
@@ -191,16 +186,8 @@ mod tests {
 
 	// Test ID: decd7
 	#[test]
-	fn the_hue_ramp_hits_the_primaries() {
-		for (h, want) in [
-			(0.0, Rgb(255, 0, 0)),
-			(1.0 / 6.0, Rgb(255, 255, 0)),
-			(2.0 / 6.0, Rgb(0, 255, 0)),
-			(3.0 / 6.0, Rgb(0, 255, 255)),
-			(4.0 / 6.0, Rgb(0, 0, 255)),
-			(5.0 / 6.0, Rgb(255, 0, 255)),
-			(1.0, Rgb(255, 0, 0)),
-		] {
+	fn hue_ramp_primaries() {
+		for (h, want) in [(0.0, Rgb(255, 0, 0)), (1.0 / 6.0, Rgb(255, 255, 0)), (2.0 / 6.0, Rgb(0, 255, 0)), (3.0 / 6.0, Rgb(0, 255, 255)), (4.0 / 6.0, Rgb(0, 0, 255)), (5.0 / 6.0, Rgb(255, 0, 255)), (1.0, Rgb(255, 0, 0))] {
 			assert_eq!(to_rgb(hsv(h, 1.0, 1.0)), want, "hue {h}");
 		}
 		// the square's corners
@@ -210,32 +197,19 @@ mod tests {
 
 	// Test ID: decd8
 	#[test]
-	fn a_typed_value_reaches_what_it_names() {
+	fn typed_value_reaches_target() {
 		let start = from_rgb(Rgb(10, 20, 30), hsv(0.0, 0.0, 0.0));
 		let red = Field::Red.apply(start, "100").unwrap();
 		assert_eq!(to_rgb(red), Rgb(255, 20, 30));
-		assert_eq!(
-			to_rgb(Field::Green.apply(start, "0").unwrap()),
-			Rgb(10, 0, 30)
-		);
-		assert_eq!(
-			to_rgb(Field::Hex.apply(start, "#a0b1c2").unwrap()),
-			Rgb(0xa0, 0xb1, 0xc2)
-		);
-		assert_eq!(
-			to_rgb(Field::Hex.apply(start, "A0B1C2").unwrap()),
-			Rgb(0xa0, 0xb1, 0xc2),
-			"the # is optional, as in the row's own box"
-		);
+		assert_eq!(to_rgb(Field::Green.apply(start, "0").unwrap()), Rgb(10, 0, 30));
+		assert_eq!(to_rgb(Field::Hex.apply(start, "#a0b1c2").unwrap()), Rgb(0xa0, 0xb1, 0xc2));
+		assert_eq!(to_rgb(Field::Hex.apply(start, "A0B1C2").unwrap()), Rgb(0xa0, 0xb1, 0xc2), "the # is optional, as in the row's own box");
 		assert_eq!(Field::Brightness.apply(start, "250").unwrap().v, 1.0);
-		// half-typed says nothing yet, rather than jumping to black
+		// half-typed changes nothing yet, rather than jumping to black
 		assert!(Field::Hex.apply(start, "#a0b").is_none());
 		assert!(Field::Red.apply(start, "").is_none());
 		assert!(Field::Red.apply(start, "inf").is_none());
-		assert_eq!(
-			Field::Blue.percent(from_rgb(Rgb(0, 0, 255), start)),
-			Some(100)
-		);
+		assert_eq!(Field::Blue.percent(from_rgb(Rgb(0, 0, 255), start)), Some(100));
 		assert_eq!(Field::Hex.percent(from_rgb(Rgb(0, 0, 255), start)), None);
 		assert_eq!(hex(to_rgb(from_rgb(Rgb(0, 0, 255), start))), "#0000ff");
 		assert_eq!(Field::Saturation.percent(hsv(0.5, 0.42, 1.0)), Some(42));

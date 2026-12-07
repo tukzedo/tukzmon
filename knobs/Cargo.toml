@@ -7,14 +7,27 @@ description = "Settings declared in shcl, and what a change to one does to the o
 license = "MIT"
 publish = false
 
-# Started as SilkTerm's knobs, and free to change on its own since. A fix here
-# that SilkTerm's copy needs too goes in its backlog.
+# Shared by SilkTerm and tukzmon, each with its own copy. A fix goes into the
+# shared copy first, then out to both.
 
+# Its docs have no examples, and the doc test run makes a temp folder of its own,
+# outside the test run's folder.
 [lib]
 doctest = false
 
 [dependencies]
-shcl.workspace = true
+shcl = "3.0.0-beta1"
 
-[lints]
-workspace = true
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+cast_possible_truncation = "allow"
+cast_precision_loss = "allow"
+cast_sign_loss = "allow"
+cast_possible_wrap = "allow"
+float_cmp = "allow"
+collapsible_if = "allow"
+too_many_lines = "allow"
+unwrap_used = "warn"
+expect_used = "warn"
+undocumented_unsafe_blocks = "warn"
+mem_forget = "warn"

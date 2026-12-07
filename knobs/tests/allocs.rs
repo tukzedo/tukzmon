@@ -44,15 +44,11 @@ fn allocs_in(f: impl FnOnce()) -> usize {
 
 // Test ID: dezbr
 #[test]
-fn asking_about_changes_costs_the_same_however_many_there_are() {
+fn change_queries_flat_cost() {
 	let spec = Spec::parse(include_str!("../demo/demo.shcl")).unwrap();
 	let mut m = Model::new(spec);
 	m.set("profile", &Value::Text("low".into()), &NoEnv);
-	assert_eq!(
-		allocs_in(|| assert!(!m.has_changes("perf", &NoEnv))),
-		0,
-		"nothing changed, so nothing to work out"
-	);
+	assert_eq!(allocs_in(|| assert!(!m.has_changes("perf", &NoEnv))), 0, "nothing changed, so nothing to work out");
 	let cost = |m: &Model| {
 		allocs_in(|| {
 			assert!(m.has_changes("perf", &NoEnv));
@@ -63,12 +59,7 @@ fn asking_about_changes_costs_the_same_however_many_there_are() {
 	};
 	m.set("strength", &Value::Int(80), &NoEnv);
 	let one = cost(&m);
-	for (id, v) in [
-		("ease_in", 31),
-		("ramp_down", 51),
-		("radius", 5),
-		("blur", 1),
-	] {
+	for (id, v) in [("ease_in", 31), ("ramp_down", 51), ("radius", 5), ("blur", 1)] {
 		m.set(id, &Value::Int(v), &NoEnv);
 	}
 	assert!(m.changed("perf", &NoEnv).len() >= 5);

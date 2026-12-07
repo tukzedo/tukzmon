@@ -5,7 +5,7 @@
 ##		A real xfce4-panel with the release plugin runs on a private Xvfb (never
 ##		:0), under xfwm4, with a throwaway HOME. The mouse is driven through
 ##		XTEST, clicks get foley synced to the input times, and captions sit in a
-##		band under the desktop. 2 takes from one scene list:
+##		band under the desktop. It makes 2 takes from one scene list:
 ##		  video: 1920x1080 at 60 fps, h265, GDK_SCALE=2 and QT_SCALE_FACTOR=2, with audio
 ##		  gif:   960x540 at 50 fps, scale 1, silent
 ##		Both lay out the same, so scene coordinates are written once, in gif px.
@@ -14,10 +14,13 @@
 ##	Syntax:
 ##		demo-video.py [--profile video,gif] [--scenes a,b,...] [--display :89]
 ##		              [--lib-dir DIR] [--history-bin FILE] [--keep-work]
-##		              [--no-rotate] [--no-asset] [--out-dir DIR] [--shot FILE]
+##		              [--no-rotate] [--asset | --no-asset] [--out-dir DIR]
+##		              [--shot FILE] [--jobs N]
 ##		--lib-dir has libtukzmon.so and tukzmon-settings, target/release by
 ##		default. --shot runs the scenes named with no capture, then writes one
 ##		screenshot, which is how the coordinates below were measured.
+##		assets/demo.gif is updated only from a gif take of every scene. --asset
+##		updates it from some scenes too, and --no-asset never does.
 ##	Notes:
 ##		AV sync: the root is flashed white once frames flow and again at the end,
 ##		at wall-clock times that are kept. The 2 bright frames in the capture
@@ -42,6 +45,7 @@ import re
 import select
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -80,6 +84,8 @@ DESK = "#1d2430"  # root color, the band's too
 
 # a panel like a real one, with tukzmon at the right among the usual items.
 # tukzmon stays plugin-1, which names its history file.
+# The tray's square icons are XFCE's default. Without them its icons sit 2 px
+# apart, nearly touching.
 PANEL_ORDER = (2, 3, 4, 1, 5, 6, 7, 8, 9, 11, 10)
 PANEL_PLUGINS = """\
     <property name="plugin-1" type="string" value="tukzmon"/>
@@ -98,7 +104,7 @@ PANEL_PLUGINS = """\
       <property name="style" type="uint" value="0"/>
     </property>
     <property name="plugin-6" type="string" value="systray">
-      <property name="square-icons" type="bool" value="false"/>
+      <property name="square-icons" type="bool" value="true"/>
       <property name="single-row" type="bool" value="true"/>
       <property name="icon-size" type="uint" value="24"/>
     </property>
@@ -111,6 +117,8 @@ PANEL_PLUGINS = """\
       <property name="digital-layout" type="uint" value="1"/>
       <property name="digital-time-format" type="string" value="%R"/>
       <property name="digital-date-format" type="string" value="%a %b %-d"/>
+      <property name="digital-time-font" type="string" value="Lato Semibold 12"/>
+      <property name="digital-date-font" type="string" value="Lato 10"/>
     </property>
     <property name="plugin-10" type="string" value="actions">
       <property name="appearance" type="uint" value="1"/>
@@ -120,6 +128,16 @@ PANEL_PLUGINS = """\
     <property name="plugin-11" type="string" value="separator">
       <property name="style" type="uint" value="0"/>
     </property>"""
+
+# Text on the panel's own items, such as the window buttons and the logout
+# menu, a size up from the desktop's font so it reads in the gif. The clock
+# has fonts of its own above, since its default is a small "Sans" that comes
+# out narrow. Menus count as the panel's too, so they get the desktop's font
+# back, and the right-click menu keeps its click points.
+PANEL_CSS = """\
+.xfce4-panel.background label { font: 11pt Lato; }
+.xfce4-panel.background menu label { font: 10pt Lato; }
+"""
 
 # the status tray's icons, as an app would put them there
 TRAY_ICONS = ("audio-volume-high-symbolic", "network-wireless-signal-excellent-symbolic")
@@ -143,6 +161,8 @@ DECO_TEXT = "#e9eefa"
 # past a taken one.
 DEFAULT_DISPLAY = ":89"
 DISPLAY_TRIES = 6
+# where X servers keep their lock files and sockets
+X_TMP = Path("/tmp")
 
 # where the panel sees the throwaway home and the plugin, through bwrap
 DEMO_HOME = "/home/sam"
@@ -152,6 +172,11 @@ DEMO_PREFIX = "/opt/tukzmon"
 # the settings window and anything else the panel spawned
 MARK = "TUKZMON_DEMO_RUN"
 DESK_MARK = "TUKZMON_DEMO_DESK"
+
+# The clients on the private display get only these, plus LC_*. Anything else
+# from the desktop it's started in, such as SESSION_MANAGER, the session bus, or
+# the ssh agent, would let the WM, panel, or settings window talk to the live session.
+KEPT_ENV = frozenset(("PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "TZ", "TMPDIR", "TMP", "TEMP", "HOST_TEMP"))
 
 
 class Take(enum.Enum):
@@ -193,9 +218,11 @@ class Options:
     history_bin: Path
     keep_work: bool
     no_rotate: bool
+    asset: bool
     no_asset: bool
     out_dir: Path
     shot: Path | None
+    jobs: int
 
 
 def log(msg: str) -> None:
@@ -211,18 +238,40 @@ def out_of(cmd: list[str], **kw: object) -> str:
     return str(done.stdout)
 
 
-def display_taken(num: int | str) -> bool:
-    lock = Path(f"/tmp/.X{num}-lock")
-    if not lock.exists():
-        return False
+def x_lock(num: int | str) -> Path:
+    return X_TMP / f".X{num}-lock"
+
+
+def lock_live(num: int | str) -> bool:
     try:
-        pid = int(lock.read_text(encoding="utf-8").strip())
+        pid = int(x_lock(num).read_text(encoding="utf-8").strip())
         os.kill(pid, 0)
-    except ProcessLookupError:
+    except (FileNotFoundError, ProcessLookupError):
         return False
     except (ValueError, OSError):
         return True
     return True
+
+
+def x_answers(num: int | str) -> bool:
+    # A server in another mount namespace, or one started with its lock file
+    # elsewhere, still has the socket open, or the abstract one beside it.
+    path = str(X_TMP / ".X11-unix" / f"X{num}")
+    for addr in (path, "\0" + path):
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(1.0)
+            try:
+                s.connect(addr)
+            except TimeoutError:
+                return True
+            except OSError:
+                continue
+            return True
+    return False
+
+
+def display_taken(num: int | str) -> bool:
+    return lock_live(num) or x_answers(num)
 
 
 def pick_display(wanted: str, explicit: bool) -> str:
@@ -231,7 +280,7 @@ def pick_display(wanted: str, explicit: bool) -> str:
     base = int(wanted.lstrip(":"))
     for num in range(base - 1, base - DISPLAY_TRIES, -1):
         if not display_taken(num):
-            log(f"display {wanted} is taken; using :{num}")
+            log(f"display {wanted} is taken, so using :{num}")
             return f":{num}"
     raise RuntimeError(f"no free display from {wanted} down {DISPLAY_TRIES}")
 
@@ -254,33 +303,61 @@ def temp_root() -> tuple[Path, bool]:
         base = proj / f"{stamp}_{n:03d}"
         try:
             base.mkdir(parents=True)
-            return base, True
         except FileExistsError:
             continue
+        # cicd's stale sweep takes a run folder by this, once its run is gone
+        (base / "run.pid").write_text(pid_stamp(os.getpid()) + "\n", encoding="utf-8")
+        return base, True
     raise RuntimeError(f"no free run folder under {proj}")
+
+
+def pid_stamp(pid: int) -> str:
+    """The pid and its start time, as run-tmp.bash's fPidStamp writes them."""
+    stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
+    return f"{pid} {stat.rsplit(')', 1)[1].split()[19]}"
+
+
+def mounts_under(path: Path) -> list[tuple[Path, str]]:
+    """Mount points inside path, with their fs types, deepest first."""
+    found = []
+    with open("/proc/self/mountinfo", encoding="utf-8") as f:
+        for line in f:
+            fields = line.split()
+            point = Path(re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), fields[4]))
+            if point.is_relative_to(path) and point != path:
+                found.append((point, fields[fields.index("-") + 1]))
+    return sorted(found, key=lambda m: len(m[0].parts), reverse=True)
 
 
 def safe_rmtree(path: Path) -> None:
     # Only a folder this run made: real, under <temp>/tukzmon/, below the
-    # project folder itself, and holding the run's marker file.
+    # project folder itself, and holding the run's marker file. The temp
+    # root's name needn't be tmp, as with fSafeRm, since GitHub's is _temp.
     proj = project_temp()
     if path.is_symlink() or not path.is_dir():
         log(f"WARNING: not removing {path}: not a plain folder")
         return
     real = path.resolve()
-    if not real.is_relative_to(proj) or real == proj or "tmp" not in real.parts:
+    if not real.is_relative_to(proj) or real == proj:
         log(f"WARNING: not removing {path}: outside {proj}")
         return
     if not (real / ".demo-run").is_file():
         log(f"WARNING: not removing {path}: no run marker")
+        return
+    # gvfsd-fuse mounts in the take's runtime folder, and a killed one leaves
+    # it dead. rmtree would walk into a live mount of anything else.
+    for point, kind in mounts_under(real):
+        if kind.startswith("fuse"):
+            with contextlib.suppress(FileNotFoundError):
+                subprocess.run(["fusermount3", "-u", "-z", str(point)], check=False, stderr=subprocess.DEVNULL)
+    if left := mounts_under(real):
+        log(f"WARNING: not removing {path}: still mounted at {', '.join(str(p) for p, _ in left)}")
         return
     shutil.rmtree(real)
 
 
 ##•••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••
 ##	Processes
-
-# A pidfd never points at a reused pid, and polling one waits with no scan.
 
 
 @dataclass(frozen=True)
@@ -305,6 +382,7 @@ def marked(mark: str, work: Path) -> list[Marked]:
     return found
 
 
+# A pidfd never points at a reused pid, and polling one waits with no scan.
 class Pidfds(contextlib.AbstractContextManager["Pidfds"]):
     def __init__(self, pids: Iterable[int]) -> None:
         self.fds: dict[int, int] = {}
@@ -395,12 +473,9 @@ class Screen:
         self.x: xdisplay.Display | None = None
 
     def env(self) -> dict[str, str]:
-        e = dict(os.environ)
+        e = {k: v for k, v in os.environ.items() if k in KEPT_ENV or k.startswith("LC_")}
         e.update(DISPLAY=self.display)
         e[MARK] = str(self.work.path)
-        # with these set a GTK or Qt app would open on the real desktop
-        for k in ("WAYLAND_DISPLAY", "XDG_SESSION_TYPE", "DBUS_SESSION_BUS_ADDRESS", "XAUTHORITY"):
-            e.pop(k, None)
         return e
 
     def px(self, lx: float, ly: float) -> tuple[int, int]:
@@ -442,9 +517,9 @@ class Screen:
             stderr=self.work.log_to("xvfb.log"),
             start_new_session=True,
         )
-        lock = Path(f"/tmp/.X{self.num}-lock")
-        deadline = time.time() + 10
-        while time.time() < deadline:
+        lock = x_lock(self.num)
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
             if lock.exists() and lock.read_text(encoding="utf-8").strip() == str(self.xvfb.pid):
                 break
             time.sleep(0.1)
@@ -463,7 +538,7 @@ class Screen:
     def make_theme(self, wmhome: Path) -> str:
         base = Path("/usr/share/themes") / WM_BASE_THEME / "xfwm4"
         if not base.is_dir():
-            log(f"WARNING: theme {WM_BASE_THEME} not installed, so the WM default")
+            log(f"WARNING: theme {WM_BASE_THEME} isn't installed, so the WM uses its default")
             return "Default"
         dst = wmhome / ".themes" / WM_THEME / "xfwm4"
         dst.parent.mkdir(parents=True, exist_ok=True)
@@ -536,9 +611,7 @@ class Screen:
         atom = self.x.intern_atom
         win.change_property(atom("_NET_WM_WINDOW_TYPE"), atom("ATOM"), 32, [atom("_NET_WM_WINDOW_TYPE_DOCK")])
         win.change_property(atom("_NET_WM_STRUT"), atom("CARDINAL"), 32, [0, 0, 0, self.band])
-        win.change_property(
-            atom("_NET_WM_STRUT_PARTIAL"), atom("CARDINAL"), 32, [0, 0, 0, self.band, 0, 0, 0, 0, 0, 0, 0, width - 1]
-        )
+        win.change_property(atom("_NET_WM_STRUT_PARTIAL"), atom("CARDINAL"), 32, [0, 0, 0, self.band, 0, 0, 0, 0, 0, 0, 0, width - 1])
         win.map()
         self.x.sync()
         time.sleep(0.6)
@@ -645,10 +718,10 @@ class Panel:
             for f in ("libtukzmon.so", "tukzmon-settings"):
                 shutil.copy2(self.lib_dir / f, plugins)
         (h / ".config/gtk-3.0/settings.ini").write_text(
-            "[Settings]\ngtk-theme-name=Adwaita\ngtk-application-prefer-dark-theme=1\n"
-            "gtk-font-name=Lato 10\ngtk-enable-animations=0\n",
+            "[Settings]\ngtk-theme-name=Adwaita\ngtk-application-prefer-dark-theme=1\ngtk-font-name=Lato 10\ngtk-enable-animations=0\n",
             encoding="utf-8",
         )
+        (h / ".config/gtk-3.0/gtk.css").write_text(PANEL_CSS, encoding="utf-8")
         ids = "\n".join(f'        <value type="int" value="{n}"/>' for n in PANEL_ORDER)
         panel = f"""<?xml version="1.0" encoding="UTF-8"?>
 <channel name="xfce4-panel" version="1.0">
@@ -707,7 +780,7 @@ class Panel:
             stdin=subprocess.DEVNULL,
             start_new_session=True,
         )
-        # has the panel side's mark, so stop() takes it down too
+        # it gets the panel side's mark, so stop() takes it down too
         subprocess.Popen(
             [*self.sandbox(), sys.executable, "-c", TRAY, *TRAY_ICONS],
             env=self.desk_env(),
@@ -721,8 +794,8 @@ class Panel:
         return [p.pid for p in marked(MARK, self.work) if "wrapper-2.0" in p.args and "libtukzmon" in p.args]
 
     def wait(self, timeout: float = 20) -> None:
-        deadline = time.time() + timeout
-        while time.time() < deadline:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
             if self.screen.win_ids("--onlyvisible", "--class", "xfce4-panel"):
                 pids = self.plugin_pids()
                 if pids:
@@ -732,10 +805,10 @@ class Panel:
         raise RuntimeError("the panel never showed (see panel.log)")
 
     def find_item(self, pids: list[int], timeout: float = 10) -> int:
-        # the items beside it set where it lands, so it's measured rather than fixed
+        # its place depends on the items beside it, so it's measured rather than fixed
         scale = self.screen.scale
-        deadline = time.time() + timeout
-        while time.time() < deadline:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
             for pid in pids:
                 for win in self.screen.win_ids("--all", "--onlyvisible", "--pid", str(pid)):
                     x, y, w, _ = self.screen.client_geom(win)
@@ -776,8 +849,8 @@ class SettingsWin:
         self.size = (w, h)
 
     def find(self, timeout: float) -> str:
-        deadline = time.time() + timeout
-        while time.time() < deadline:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
             for win in self.screen.win_ids("--onlyvisible", "--class", "tukzmon-settings"):
                 if self.screen.client_geom(win)[2] > 200:
                     return win
@@ -855,10 +928,11 @@ class Timeline:
 
 
 class Capture:
-    def __init__(self, screen: Screen, timeline: Timeline, fps: int) -> None:
+    def __init__(self, screen: Screen, timeline: Timeline, fps: int, jobs: int) -> None:
         self.screen = screen
         self.timeline = timeline
         self.fps = fps
+        self.jobs = jobs
         self.raw = screen.work.path / "raw.mkv"
         self.ff: subprocess.Popen[bytes] | None = None
 
@@ -883,6 +957,8 @@ class Capture:
                 f"{screen.size[0]}x{screen.size[1]}",
                 "-i",
                 screen.display,
+                "-threads",
+                str(self.jobs),
                 "-c:v",
                 "libx264",
                 "-preset",
@@ -897,8 +973,8 @@ class Capture:
             stdin=subprocess.DEVNULL,
             stderr=screen.work.log_to("ffmpeg.log"),
         )
-        deadline = time.time() + 30
-        while time.time() < deadline:
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
             if prog.exists() and re.search(r"(?m)^frame=([1-9]\d*)", prog.read_text(encoding="utf-8")):
                 break
             time.sleep(0.3)
@@ -938,7 +1014,8 @@ class Rec:
         self.screen = Screen(opts.display, profile, self.work)
         self.panel = Panel(self.screen, opts.lib_dir.resolve(), opts.history_bin.resolve())
         self.timeline = Timeline()
-        self.capture = Capture(self.screen, self.timeline, profile.cap_fps)
+        self.jobs = opts.jobs
+        self.capture = Capture(self.screen, self.timeline, profile.cap_fps, opts.jobs)
         self.settings: SettingsWin | None = None
         self.keep = opts.keep_work
         # --shot also saves a picture at each peek, beside the shot
@@ -1111,11 +1188,29 @@ SOUND_FILES = {
 GAIN = {Sound.CLICK: 0.55, Sound.CLICK_QUIET: 0.38}
 
 
-def load_samples(work: Path) -> dict[Sound, np.ndarray]:
+def load_samples(work: Path, jobs: int) -> dict[Sound, np.ndarray]:
     cache = {}
     for sound, path in SOUND_FILES.items():
         wav = work / f"{sound.value}.wav"
-        run(["ffmpeg", "-v", "error", "-y", "-i", str(path), "-ar", str(SR), "-ac", "2", "-f", "wav", str(wav)])
+        run(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-y",
+                "-threads",
+                str(jobs),
+                "-i",
+                str(path),
+                "-ar",
+                str(SR),
+                "-ac",
+                "2",
+                "-f",
+                "wav",
+                str(wav),
+            ]
+        )
         with wave.open(str(wav), "rb") as w:
             data = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16)
         pcm = data.astype(np.float32).reshape(-1, 2) / 32768.0
@@ -1128,7 +1223,7 @@ def load_samples(work: Path) -> dict[Sound, np.ndarray]:
 
 def build_audio(rec: Rec, trim: float, duration: float, rng: random.Random) -> Path:
     work = rec.work.path
-    cache = load_samples(work)
+    cache = load_samples(work, rec.jobs)
     mix = np.zeros((int(duration * SR) + SR, 2), dtype=np.float32)
     for event in rec.timeline.events:
         t_rel = rec.timeline.to_vt(event.at) - trim + FOLEY_LAG
@@ -1155,7 +1250,7 @@ def build_audio(rec: Rec, trim: float, duration: float, rng: random.Random) -> P
 ##	Post: find the flash, captions, encode
 
 
-def find_flash(raw: Path, work: Path, start: float = 0.0) -> float:
+def find_flash(raw: Path, work: Path, jobs: int, start: float = 0.0) -> float:
     """When the white flash starts, in the 8 s from start."""
     stats = work / "stats.txt"
     run(
@@ -1163,6 +1258,10 @@ def find_flash(raw: Path, work: Path, start: float = 0.0) -> float:
             "ffmpeg",
             "-v",
             "error",
+            "-filter_threads",
+            str(jobs),
+            "-threads",
+            str(jobs),
             "-ss",
             f"{start:.3f}",
             "-t",
@@ -1214,10 +1313,7 @@ def vf_chain(rec: Rec, trim: float, dur: float) -> str:
         tf = rec.work.path / f"banner{i}.txt"
         tf.write_text(span.text, encoding="utf-8")
         fade = f"clip((t-{s:.3f})/0.15,0,1)*clip(({e:.3f}-t)/0.15,0,1)"
-        filters.append(
-            f"drawtext=fontfile={BANNER_TTF}:textfile={tf}:fontsize={p.banner_fs}:"
-            f"fontcolor={BANNER_FG}:x=(w-text_w)/2:y={y}:alpha='{fade}':enable='between(t,{s:.3f},{e:.3f})'"
-        )
+        filters.append(f"drawtext=fontfile={BANNER_TTF}:textfile={tf}:fontsize={p.banner_fs}:fontcolor={BANNER_FG}:x=(w-text_w)/2:y={y}:alpha='{fade}':enable='between(t,{s:.3f},{e:.3f})'")
     filters.append("format=rgb24")
     if p.take is Take.VIDEO:
         filters.append(f"fade=t=in:st=0:d={VIDEO_FADE_IN_S}")
@@ -1233,8 +1329,8 @@ def vf_chain(rec: Rec, trim: float, dur: float) -> str:
 def cut_times(rec: Rec, video_end_e: float) -> tuple[float, float]:
     raw, work, tl = rec.capture.raw, rec.work.path, rec.timeline
     raw_s = media_seconds(raw)
-    tl.flash_vt = find_flash(raw, work)
-    tl.flash2_vt = find_flash(raw, work, max(0.0, raw_s - 8.0))
+    tl.flash_vt = find_flash(raw, work, rec.jobs)
+    tl.flash2_vt = find_flash(raw, work, rec.jobs, max(0.0, raw_s - 8.0))
     rate = (tl.flash2_vt - tl.flash_vt) / (tl.flash2_e - tl.flash_e)
     log(f"sync flashes at {tl.flash_vt:.3f}s and {tl.flash2_vt:.3f}s, the capture at {rate:.4f} of wall time")
     if abs(rate - 1.0) > 0.05:
@@ -1247,12 +1343,17 @@ def encode_video(rec: Rec, out_mp4: Path, video_end_e: float) -> Path:
     trim, dur = cut_times(rec, video_end_e)
     vf = vf_chain(rec, trim, dur)
     audio = build_audio(rec, trim, dur, random.Random(1))
+    jobs = str(rec.jobs)
     run(
         [
             "ffmpeg",
             "-v",
             "error",
             "-y",
+            "-filter_threads",
+            jobs,
+            "-threads",
+            jobs,
             "-ss",
             f"{trim:.3f}",
             "-i",
@@ -1263,6 +1364,8 @@ def encode_video(rec: Rec, out_mp4: Path, video_end_e: float) -> Path:
             f"{dur + rec.profile.tail_s:.3f}",
             "-vf",
             vf,
+            "-threads",
+            jobs,
             "-c:v",
             "libx265",
             "-preset",
@@ -1274,7 +1377,8 @@ def encode_video(rec: Rec, out_mp4: Path, video_end_e: float) -> Path:
             "-tag:v",
             "hvc1",
             "-x265-params",
-            "log-level=error",
+            # its own pool, which -threads alone leaves at every core
+            f"log-level=error:pools={jobs}",
             "-r",
             str(rec.profile.out_fps),
             "-c:a",
@@ -1298,6 +1402,7 @@ def encode_gif(rec: Rec, out_gif: Path, video_end_e: float) -> Path:
     raw = str(rec.capture.raw)
     pal = rec.work.path / "pal.png"
     cut = ["-ss", f"{trim:.3f}", "-t", f"{dur + rec.profile.tail_s:.3f}"]
+    jobs = str(rec.jobs)
     # one palette for the whole gif, with ordered dither, which stays still
     # from frame to frame where error diffusion shimmers
     run(
@@ -1306,6 +1411,10 @@ def encode_gif(rec: Rec, out_gif: Path, video_end_e: float) -> Path:
             "-v",
             "error",
             "-y",
+            "-filter_threads",
+            jobs,
+            "-threads",
+            jobs,
             *cut,
             "-i",
             raw,
@@ -1320,6 +1429,10 @@ def encode_gif(rec: Rec, out_gif: Path, video_end_e: float) -> Path:
             "-v",
             "error",
             "-y",
+            "-filter_complex_threads",
+            jobs,
+            "-threads",
+            jobs,
             *cut,
             "-i",
             raw,
@@ -1331,7 +1444,7 @@ def encode_gif(rec: Rec, out_gif: Path, video_end_e: float) -> Path:
         ]
     )
     if not shutil.which("gifsicle"):
-        log("WARNING: no gifsicle, so the gif isn't optimized")
+        log("WARNING: gifsicle isn't installed, so the gif isn't optimized")
         return out_gif
     opt = out_gif.with_name(out_gif.stem + "-opt.gif")
     run(["gifsicle", "-O3", "--no-warnings", "-o", str(opt), str(out_gif)])
@@ -1356,7 +1469,7 @@ def media_seconds(path: Path) -> float:
 
 def rotate(out_dir: Path, prefix: str, ext: str) -> None:
     inc = REPO / "cicd/utility/include/gfs-rotate.bash"
-    # not the include as $0, or it takes itself for run rather than sourced, and exits
+    # the include can't be $0, or it thinks it was run rather than sourced, and exits
     run(
         ["bash", "-c", 'source "$1" && gfs_rotate "$2" "$3" "$4"', "bash", str(inc), str(out_dir), prefix, ext],
         stdout=subprocess.DEVNULL,
@@ -1382,6 +1495,8 @@ def place_gif(gif: Path, opts: Options) -> None:
     asset = REPO / "assets" / "demo.gif"
     if opts.no_asset:
         log("assets/demo.gif: left alone (--no-asset)")
+    elif not every_scene(opts) and not opts.asset:
+        log("assets/demo.gif: left alone, since only some scenes ran (--asset updates it anyway)")
     elif mb > GIF_ASSET_MAX_MB:
         log(f"WARNING: the gif is {mb:.1f} MiB, over {GIF_ASSET_MAX_MB}, so assets/demo.gif is left alone")
     elif asset.exists() and asset.read_bytes() == gif.read_bytes():
@@ -1398,6 +1513,10 @@ def place_gif(gif: Path, opts: Options) -> None:
 
 def wanted(opts: Options) -> list[tuple[str, Scene]]:
     return [(name, fn) for name, fn in SCENES.items() if not opts.scenes or name in opts.scenes]
+
+
+def every_scene(opts: Options) -> bool:
+    return not opts.scenes or set(SCENES) <= set(opts.scenes)
 
 
 def take_shot(opts: Options, base: Path) -> None:
@@ -1459,22 +1578,41 @@ def record(opts: Options, take: Take, base: Path) -> None:
         rec.cleanup()
 
 
+def quarter_of_cpus() -> int:
+    # the encodes use every core they get, so they take a heavy step's share, as cicd gives
+    return max(1, len(os.sched_getaffinity(0)) // 4)
+
+
+def job_count(text: str) -> int:
+    if not re.fullmatch(r"[1-9]\d{0,3}", text):
+        raise argparse.ArgumentTypeError(f"'{text}' isn't a job count")
+    return int(text)
+
+
 def comma_list(text: str) -> list[str]:
     return [s.strip() for s in text.split(",") if s.strip()]
 
 
 def parse_args() -> Options:
     ap = argparse.ArgumentParser(description="Record the tukzmon demo video and gif.")
-    ap.add_argument("--display", default="", help=f"pin a display; by default a search from {DEFAULT_DISPLAY} down")
-    ap.add_argument("--profile", default="video,gif", help="comma list: video,gif")
-    ap.add_argument("--scenes", default="", help="comma list; all by default")
+    ap.add_argument("--display", default="", help=f"pin a display, rather than search down from {DEFAULT_DISPLAY}")
+    ap.add_argument("--profile", default="video,gif", help="comma list of video and gif")
+    ap.add_argument("--scenes", default="", help="comma list, all by default")
     ap.add_argument("--lib-dir", default=str(REPO / "target/release"))
     ap.add_argument("--history-bin", default=str(REPO / "target/release/examples/demo-history"))
     ap.add_argument("--keep-work", action="store_true")
     ap.add_argument("--no-rotate", action="store_true")
-    ap.add_argument("--no-asset", action="store_true", help="leave assets/demo.gif alone")
+    asset = ap.add_mutually_exclusive_group()
+    asset.add_argument("--asset", action="store_true", help="update assets/demo.gif even when only some scenes run")
+    asset.add_argument("--no-asset", action="store_true", help="leave assets/demo.gif alone")
     ap.add_argument("--out-dir", default=str(OUT_DIR))
     ap.add_argument("--shot", default="", help="run the scenes with no capture, write one screenshot, and stop")
+    ap.add_argument(
+        "--jobs",
+        type=job_count,
+        default=quarter_of_cpus(),
+        help="threads for each ffmpeg, a quarter of the CPUs by default",
+    )
     args = ap.parse_args()
 
     lib_dir, history_bin = Path(args.lib_dir), Path(args.history_bin)
@@ -1501,13 +1639,29 @@ def parse_args() -> Options:
         history_bin=history_bin,
         keep_work=args.keep_work,
         no_rotate=args.no_rotate,
+        asset=args.asset,
         no_asset=args.no_asset,
         out_dir=Path(args.out_dir),
         shot=Path(args.shot) if args.shot else None,
+        jobs=args.jobs,
     )
 
 
+def exit_on_term() -> None:
+    # Python's default TERM skips every finally, which left the take's X
+    # session, panel and mounts up.
+    def stop(signum: int, _frame: object) -> None:
+        for sig in (signal.SIGTERM, signal.SIGHUP):
+            # not SIG_IGN, which the processes the cleanup starts would inherit
+            signal.signal(sig, lambda *_: None)
+        sys.exit(128 + signum)
+
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, stop)
+
+
 def main() -> None:
+    exit_on_term()
     opts = parse_args()
     base, made = temp_root()
     (base / ".demo-run").touch()
@@ -1532,9 +1686,21 @@ if __name__ == "__main__":
 ##		  days of history from core/examples/demo-history.rs, and the settings
 ##		  window's Graphs tab.
 ##		- 2026-11-06: The panel has the usual items, with tukzmon at the right,
-##		  and the scenes' panel points are from wherever it lands.
+##		  and the scenes' panel points are from wherever it ends up.
 ##		- 2026-11-07: Type hints, dataclasses and enums, and the recorder split
 ##		  into the screen, panel, settings window and capture. A failed probe or
 ##		  rotation stops the run. The pointer moves through XTEST, the caption
 ##		  band's strut is on the same connection, and the panel stop waits on
 ##		  pidfds after one scan.
+##		- 2026-11-09: Its processes get only a short list of env names, so the
+##		  WM, panel, and settings window can't talk to the live session.
+##		- 2026-11-09: TERM and HUP clean up as an error does. Its own run folder
+##		  gets a run.pid for cicd's stale sweep, and the removal unmounts a
+##		  FUSE mount inside it and won't walk into any other.
+##		- 2026-11-10: Each ffmpeg gets --jobs threads, a quarter of the CPUs by
+##		  default, and a display whose socket takes a connection counts as
+##		  taken, lock file or not.
+##		- 2026-11-10: It removes its own run folder under a temp root not named
+##		  tmp too, such as GitHub's _temp.
+##		- 2026-11-11: A take of only some scenes leaves assets/demo.gif alone,
+##		  unless --asset.

@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright © 2026 t00mietum (CryptogID: ปʬϝღถɔ4რఠΔթะ9ƾǝu)
 
-//! The XFCE panel plugin. design.md, XFCE plugin, has the why of doing this
-//! with hand-declared calls instead of headers.
+//! The XFCE panel plugin. Why it declares its calls by hand instead of using
+//! headers is in design.md, under XFCE plugin.
 
 use std::any::Any;
 use std::ffi::{CStr, CString, OsStr, c_char, c_int, c_uint, c_ulong, c_void};
-use std::io::Write as _;
 use std::os::unix::ffi::OsStrExt as _;
 use std::os::unix::fs::MetadataExt as _;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -17,7 +16,9 @@ use std::time::{Duration, Instant, SystemTime};
 use tukzmon_core::config::{self, Look};
 use tukzmon_core::graphs::Graphs;
 use tukzmon_core::keep;
+use tukzmon_core::remote::{Session, Watch};
 
+mod lock;
 mod sys;
 #[allow(clippy::wildcard_imports, reason = "sys is only the C declarations")]
 use sys::*;
@@ -46,8 +47,15 @@ struct Plugin {
 	graphs: Graphs,
 	/// The one-shot timer to the next graph's read.
 	timer: c_uint,
-	/// A one-shot redraw while an axis eases in, or 0.
+	/// The area's tick callback while a graph slides or eases, or 0.
 	frame: c_uint,
+	/// The timer that stands in for the tick callback where the frame clock
+	/// has no screen timing, or 0.
+	pacer: c_uint,
+	/// When the pacer's next draw is due.
+	paced_due: Instant,
+	/// The area's monitor's rate in mHz, and when it was read.
+	monitor: Option<(c_int, Instant)>,
 	config: PathBuf,
 	config_time: Option<(SystemTime, u64)>,
 	settings: Option<SettingsWindow>,
@@ -56,7 +64,8 @@ struct Plugin {
 	properties: Option<String>,
 	history: PathBuf,
 	reset: keep::ResetWatch,
-	/// File monitors on the settings file and the reset mark.
+	/// File monitors on the settings file, the file its links end at, and the
+	/// reset mark.
 	watches: Vec<*mut c_void>,
 	saved_at: Instant,
 	moved_at: Instant,
@@ -67,12 +76,15 @@ struct Plugin {
 	trouble: Option<String>,
 	/// Why the settings file can't be read, shown in the tip until it can.
 	unreadable: Option<String>,
-	/// Why a panic stopped this item. It draws nothing and does nothing after.
+	/// For [`Look::session`].
+	session: Session,
+	/// Where [`Self::session`] comes from, looked at again each tick.
+	watch: Watch,
+	/// While the screen is locked or blanked, the graphs read but don't draw.
+	locks: lock::Locks,
+	/// Why a panic stopped this item. It doesn't draw or do anything after.
 	stopped: Option<String>,
 }
-
-/// How often to draw while an axis eases in.
-const FRAME_MS: c_uint = 33;
 
 /// A crash loses at most this much history.
 const SAVE_EVERY: Duration = Duration::from_secs(15 * 60);
@@ -81,15 +93,15 @@ const SAVE_EVERY: Duration = Duration::from_secs(15 * 60);
 /// again restarts that wait. So the tick leaves the tip alone until then.
 const TIP_SHOWN: Duration = Duration::from_secs(1);
 
-/// eprintln! panics on a failed write, such as to /dev/full or a hung-up tty,
-/// and on Wayland the panel runs the plugin in its own process, so that abort
-/// takes the whole panel down.
+/// eprintln! panics on a failed write, such as to /dev/full or a hung-up tty.
+/// On Wayland the plugin runs inside the panel's process, so that abort takes
+/// the whole panel down.
 ///
-/// A panel that `xfce4-panel --restart` started has stderr on /dev/null, so
-/// the line goes to the system log too, unless stderr is the journal already.
+/// A panel started by `xfce4-panel --restart` has stderr on /dev/null, so the
+/// line goes to the system log too, unless stderr is the journal already.
 fn complain(what: std::fmt::Arguments) {
 	let line = format!("tukzmon: {what}");
-	let _ = writeln!(std::io::stderr().lock(), "{line}");
+	toolkit::out::write_err(&format!("{line}\n"));
 	// a test run would fill the host's log
 	if !cfg!(test) {
 		to_syslog(&line);
@@ -111,11 +123,7 @@ fn to_syslog(line: &str) {
 
 /// The text a panic was given, as panic! and the std asserts make it.
 fn panic_text(payload: &(dyn Any + Send)) -> &str {
-	payload
-		.downcast_ref::<&str>()
-		.copied()
-		.or_else(|| payload.downcast_ref::<String>().map(String::as_str))
-		.unwrap_or("a panic")
+	payload.downcast_ref::<&str>().copied().or_else(|| payload.downcast_ref::<String>().map(String::as_str)).unwrap_or("a panic")
 }
 
 /// One line per panic through complain, rather than std's 3 on stderr alone.
@@ -124,26 +132,16 @@ fn report_panics() {
 	static ONCE: std::sync::Once = std::sync::Once::new();
 	ONCE.call_once(|| {
 		std::panic::set_hook(Box::new(|info| {
-			let at = info
-				.location()
-				.map(|l| format!(" at {}:{}", l.file(), l.line()))
-				.unwrap_or_default();
-			complain(format_args!(
-				"stopped by a bug{at}: {}",
-				panic_text(info.payload()).replace('\n', " ")
-			));
+			let at = info.location().map(|l| format!(" at {}:{}", l.file(), l.line())).unwrap_or_default();
+			complain(format_args!("stopped by a bug{at}: {}", panic_text(info.payload()).replace('\n', " ")));
 		}));
 	});
 }
 
 /// Runs a handler's body on the Plugin at `data`, or `stopped` once a panic
-/// has stopped the item. A panic stops only this item, where on Wayland it
-/// would take down the panel and every plugin in it.
-fn guarded<R>(
-	data: *mut c_void,
-	stopped: impl FnOnce(&str) -> R,
-	body: impl FnOnce(&mut Plugin) -> R,
-) -> R {
+/// has stopped the item. A panic stops only this item. Otherwise on Wayland
+/// it would take down the panel and every plugin in it.
+fn guarded<R>(data: *mut c_void, stopped: impl FnOnce(&str) -> R, body: impl FnOnce(&mut Plugin) -> R) -> R {
 	// SAFETY: data is the Plugin the handler was connected with, alive until
 	// free-data.
 	let p = unsafe { &mut *data.cast::<Plugin>() };
@@ -158,14 +156,14 @@ fn guarded<R>(
 
 /// The look in the settings file, or None while it can't be read, which
 /// is logged once per error and kept in `unreadable` for the tip.
-fn read_look(path: &Path, unreadable: &mut Option<String>) -> Option<Look> {
+fn read_look(path: &Path, unreadable: &mut Option<String>, session: Session) -> Option<Look> {
 	match Look::load(path) {
 		Ok(look) => {
 			*unreadable = None;
-			Some(look)
+			Some(Look { session, ..look })
 		}
 		Err(e) => {
-			let what = format!("can't read {}: {e}", path.display());
+			let what = format!("can't read {}: {}", path.display(), tukzmon_core::plain_error(&e));
 			if unreadable.as_ref() != Some(&what) {
 				complain(format_args!("{what}"));
 			}
@@ -175,8 +173,7 @@ fn read_look(path: &Path, unreadable: &mut Option<String>) -> Option<Look> {
 	}
 }
 
-// with the size, since a file watch can wake on a write still under way, and
-// the rest of it may come within the same tick of the file clock
+/// The mtime with the size, since a file watch can wake on a write still under way, and the rest of it may come within the same tick of the file clock.
 fn modified(p: &Path) -> Option<(SystemTime, u64)> {
 	let m = std::fs::metadata(p).ok()?;
 	Some((m.modified().ok()?, m.len()))
@@ -202,10 +199,73 @@ impl Plugin {
 		self.timer = unsafe { g_timeout_add(ms, tick, std::ptr::from_mut(self).cast()) };
 	}
 
+	fn start_frames(&mut self) {
+		// SAFETY: as start_timer, and quiet stops this one too.
+		self.frame = unsafe { gtk_widget_add_tick_callback(self.area, frame, std::ptr::from_mut(self).cast(), std::ptr::null()) };
+	}
+
+	/// The next draw a period after `from`, or after now where that's past,
+	/// so the draws keep the screen's rate rather than drift by the delay of
+	/// each.
+	fn start_pacer(&mut self, hz: f64, from: Instant) {
+		let period = Duration::from_secs_f64(f64::from(tukzmon_core::frames_apart(hz)) / hz);
+		let now = Instant::now();
+		self.paced_due = from + period;
+		if self.paced_due <= now {
+			self.paced_due = now + period;
+		}
+		let ms = (self.paced_due.saturating_duration_since(now).as_secs_f64() * 1000.0).round();
+		// SAFETY: as start_timer, and quiet stops this one too.
+		self.pacer = unsafe { g_timeout_add(ms as c_uint, paced, std::ptr::from_mut(self).cast()) };
+	}
+
+	/// [`pacing`] for the area's screen.
+	///
+	/// # Safety
+	///
+	/// The area is live, and clock is its frame clock, or null.
+	unsafe fn screen_pacing(&mut self, clock: *mut c_void) -> Pacing {
+		let (mut interval, mut presented) = (0_i64, 0_i64);
+		if !clock.is_null() {
+			// SAFETY: per the caller.
+			unsafe {
+				let at = gdk_frame_clock_get_frame_time(clock);
+				gdk_frame_clock_get_refresh_info(clock, at, &raw mut interval, &raw mut presented);
+			}
+		}
+		pacing(interval, presented, || {
+			// SAFETY: per the caller.
+			unsafe { self.monitor_mhz() }
+		})
+	}
+
+	/// Read again at most once a second, since finding the monitor asks the
+	/// X server where the window is and waits for the answer.
+	///
+	/// # Safety
+	///
+	/// The area is live. Unrealized, it has no window, and the rate is 0.
+	unsafe fn monitor_mhz(&mut self) -> c_int {
+		if let Some((mhz, at)) = self.monitor
+			&& at.elapsed() < Duration::from_secs(1)
+		{
+			return mhz;
+		}
+		// SAFETY: per the caller. A window has a monitor, unless it's off
+		// every screen.
+		let mhz = unsafe {
+			let window = gtk_widget_get_window(self.area);
+			let monitor = if window.is_null() { std::ptr::null_mut() } else { gdk_display_get_monitor_at_window(gtk_widget_get_display(self.area), window) };
+			if monitor.is_null() { 0 } else { gdk_monitor_get_refresh_rate(monitor) }
+		};
+		self.monitor = Some((mhz, Instant::now()));
+		mhz
+	}
+
 	/// Logged, and kept for the tip, since a restarted panel's stderr is
 	/// /dev/null.
 	fn history_trouble(&mut self, doing: &str, e: &std::io::Error) {
-		let what = format!("can't {doing} {}: {e}", self.history.display());
+		let what = format!("can't {doing} {}: {}", self.history.display(), tukzmon_core::plain_error(e));
 		complain(format_args!("{what}"));
 		self.trouble = Some(what);
 	}
@@ -233,37 +293,43 @@ impl Plugin {
 
 	/// The graphs' tip, with any settings or history trouble under it.
 	fn tip(&self, graphs: String) -> String {
+		use std::fmt::Write as _;
 		let mut tip = graphs;
-		for (head, t) in [
-			("Settings", &self.unreadable),
-			("History", &self.trouble),
-			("Properties", &self.properties),
-		] {
+		for (head, t) in [("Settings", &self.unreadable), ("History", &self.trouble), ("Properties", &self.properties)] {
 			if let Some(t) = t {
-				tip = format!("{tip}\n\n{head}: {t}");
+				let _ = write!(tip, "\n\n{head}: {t}");
 			}
 		}
 		tip
 	}
 
-	/// Ends the timers and file watches, which keep a pointer to this.
+	/// Ends the timers and file watches, which have a pointer to this Plugin.
 	fn quiet(&mut self) {
-		for id in [&mut self.timer, &mut self.frame] {
-			if *id != 0 {
-				// SAFETY: the id is ours and still running, since each
-				// callback zeroes or replaces it.
-				unsafe { g_source_remove(*id) };
-				*id = 0;
-			}
+		if self.timer != 0 {
+			// SAFETY: the id is ours and still running, since its callback
+			// zeroes or replaces it.
+			unsafe { g_source_remove(self.timer) };
+			self.timer = 0;
+		}
+		if self.frame != 0 {
+			// SAFETY: as the timer, and the area outlives this.
+			unsafe { gtk_widget_remove_tick_callback(self.area, self.frame) };
+			self.frame = 0;
+		}
+		if self.pacer != 0 {
+			// SAFETY: as the timer.
+			unsafe { g_source_remove(self.pacer) };
+			self.pacer = 0;
 		}
 		for w in self.watches.drain(..) {
 			// SAFETY: each is from watch, and isn't used again.
 			unsafe { unwatch(w) };
 		}
+		self.locks.stop();
 	}
 
-	/// After a panic, since what it was changing may be half done. The
-	/// history file isn't saved again, and the tip says why it stopped.
+	/// Stops the item after a panic, since what it was changing may be half
+	/// done. The history file isn't saved again, and the tip says why.
 	fn stop(&mut self, why: &str) {
 		self.stopped = Some(why.replace('\n', " "));
 		self.quiet();
@@ -279,17 +345,17 @@ impl Plugin {
 	#[must_use]
 	fn tick(&mut self) -> Option<*mut c_void> {
 		self.reap_settings();
+		self.follow_session();
 		self.reload_if_changed();
 		self.reset_if_asked();
 		let next = self.graphs.tick();
 		if self.graphs.look().keep && self.saved_at.elapsed() >= SAVE_EVERY {
 			self.save_history();
 		}
-		// SAFETY: area is a child of the live plugin.
-		unsafe { gtk_widget_queue_draw(self.area) };
+		self.locks.draw();
 		self.start_timer(next);
 		// a still pointer's time moves on too
-		(self.graphs.hovered() && self.moved_at.elapsed() >= TIP_SHOWN).then_some(self.area)
+		(!self.locks.hidden() && self.graphs.hovered() && self.moved_at.elapsed() >= TIP_SHOWN).then_some(self.area)
 	}
 
 	/// Forgets a settings window that closed, and says so in the tip when it
@@ -319,25 +385,18 @@ impl Plugin {
 
 	/// Properties opens the settings window on this item's file. One that's
 	/// open already is asked to come to the front. The tip says it's open
-	/// when that can't be asked, or on Wayland, which may not let it.
+	/// when it can't be asked, or on Wayland, which may not let it come up.
 	fn open_settings(&mut self, program: &Path) {
 		self.reap_settings();
 		if self.settings.is_none() {
-			self.settings = windows_on(&self.config)
-				.first()
-				.copied()
-				.map(SettingsWindow::Stray);
+			self.settings = windows_on(&self.config).first().copied().map(SettingsWindow::Stray);
 		}
 		if let Some(pid) = self.settings.as_ref().map(SettingsWindow::pid) {
 			let shown = wake(pid) && std::env::var_os("WAYLAND_DISPLAY").is_none();
 			self.properties = (!shown).then(|| "its window is open already".into());
 			return;
 		}
-		match Command::new(program)
-			.arg("--config")
-			.arg(&self.config)
-			.spawn()
-		{
+		match Command::new(program).arg("--config").arg(&self.config).spawn() {
 			Ok(child) => {
 				self.settings = Some(SettingsWindow::Ours(child));
 				self.properties = None;
@@ -353,14 +412,28 @@ impl Plugin {
 	/// Pick up a save from the settings window.
 	fn reload_if_changed(&mut self) {
 		let t = modified(&self.config);
-		if t == self.config_time {
+		// a failed read tries again each tick, since a fix can leave the old time and length, as a chmod back or a rewrite in the same clock tick does
+		if t == self.config_time && self.unreadable.is_none() {
 			return;
 		}
-		// the time stays old until it reads, since a chmod back doesn't move it
-		let Some(look) = read_look(&self.config, &mut self.unreadable) else {
+		let Some(look) = read_look(&self.config, &mut self.unreadable, self.session) else {
 			return;
 		};
 		self.config_time = t;
+		self.show(look);
+	}
+
+	/// A remote viewer that joins or leaves calms the graphs or lets them go.
+	fn follow_session(&mut self) {
+		let session = self.watch.session(Instant::now());
+		if session == self.session {
+			return;
+		}
+		self.session = session;
+		self.show(Look { session, ..self.graphs.look().clone() });
+	}
+
+	fn show(&mut self, look: Look) {
 		if look != *self.graphs.look() {
 			let widths: Vec<u32> = self.graphs.widths().collect();
 			// the margins change the size too
@@ -371,7 +444,8 @@ impl Plugin {
 			if keep.0 && (!keep.1 || dropped) {
 				self.save_history();
 			}
-			let from = keep.1.then_some(self.history.as_path());
+			// keep turned on this tick, so load_history below reads the file for every graph
+			let from = (keep == (true, true)).then_some(self.history.as_path());
 			if let Err(e) = self.graphs.set_look(look, from) {
 				self.history_trouble("read", &e);
 			}
@@ -419,7 +493,7 @@ impl Plugin {
 				unsafe { kill(pid, SIGTERM) };
 			}
 		}
-		for f in [&self.config, &self.history] {
+		for f in [&self.config, &self.history, &config::mark_of(&self.config)] {
 			if let Err(e) = keep::remove(f) {
 				complain(format_args!("can't delete {}: {e}", f.display()));
 			}
@@ -434,11 +508,7 @@ impl Plugin {
 /// # Safety
 ///
 /// `data` must outlive the monitor, which [`unwatch`] ends.
-unsafe fn watch(
-	path: &Path,
-	changed: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, c_int, *mut c_void),
-	data: *mut c_void,
-) -> *mut c_void {
+unsafe fn watch(path: &Path, changed: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, c_int, *mut c_void), data: *mut c_void) -> *mut c_void {
 	let Ok(c) = CString::new(path.as_os_str().as_bytes()) else {
 		return std::ptr::null_mut();
 	};
@@ -455,6 +525,26 @@ unsafe fn watch(
 	}
 }
 
+/// [`watch`] on the settings file, and on the file its links end at when it's
+/// a link. A save writes the file at the end, and a watch on the link sees
+/// only the link.
+///
+/// # Safety
+///
+/// As for [`watch`].
+unsafe fn watch_settings(path: &Path, changed: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, c_int, *mut c_void), data: *mut c_void) -> Vec<*mut c_void> {
+	let end = config::through_links(path);
+	// SAFETY: as said above.
+	let mut watches = vec![unsafe { watch(path, changed, data) }];
+	if end != path {
+		// SAFETY: as said above.
+		watches.push(unsafe { watch(&end, changed, data) });
+	}
+	watches
+}
+
+/// Stops a file watch from [`watch`].
+///
 /// # Safety
 ///
 /// `monitor` is from [`watch`], or null, and isn't used again.
@@ -470,13 +560,7 @@ unsafe fn unwatch(monitor: *mut c_void) {
 
 /// A save in the settings window, or Reset history, shows at once rather than
 /// at the next graph's read, which can be a minute away.
-unsafe extern "C" fn changed(
-	_monitor: *mut c_void,
-	_file: *mut c_void,
-	_other: *mut c_void,
-	_event: c_int,
-	data: *mut c_void,
-) {
+unsafe extern "C" fn changed(_monitor: *mut c_void, _file: *mut c_void, _other: *mut c_void, _event: c_int, data: *mut c_void) {
 	requery(guarded(
 		data,
 		|_| None,
@@ -512,10 +596,9 @@ extern "C" fn draw(widget: *mut c_void, cr: *mut c_void, data: *mut c_void) -> G
 
 fn draw_graphs(p: &mut Plugin, widget: *mut c_void, cr: *mut c_void) -> Gboolean {
 	// SAFETY: widget and cr come from GTK for this draw. The surface wraps
-	// px, which is the graphs' own buffer and isn't touched again until the
-	// next render. Nothing here frees or moves it before the destroy, and cr,
-	// which still holds the surface as its source after that, is GTK's for
-	// this draw only and goes before the next one.
+	// px, the graphs' own buffer, and nothing frees or moves it before the
+	// next render. cr still has the surface as its source after the destroy,
+	// but GTK drops cr before the next draw.
 	unsafe {
 		let scale = gtk_widget_get_scale_factor(widget).max(1);
 		let w = gtk_widget_get_allocated_width(widget).max(0) * scale;
@@ -525,36 +608,96 @@ fn draw_graphs(p: &mut Plugin, widget: *mut c_void, cr: *mut c_void) -> Gboolean
 		}
 		let px = p.graphs.render(w as usize, h as usize, scale as usize);
 		// cairo only reads a source surface, so the const cast is fine
-		let surf = cairo_image_surface_create_for_data(
-			px.as_ptr().cast_mut().cast(),
-			CAIRO_FORMAT_ARGB32,
-			w,
-			h,
-			w * 4,
-		);
+		let surf = cairo_image_surface_create_for_data(px.as_ptr().cast_mut().cast(), CAIRO_FORMAT_ARGB32, w, h, w * 4);
 		cairo_surface_set_device_scale(surf, scale as f64, scale as f64);
 		cairo_set_source_surface(cr, surf, 0.0, 0.0);
 		cairo_paint(cr);
 		cairo_surface_destroy(surf);
-		if p.frame == 0 && p.graphs.easing() {
-			// SAFETY: as start_timer, and free-data stops this one too.
-			p.frame = g_timeout_add(FRAME_MS, frame, std::ptr::from_mut(p).cast());
+		if p.frame == 0 && p.pacer == 0 && p.graphs.moving() && !p.locks.hidden() {
+			p.start_frames();
 		}
 	}
 	1
 }
 
-extern "C" fn frame(data: *mut c_void) -> Gboolean {
+/// How a moving graph's draws keep time with the screen.
+#[derive(Debug, PartialEq)]
+enum Pacing {
+	/// On the frame clock's ticks, from a screen of this many Hz.
+	Frames(f64),
+	/// On a timer, for a screen of this many Hz.
+	Timer(f64),
+}
+
+/// GTK's frame clock gets the screen's frames only from the window manager's
+/// frame timings, such as when a frame was `presented`. Without them, as
+/// under xfwm4, it reports 60 Hz and ticks at that on its own. Then the draws
+/// go by a timer at the monitor's rate, or 60 Hz where that's unknown too.
+/// See design.md Drawing.
+fn pacing(interval_us: i64, presented_us: i64, monitor_mhz: impl FnOnce() -> c_int) -> Pacing {
+	if presented_us != 0 && interval_us > 0 {
+		return Pacing::Frames(1e6 / interval_us as f64);
+	}
+	let mhz = monitor_mhz();
+	Pacing::Timer(if mhz > 0 { f64::from(mhz) / 1000.0 } else { 60.0 })
+}
+
+// On the screen's own frames, so a slide doesn't beat against them.
+extern "C" fn frame(_widget: *mut c_void, clock: *mut c_void, data: *mut c_void) -> Gboolean {
 	guarded(
 		data,
-		|_| (),
+		|_| 0,
 		|p| {
-			p.frame = 0;
-			// SAFETY: area is a child of the live plugin.
-			unsafe { gtk_widget_queue_draw(p.area) };
+			if !p.graphs.moving() || p.locks.hidden() {
+				p.frame = 0;
+				return 0;
+			}
+			// SAFETY: GTK hands a tick callback its widget's live frame
+			// clock, and the area is realized, since it drew.
+			match unsafe { p.screen_pacing(clock) } {
+				Pacing::Frames(hz) => {
+					// SAFETY: as above, and area is a child of the live plugin.
+					unsafe {
+						let count = gdk_frame_clock_get_frame_counter(clock);
+						if count % i64::from(tukzmon_core::frames_apart(hz)) == 0 {
+							gtk_widget_queue_draw(p.area);
+						}
+					}
+					1
+				}
+				Pacing::Timer(hz) => {
+					p.frame = 0;
+					p.start_pacer(hz, Instant::now());
+					0
+				}
+			}
 		},
-	);
-	0
+	)
+}
+
+// Stands in for the frame clock's ticks where it has no screen timing, and
+// hands back to them once it has.
+extern "C" fn paced(data: *mut c_void) -> Gboolean {
+	guarded(
+		data,
+		|_| 0,
+		|p| {
+			p.pacer = 0;
+			if !p.graphs.moving() || p.locks.hidden() {
+				return 0;
+			}
+			// SAFETY: area is a child of the live plugin.
+			let pace = unsafe {
+				gtk_widget_queue_draw(p.area);
+				p.screen_pacing(gtk_widget_get_frame_clock(p.area))
+			};
+			match pace {
+				Pacing::Frames(_) => p.start_frames(),
+				Pacing::Timer(hz) => p.start_pacer(hz, p.paced_due),
+			}
+			0
+		},
+	)
 }
 
 extern "C" fn motion(widget: *mut c_void, event: *mut c_void, data: *mut c_void) -> Gboolean {
@@ -566,19 +709,12 @@ extern "C" fn motion(widget: *mut c_void, event: *mut c_void, data: *mut c_void)
 			// SAFETY: event is the motion event GTK is handing us, and widget its widget.
 			let (got, scale, w, h) = unsafe {
 				gdk_event_request_motions(event);
-				(
-					gdk_event_get_coords(event, &raw mut x, &raw mut y) != 0,
-					gtk_widget_get_scale_factor(widget).max(1) as usize,
-					gtk_widget_get_allocated_width(widget).max(0) as usize,
-					gtk_widget_get_allocated_height(widget).max(0) as usize,
-				)
+				(gdk_event_get_coords(event, &raw mut x, &raw mut y) != 0, gtk_widget_get_scale_factor(widget).max(1) as usize, gtk_widget_get_allocated_width(widget).max(0) as usize, gtk_widget_get_allocated_height(widget).max(0) as usize)
 			};
 			if got {
 				p.moved_at = Instant::now();
 				let px = |v: f64| v.max(0.0).floor() as usize * scale;
-				if p.graphs
-					.hover(Some((px(x), px(y))), w * scale, h * scale, scale)
-				{
+				if p.graphs.hover(Some((px(x), px(y))), w * scale, h * scale, scale) {
 					// SAFETY: widget is live for this event.
 					unsafe { gtk_widget_queue_draw(widget) };
 				}
@@ -602,34 +738,15 @@ extern "C" fn leave(widget: *mut c_void, _event: *mut c_void, data: *mut c_void)
 	)
 }
 
-extern "C" fn query_tooltip(
-	widget: *mut c_void,
-	x: c_int,
-	y: c_int,
-	keyboard: Gboolean,
-	tooltip: *mut c_void,
-	data: *mut c_void,
-) -> Gboolean {
+extern "C" fn query_tooltip(widget: *mut c_void, x: c_int, y: c_int, keyboard: Gboolean, tooltip: *mut c_void, data: *mut c_void) -> Gboolean {
 	let tip = guarded(
 		data,
 		|why| format!("tukzmon stopped after a bug: {why}\nRestart the panel to start it again."),
 		|p| {
 			let graphs = if keyboard == 0 {
 				// SAFETY: widget is the live drawing area GTK is asking about.
-				let (scale, w, h) = unsafe {
-					(
-						gtk_widget_get_scale_factor(widget).max(1),
-						gtk_widget_get_allocated_width(widget).max(0),
-						gtk_widget_get_allocated_height(widget).max(0),
-					)
-				};
-				p.graphs.hover_tip(
-					(x.max(0) * scale) as usize,
-					(y.max(0) * scale) as usize,
-					(w * scale) as usize,
-					(h * scale) as usize,
-					scale as usize,
-				)
+				let (scale, w, h) = unsafe { (gtk_widget_get_scale_factor(widget).max(1), gtk_widget_get_allocated_width(widget).max(0), gtk_widget_get_allocated_height(widget).max(0)) };
+				p.graphs.hover_tip((x.max(0) * scale) as usize, (y.max(0) * scale) as usize, (w * scale) as usize, (h * scale) as usize, scale as usize)
 			} else {
 				p.graphs.tooltip()
 			};
@@ -660,11 +777,7 @@ fn settings_program() -> PathBuf {
 	let found = unsafe { dladdr(settings_program as *const c_void, &raw mut info) } != 0;
 	if found && !info.dli_fname.is_null() {
 		// SAFETY: dladdr gives a NUL-terminated path that lives as long as the library.
-		let lib = PathBuf::from(
-			unsafe { CStr::from_ptr(info.dli_fname) }
-				.to_string_lossy()
-				.into_owned(),
-		);
+		let lib = PathBuf::from(OsStr::from_bytes(unsafe { CStr::from_ptr(info.dli_fname) }.to_bytes()));
 		if let Some(dir) = lib.canonicalize().ok().as_deref().and_then(Path::parent) {
 			let beside = dir.join("tukzmon-settings");
 			if beside.is_file() {
@@ -680,16 +793,12 @@ fn windows_on(config: &Path) -> Vec<u32> {
 	let (Ok(me), Ok(all)) = (std::fs::metadata("/proc/self"), std::fs::read_dir("/proc")) else {
 		return Vec::new();
 	};
-	all.filter_map(Result::ok)
-		.filter(|e| e.metadata().is_ok_and(|m| m.uid() == me.uid()))
-		.filter_map(|e| e.file_name().to_str()?.parse().ok())
-		.filter(|&pid| edits(pid, config))
-		.collect()
+	all.filter_map(Result::ok).filter(|e| e.metadata().is_ok_and(|m| m.uid() == me.uid())).filter_map(|e| e.file_name().to_str()?.parse().ok()).filter(|&pid| edits(pid, config)).collect()
 }
 
 /// Asks the settings window in process `pid` to come to the front. SIGUSR1
 /// ends a process that doesn't catch it, so a window from an older build is
-/// left alone, and this says false.
+/// left alone, and this returns false.
 fn wake(pid: u32) -> bool {
 	let Ok(id) = c_int::try_from(pid) else {
 		return false;
@@ -715,9 +824,21 @@ fn edits(pid: u32, config: &Path) -> bool {
 		return false;
 	};
 	let mut args = line.split(|&b| b == 0);
-	args.next()
-		.is_some_and(|a| Path::new(OsStr::from_bytes(a)).ends_with("tukzmon-settings"))
-		&& args.skip_while(|&a| a != b"--config").nth(1) == Some(config.as_os_str().as_bytes())
+	args.next().is_some_and(|a| Path::new(OsStr::from_bytes(a)).ends_with("tukzmon-settings")) && args.skip_while(|&a| a != b"--config").nth(1) == Some(config.as_os_str().as_bytes())
+}
+
+/// The panel's own file for the item, `xfce4/panel/<name>-<id>.rc`.
+fn panel_file(plugin: *mut c_void) -> Option<PathBuf> {
+	// SAFETY: plugin is a live XfcePanelPlugin, and the string is ours to free.
+	unsafe {
+		let path = xfce_panel_plugin_save_location(plugin, 1);
+		if path.is_null() {
+			return None;
+		}
+		let owned = PathBuf::from(OsStr::from_bytes(CStr::from_ptr(path).to_bytes()));
+		g_free(path.cast());
+		Some(owned)
+	}
 }
 
 extern "C" fn configure(_plugin: *mut c_void, data: *mut c_void) {
@@ -745,6 +866,11 @@ extern "C" fn free_data(_plugin: *mut c_void, data: *mut c_void) {
 	);
 	// SAFETY: data came from Box::into_raw in realize, and this is its last use.
 	let mut p = unsafe { Box::from_raw(data.cast::<Plugin>()) };
+	// a signal during teardown, such as a leave, mustn't call a handler with the freed item
+	for obj in [p.xpp, p.area].into_iter().filter(|o| !o.is_null()) {
+		// SAFETY: both are live until the panel drops the item, which is after this.
+		unsafe { g_signal_handlers_disconnect_matched(obj, G_SIGNAL_MATCH_DATA, 0, 0, std::ptr::null_mut(), std::ptr::null(), data) };
+	}
 	p.quiet();
 }
 
@@ -754,44 +880,34 @@ impl Plugin {
 		// SAFETY: plugin is a live XfcePanelPlugin.
 		let id = unsafe { xfce_panel_plugin_get_unique_id(plugin) };
 		let config = config::instance_file(&config::config_dir(), id);
-		if let Err(e) = config::start_from(&config, &config::config_file()) {
-			complain(format_args!(
-				"can't start {} from the shared file: {e}",
-				config.display()
-			));
-		}
 		let data = keep::data_dir();
+		let history = keep::history_file(&data, id);
+		// an item the panel dropped without a Remove left its files
+		match panel_file(plugin) {
+			Some(rc) => {
+				if let Err(e) = config::claim(&rc, &config, &history) {
+					complain(format_args!("can't check {}: {e}", rc.display()));
+				}
+			}
+			None => complain(format_args!("no panel file for item {id}")),
+		}
+		if let Err(e) = config::start_from(&config, &config::config_file()) {
+			complain(format_args!("can't start {} from the shared file: {e}", config.display()));
+		}
 		// so the reset mark's folder can be watched from the start
 		if let Err(e) = std::fs::create_dir_all(&data) {
 			complain(format_args!("can't make {}: {e}", data.display()));
 		}
 		let mut unreadable = None;
-		let look = read_look(&config, &mut unreadable);
+		let mut watch = Watch::start();
+		let session = watch.session(Instant::now());
+		let look = read_look(&config, &mut unreadable, session);
 		// a time no file has, so each tick tries again, even once it's gone
 		let config_time = match look {
 			Some(_) => modified(&config),
 			None => Some((SystemTime::UNIX_EPOCH, u64::MAX)),
 		};
-		let mut p = Plugin {
-			xpp: plugin,
-			area: std::ptr::null_mut(),
-			graphs: Graphs::new(look.unwrap_or_default()),
-			timer: 0,
-			frame: 0,
-			config_time,
-			config,
-			settings: None,
-			properties: None,
-			history: keep::history_file(&data, id),
-			reset: keep::ResetWatch::new(&data),
-			watches: Vec::new(),
-			saved_at: Instant::now(),
-			moved_at: Instant::now(),
-			removed: false,
-			trouble: None,
-			unreadable,
-			stopped: None,
-		};
+		let mut p = Plugin { xpp: plugin, area: std::ptr::null_mut(), graphs: Graphs::new(look.unwrap_or_else(|| Look { session, ..Look::default() })), timer: 0, frame: 0, pacer: 0, paced_due: Instant::now(), monitor: None, config_time, config, settings: None, properties: None, history, reset: keep::ResetWatch::new(&data), watches: Vec::new(), saved_at: Instant::now(), moved_at: Instant::now(), removed: false, trouble: None, unreadable, session, watch, locks: lock::Locks::none(), stopped: None };
 		if p.graphs.look().keep {
 			p.load_history();
 		}
@@ -809,50 +925,24 @@ impl Plugin {
 			gtk_container_add(plugin, self.area);
 			// the area has a window of its own, so clicks stop there unless it takes
 			// them and hands right-clicks on to the panel's menu
-			gtk_widget_add_events(
-				self.area,
-				GDK_BUTTON_PRESS_MASK
-					| GDK_BUTTON_RELEASE_MASK
-					| GDK_POINTER_MOTION_MASK
-					| GDK_LEAVE_NOTIFY_MASK,
-			);
+			gtk_widget_add_events(self.area, GDK_BUTTON_PRESS_MASK | GDK_BUTTON_RELEASE_MASK | GDK_POINTER_MOTION_MASK | GDK_LEAVE_NOTIFY_MASK);
 			xfce_panel_plugin_add_action_widget(plugin, self.area);
 			gtk_widget_set_has_tooltip(self.area, 1);
 			connect(self.area, c"draw", draw as *const c_void, data);
-			connect(
-				self.area,
-				c"motion-notify-event",
-				motion as *const c_void,
-				data,
-			);
-			connect(
-				self.area,
-				c"leave-notify-event",
-				leave as *const c_void,
-				data,
-			);
-			connect(
-				self.area,
-				c"query-tooltip",
-				query_tooltip as *const c_void,
-				data,
-			);
+			connect(self.area, c"motion-notify-event", motion as *const c_void, data);
+			connect(self.area, c"leave-notify-event", leave as *const c_void, data);
+			connect(self.area, c"query-tooltip", query_tooltip as *const c_void, data);
 			connect(plugin, c"size-changed", size_changed as *const c_void, data);
 			connect(plugin, c"mode-changed", mode_changed as *const c_void, data);
-			connect(
-				plugin,
-				c"configure-plugin",
-				configure as *const c_void,
-				data,
-			);
+			connect(plugin, c"configure-plugin", configure as *const c_void, data);
 			connect(plugin, c"removed", removed as *const c_void, data);
 			xfce_panel_plugin_menu_show_configure(plugin);
 			// before anything below can panic, so a stopped item's tip shows
 			gtk_widget_show_all(plugin);
-			self.watches = vec![
-				watch(&self.config, changed, data),
-				watch(&mark, changed, data),
-			];
+			let mut watches = watch_settings(&self.config, changed, data);
+			watches.push(watch(&mark, changed, data));
+			self.watches = watches;
+			self.locks = lock::Locks::start(self.area);
 		}
 		let first = self.graphs.tick();
 		self.fit();
@@ -863,12 +953,7 @@ impl Plugin {
 /// # Safety
 ///
 /// `instance` must be a `GObject` and `cb` a function matching the signal.
-unsafe fn connect(
-	instance: *mut c_void,
-	signal: &CStr,
-	cb: *const c_void,
-	data: *mut c_void,
-) -> c_ulong {
+unsafe fn connect(instance: *mut c_void, signal: &CStr, cb: *const c_void, data: *mut c_void) -> c_ulong {
 	// SAFETY: passed through from the caller.
 	unsafe { g_signal_connect_data(instance, signal.as_ptr(), cb, data, std::ptr::null(), 0) }
 }
@@ -876,15 +961,7 @@ unsafe fn connect(
 extern "C" fn realize(plugin: *mut c_void, _data: *mut c_void) {
 	// SAFETY: plugin is the instance this handler was connected to.
 	unsafe {
-		g_signal_handlers_disconnect_matched(
-			plugin,
-			G_SIGNAL_MATCH_FUNC,
-			0,
-			0,
-			std::ptr::null_mut(),
-			realize as *const c_void,
-			std::ptr::null_mut(),
-		);
+		g_signal_handlers_disconnect_matched(plugin, G_SIGNAL_MATCH_FUNC, 0, 0, std::ptr::null_mut(), realize as *const c_void, std::ptr::null_mut());
 	}
 	// a panic here leaves the item empty, with nothing to free
 	let Ok(p) = catch_unwind(|| Plugin::new(plugin)) else {
@@ -897,46 +974,19 @@ extern "C" fn realize(plugin: *mut c_void, _data: *mut c_void) {
 	guarded(data, |_| (), |p| p.start(data));
 }
 
-/// What `XFCE_PANEL_PLUGIN_REGISTER` would make: the panel's wrapper looks
+/// What `XFCE_PANEL_PLUGIN_REGISTER` would make. The panel's wrapper looks
 /// this up by name and calls it to get the plugin object.
 ///
 /// # Safety
 ///
 /// Called by the panel with its own valid strings.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn xfce_panel_module_construct(
-	name: *const c_char,
-	unique_id: c_int,
-	display_name: *const c_char,
-	comment: *const c_char,
-	arguments: *mut *mut c_char,
-	_screen: *mut c_void,
-) -> *mut c_void {
+pub unsafe extern "C" fn xfce_panel_module_construct(name: *const c_char, unique_id: c_int, display_name: *const c_char, comment: *const c_char, arguments: *mut *mut c_char, _screen: *mut c_void) -> *mut c_void {
 	report_panics();
 	// SAFETY: the property list matches XfcePanelPlugin's, ended by NULL.
 	unsafe {
-		let plugin = g_object_new(
-			xfce_panel_plugin_get_type(),
-			c"name".as_ptr(),
-			name,
-			c"unique-id".as_ptr(),
-			unique_id,
-			c"display-name".as_ptr(),
-			display_name,
-			c"comment".as_ptr(),
-			comment,
-			c"arguments".as_ptr(),
-			arguments,
-			std::ptr::null::<c_char>(),
-		);
-		g_signal_connect_data(
-			plugin,
-			c"realize".as_ptr(),
-			realize as *const c_void,
-			std::ptr::null_mut(),
-			std::ptr::null(),
-			G_CONNECT_AFTER,
-		);
+		let plugin = g_object_new(xfce_panel_plugin_get_type(), c"name".as_ptr(), name, c"unique-id".as_ptr(), unique_id, c"display-name".as_ptr(), display_name, c"comment".as_ptr(), comment, c"arguments".as_ptr(), arguments, std::ptr::null::<c_char>());
+		g_signal_connect_data(plugin, c"realize".as_ptr(), realize as *const c_void, std::ptr::null_mut(), std::ptr::null(), G_CONNECT_AFTER);
 		plugin
 	}
 }
@@ -956,34 +1006,14 @@ mod tests {
 	fn plugin(dir: &Path, config: &Path, history: &Path) -> *mut c_void {
 		let look = tukzmon_core::config::Look::default();
 		assert!(look.keep, "free-data saves only when kept");
-		let p = Box::new(super::Plugin {
-			xpp: std::ptr::null_mut(),
-			area: std::ptr::null_mut(),
-			graphs: tukzmon_core::graphs::Graphs::new(look),
-			timer: 0,
-			frame: 0,
-			config: config.to_path_buf(),
-			config_time: None,
-			settings: None,
-			properties: None,
-			history: history.to_path_buf(),
-			reset: keep::ResetWatch::new(dir),
-			watches: Vec::new(),
-			saved_at: Instant::now(),
-			moved_at: Instant::now(),
-			removed: false,
-			trouble: None,
-			unreadable: None,
-			stopped: None,
-		});
+		let p = Box::new(super::Plugin { xpp: std::ptr::null_mut(), area: std::ptr::null_mut(), graphs: tukzmon_core::graphs::Graphs::new(look), timer: 0, frame: 0, pacer: 0, paced_due: Instant::now(), monitor: None, config: config.to_path_buf(), config_time: None, settings: None, properties: None, history: history.to_path_buf(), reset: keep::ResetWatch::new(dir), watches: Vec::new(), saved_at: Instant::now(), moved_at: Instant::now(), removed: false, trouble: None, unreadable: None, session: tukzmon_core::remote::Session::Local, watch: tukzmon_core::remote::Watch::fixed(tukzmon_core::remote::Session::Local), locks: super::lock::Locks::none(), stopped: None });
 		Box::into_raw(p).cast()
 	}
 
 	// Test ID: dekps
 	#[test]
-	fn a_failed_history_save_shows_in_the_tip_until_one_works() {
-		let dir =
-			std::env::temp_dir().join(format!("test_tukzmon_xfce_{}_trouble", std::process::id()));
+	fn history_save_failure_in_tip() {
+		let dir = std::env::temp_dir().join(format!("test_tukzmon_xfce_{}_trouble", std::process::id()));
 		std::fs::create_dir_all(&dir).unwrap();
 		// a file where its folder should be
 		let blocked = dir.join("blocked");
@@ -1001,24 +1031,18 @@ mod tests {
 			let _ = std::fs::remove_file(f);
 		}
 		std::fs::remove_dir(&dir).unwrap();
-		assert!(
-			failed.starts_with("graphs\n\nHistory: can't save ")
-				&& failed.contains(&*blocked.display().to_string()),
-			"{failed}"
-		);
+		assert!(failed.starts_with("graphs\n\nHistory: can't save ") && failed.contains(&*blocked.display().to_string()), "{failed}");
 		assert_eq!(saved, "graphs");
 	}
 
 	// Test ID: dena9
 	#[test]
-	fn an_unreadable_settings_file_keeps_the_look_and_says_why() {
-		let dir = std::env::temp_dir().join(format!(
-			"test_tukzmon_xfce_{}_unreadable",
-			std::process::id()
-		));
+	fn unreadable_file_keeps_look() {
+		let dir = std::env::temp_dir().join(format!("test_tukzmon_xfce_{}_unreadable", std::process::id()));
 		std::fs::create_dir_all(&dir).unwrap();
 		let own = dir.join("own.shcl");
 		std::fs::write(&own, "cpu:\n\tcolors:\n\t\tuser: \"#123456\"\n").unwrap();
+		let at = std::fs::metadata(&own).unwrap().modified().unwrap();
 		let data = plugin(&dir, &own, &dir.join("history"));
 		// SAFETY: from plugin, and freed below.
 		let p = unsafe { &mut *data.cast::<super::Plugin>() };
@@ -1032,39 +1056,34 @@ mod tests {
 		let failed = p.tip("graphs".into());
 		std::fs::remove_dir(&own).unwrap();
 		std::fs::write(&own, "cpu:\n\tcolors:\n\t\tuser: \"#654321\"\n").unwrap();
+		// the first file's time and length, as a fix within one coarse clock tick gives
+		std::fs::File::options().write(true).open(&own).unwrap().set_modified(at).unwrap();
 		p.reload_if_changed();
-		let fixed = (
-			p.graphs.look()[Which::Cpu].colors[2],
-			p.tip("graphs".into()),
-		);
+		let fixed = (p.graphs.look()[Which::Cpu].colors[2], p.tip("graphs".into()));
 		p.removed = true;
 		super::free_data(std::ptr::null_mut(), data);
 		std::fs::remove_file(&own).unwrap();
 		std::fs::remove_dir(&dir).unwrap();
-		// a color, since a new size would reach for the missing widgets
+		// a color, since a new size would call into the missing widgets
 		let (old, new) = (Rgb(0x12, 0x34, 0x56), Rgb(0x65, 0x43, 0x21));
 		assert_eq!((first, kept), (old, old));
-		assert!(
-			failed.starts_with("graphs\n\nSettings: can't read ")
-				&& failed.contains(&*own.display().to_string()),
-			"{failed}"
-		);
+		assert!(failed.starts_with("graphs\n\nSettings: can't read ") && failed.contains(&*own.display().to_string()), "{failed}");
 		assert_eq!(fixed, (new, "graphs".to_string()));
 	}
 
 	// Test ID: dekpt
 	#[test]
-	fn a_panic_in_a_handler_stops_only_that_item() {
-		let dir =
-			std::env::temp_dir().join(format!("test_tukzmon_xfce_{}_stopped", std::process::id()));
+	fn handler_panic_stops_one_item() {
+		let dir = std::env::temp_dir().join(format!("test_tukzmon_xfce_{}_stopped", std::process::id()));
 		std::fs::create_dir_all(&dir).unwrap();
 		let hist = dir.join("history");
 		let data = plugin(&dir, &dir.join("own.shcl"), &hist);
 		let first = super::guarded(data, str::to_owned, |_| panic!("boom\nat two"));
-		// a handler that ran would reach GTK with a null area
+		// a handler that ran would call GTK with a null area
 		let ran = super::guarded(data, |_| false, |_| true);
 		assert_eq!(super::tick(data), 0);
-		super::frame(data);
+		assert_eq!(super::frame(std::ptr::null_mut(), std::ptr::null_mut(), data), 0);
+		assert_eq!(super::paced(data), 0);
 		// a stopped item's history isn't saved
 		super::free_data(std::ptr::null_mut(), data);
 		let saved = hist.exists();
@@ -1075,13 +1094,24 @@ mod tests {
 		assert!(!saved);
 	}
 
+	// Test ID: df3mf
+	#[test]
+	fn draw_rate_without_frame_timings() {
+		use super::{Pacing, pacing};
+		let unasked = || -> c_int { panic!("the clock had the rate") };
+		assert_eq!(pacing(10_000, 123, unasked), Pacing::Frames(100.0));
+		// GTK's own 60 Hz, with nothing presented
+		assert_eq!(pacing(16_667, 0, || 99_990), Pacing::Timer(99.99));
+		assert_eq!(pacing(16_667, 0, || 0), Pacing::Timer(60.0));
+		assert_eq!(pacing(0, 0, || 144_000), Pacing::Timer(144.0));
+	}
+
 	// Test ID: dekpx
 	#[test]
-	fn every_handler_the_panel_calls_catches_a_panic() {
-		let text = include_str!("lib.rs");
-		let code = text.split("#[cfg(test)]\nmod tests").next().unwrap();
+	fn handlers_catch_panics() {
 		let mut seen = Vec::new();
 		let mut bare = Vec::new();
+		let code = [include_str!("lib.rs"), include_str!("lock.rs")].map(|text| text.split("#[cfg(test)]\nmod tests").next().unwrap()).concat();
 		for part in code.split("extern \"C\" fn ").skip(1) {
 			let name = part.split('(').next().unwrap();
 			// only C calls, before anything of ours runs
@@ -1095,76 +1125,46 @@ mod tests {
 			}
 		}
 		assert!(seen.len() >= 13, "only {seen:?}");
-		assert!(
-			bare.is_empty(),
-			"a panic in these aborts the panel: {bare:?}"
-		);
+		assert!(bare.is_empty(), "a panic in these aborts the panel: {bare:?}");
 	}
 
 	// Test ID: deqvc
 	#[test]
-	fn the_tip_is_asked_again_only_after_the_plugin_is_let_go() {
+	fn tip_requery_after_release() {
 		let text = include_str!("lib.rs");
 		let code = text.split("#[cfg(test)]\nmod tests").next().unwrap();
-		let fns: Vec<&str> = code
-			.split("\nfn ")
-			.filter(|f| f.contains("gtk_widget_trigger_tooltip_query("))
-			.map(|f| f.split('(').next().unwrap())
-			.collect();
-		assert_eq!(
-			fns,
-			["requery"],
-			"query-tooltip would borrow the Plugin twice"
-		);
+		let fns: Vec<&str> = code.split("\nfn ").filter(|f| f.contains("gtk_widget_trigger_tooltip_query(")).map(|f| f.split('(').next().unwrap()).collect();
+		assert_eq!(fns, ["requery"], "query-tooltip would borrow the Plugin twice");
 		let calls: Vec<&str> = code.split("requery(").skip(1).collect();
 		assert!(calls.len() >= 3, "{}", calls.len());
 		for call in calls {
-			assert!(
-				call.starts_with("guarded(") || call.starts_with("area: "),
-				"requery inside a borrow: {}",
-				&call[..40.min(call.len())]
-			);
+			assert!(call.starts_with("guarded(") || call.starts_with("area: "), "requery inside a borrow: {}", &call[..40.min(call.len())]);
 		}
 	}
 
 	// Test ID: dekpv
 	#[test]
-	fn the_release_build_unwinds_so_a_panic_can_be_caught() {
-		let toml =
-			std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../Cargo.toml"))
-				.unwrap();
-		let release = toml
-			.split("\n[")
-			.find(|s| s.starts_with("profile.release]"))
-			.unwrap();
-		let panic: Vec<&str> = release
-			.lines()
-			.filter(|l| l.trim_start().starts_with("panic"))
-			.collect();
+	fn release_build_unwinds() {
+		let toml = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../Cargo.toml")).unwrap();
+		let release = toml.split("\n[").find(|s| s.starts_with("profile.release]")).unwrap();
+		let panic: Vec<&str> = release.lines().filter(|l| l.trim_start().starts_with("panic")).collect();
 		assert_eq!(panic, ["panic = \"unwind\""]);
 	}
 
 	// Test ID: dejae
 	#[test]
 	#[cfg_attr(miri, ignore = "GIO is C")]
-	fn a_reset_mark_written_calls_back_at_once() {
+	fn reset_mark_calls_back() {
 		static HITS: AtomicUsize = AtomicUsize::new(0);
-		unsafe extern "C" fn hit(
-			_: *mut c_void,
-			_: *mut c_void,
-			_: *mut c_void,
-			_: c_int,
-			_: *mut c_void,
-		) {
+		unsafe extern "C" fn hit(_: *mut c_void, _: *mut c_void, _: *mut c_void, _: c_int, _: *mut c_void) {
 			HITS.fetch_add(1, Ordering::SeqCst);
 		}
-		let dir =
-			std::env::temp_dir().join(format!("test_tukzmon_xfce_{}_watch", std::process::id()));
+		let dir = std::env::temp_dir().join(format!("test_tukzmon_xfce_{}_watch", std::process::id()));
 		std::fs::create_dir_all(&dir).unwrap();
 		// SAFETY: hit takes no data.
 		let w = unsafe { super::watch(&keep::reset_mark(&dir), hit, std::ptr::null_mut()) };
 		assert!(!w.is_null());
-		keep::reset(&dir, false).unwrap();
+		keep::reset(&dir, |_| false).unwrap();
 		let t0 = Instant::now();
 		while HITS.load(Ordering::SeqCst) == 0 && t0.elapsed() < Duration::from_secs(5) {
 			// SAFETY: the default context, which only this test runs.
@@ -1180,12 +1180,54 @@ mod tests {
 		assert!(took < Duration::from_millis(500), "{took:?}");
 	}
 
+	// Test ID: df38m
+	#[test]
+	#[cfg_attr(miri, ignore = "GIO is C")]
+	fn linked_save_calls_back() {
+		static HITS: AtomicUsize = AtomicUsize::new(0);
+		unsafe extern "C" fn hit(_: *mut c_void, _: *mut c_void, _: *mut c_void, _: c_int, _: *mut c_void) {
+			HITS.fetch_add(1, Ordering::SeqCst);
+		}
+		let dir = std::env::temp_dir().join(format!("test_tukzmon_xfce_{}_link", std::process::id()));
+		let (item, real) = (dir.join("item"), dir.join("real"));
+		std::fs::create_dir_all(&item).unwrap();
+		std::fs::create_dir_all(&real).unwrap();
+		let (own, end) = (item.join("plugin-1.shcl"), real.join("plugin-1.shcl"));
+		std::fs::write(&end, "graphs = cpu\n").unwrap();
+		// relative, as stow makes them
+		std::os::unix::fs::symlink("../real/plugin-1.shcl", &own).unwrap();
+		// SAFETY: hit takes no data.
+		let ws = unsafe { super::watch_settings(&own, hit, std::ptr::null_mut()) };
+		assert!(ws.iter().all(|w| !w.is_null()));
+		// as Apply saves: a new file renamed over the one the link ends at
+		let tmp = real.join("plugin-1.shcl.tmp");
+		std::fs::write(&tmp, "graphs = mem\n").unwrap();
+		std::fs::rename(&tmp, &end).unwrap();
+		let t0 = Instant::now();
+		while HITS.load(Ordering::SeqCst) == 0 && t0.elapsed() < Duration::from_secs(5) {
+			// SAFETY: the default context, which only these tests run.
+			unsafe { super::sys::g_main_context_iteration(std::ptr::null_mut(), 0) };
+			std::thread::sleep(Duration::from_millis(2));
+		}
+		let took = t0.elapsed();
+		for w in ws {
+			// SAFETY: from watch_settings, and not used again.
+			unsafe { super::unwatch(w) };
+		}
+		std::fs::remove_file(&own).unwrap();
+		std::fs::remove_file(&end).unwrap();
+		std::fs::remove_dir(&item).unwrap();
+		std::fs::remove_dir(&real).unwrap();
+		std::fs::remove_dir(&dir).unwrap();
+		assert!(HITS.load(Ordering::SeqCst) > 0, "no call in {took:?}");
+		assert!(took < Duration::from_millis(500), "{took:?}");
+	}
+
 	// Test ID: dekmw
 	#[test]
-	fn a_removed_item_takes_its_files_and_free_data_saves_nothing() {
+	fn remove_takes_files() {
 		use tukzmon_core::config;
-		let dir =
-			std::env::temp_dir().join(format!("test_tukzmon_xfce_{}_removed", std::process::id()));
+		let dir = std::env::temp_dir().join(format!("test_tukzmon_xfce_{}_removed", std::process::id()));
 		std::fs::create_dir_all(&dir).unwrap();
 		let shared = dir.join("tukzmon.shcl");
 		std::fs::write(&shared, "shared\n").unwrap();
@@ -1210,12 +1252,32 @@ mod tests {
 		assert_eq!(fresh, "shared\n");
 	}
 
+	// Test ID: df36d
+	#[test]
+	fn remove_takes_mark() {
+		use tukzmon_core::config;
+		let dir = std::env::temp_dir().join(format!("test_tukzmon_xfce_{}_mark", std::process::id()));
+		std::fs::create_dir_all(&dir).unwrap();
+		let own = config::instance_file(&dir, 9);
+		let hist = keep::history_file(&dir, 9);
+		config::claim(&dir.join("tukzmon-9.rc"), &own, &hist).unwrap();
+		let mark = config::mark_of(&own);
+		let made = mark.exists();
+		let data = plugin(&dir, &own, &hist);
+		super::removed(std::ptr::null_mut(), data);
+		super::free_data(std::ptr::null_mut(), data);
+		let left = mark.exists();
+		std::fs::remove_file(dir.join("tukzmon-9.rc")).unwrap();
+		let _ = std::fs::remove_file(&mark);
+		std::fs::remove_dir(&dir).unwrap();
+		assert!(made);
+		assert!(!left, "mark left behind");
+	}
+
 	/// Reaps the Plugin's settings window until it's gone, for up to 5 s.
 	fn reap_until_gone(p: &mut super::Plugin) {
 		let t0 = Instant::now();
-		while matches!(p.settings, Some(super::SettingsWindow::Ours(_)))
-			&& t0.elapsed() < Duration::from_secs(5)
-		{
+		while matches!(p.settings, Some(super::SettingsWindow::Ours(_))) && t0.elapsed() < Duration::from_secs(5) {
 			p.reap_settings();
 			std::thread::sleep(Duration::from_millis(10));
 		}
@@ -1223,9 +1285,8 @@ mod tests {
 
 	// Test ID: der60
 	#[test]
-	fn properties_that_cant_start_or_quits_says_so_in_the_tip() {
-		let dir =
-			std::env::temp_dir().join(format!("test_tukzmon_xfce_{}_props", std::process::id()));
+	fn properties_failure_in_tip() {
+		let dir = std::env::temp_dir().join(format!("test_tukzmon_xfce_{}_props", std::process::id()));
 		std::fs::create_dir_all(&dir).unwrap();
 		let data = plugin(&dir, &dir.join("own.shcl"), &dir.join("history"));
 		// SAFETY: from plugin, and freed below.
@@ -1241,34 +1302,21 @@ mod tests {
 		super::free_data(std::ptr::null_mut(), data);
 		let _ = std::fs::remove_file(dir.join("history"));
 		std::fs::remove_dir(&dir).unwrap();
-		assert!(
-			missing.starts_with("graphs\n\nProperties: can't start ")
-				&& missing.contains("no-such-program"),
-			"{missing}"
-		);
-		assert_eq!(
-			quit,
-			"graphs\n\nProperties: the settings window quit with exit status: 1"
-		);
+		assert!(missing.starts_with("graphs\n\nProperties: can't start ") && missing.contains("no-such-program"), "{missing}");
+		assert_eq!(quit, "graphs\n\nProperties: the settings window quit with exit status: 1");
 		assert_eq!(fine, "graphs");
 	}
 
 	// Test ID: der61
 	#[test]
-	fn a_window_from_before_a_panel_restart_is_found_and_closed_at_remove() {
+	fn stale_window_closed_at_remove() {
 		use std::os::unix::process::CommandExt as _;
-		let dir =
-			std::env::temp_dir().join(format!("test_tukzmon_xfce_{}_stray", std::process::id()));
+		let dir = std::env::temp_dir().join(format!("test_tukzmon_xfce_{}_stray", std::process::id()));
 		std::fs::create_dir_all(&dir).unwrap();
 		let own = dir.join("own.shcl");
 		let hist = dir.join("history");
 		// what an earlier panel's Properties left running
-		let mut stray = std::process::Command::new("sh")
-			.arg0("/somewhere/tukzmon-settings")
-			.args(["-c", "sleep 30; :", "sh", "--config"])
-			.arg(&own)
-			.spawn()
-			.unwrap();
+		let mut stray = std::process::Command::new("sh").arg0("/somewhere/tukzmon-settings").args(["-c", "sleep 30; :", "sh", "--config"]).arg(&own).spawn().unwrap();
 		let data = plugin(&dir, &own, &hist);
 		// SAFETY: from plugin, and freed below.
 		let p = unsafe { &mut *data.cast::<super::Plugin>() };
@@ -1302,27 +1350,16 @@ mod tests {
 
 	// Test ID: des4c
 	#[test]
-	fn properties_brings_an_open_window_forward_and_leaves_an_older_one() {
+	fn properties_raises_open_window() {
 		use std::os::unix::process::CommandExt as _;
-		let dir =
-			std::env::temp_dir().join(format!("test_tukzmon_xfce_{}_wake", std::process::id()));
+		let dir = std::env::temp_dir().join(format!("test_tukzmon_xfce_{}_wake", std::process::id()));
 		std::fs::create_dir_all(&dir).unwrap();
 		let own = dir.join("own.shcl");
 		let hist = dir.join("history");
 		let woke = dir.join("own.shcl.woke");
-		let window = |script: &str, config: &Path| {
-			std::process::Command::new("sh")
-				.arg0("/somewhere/tukzmon-settings")
-				.args(["-c", script, "sh", "--config"])
-				.arg(config)
-				.spawn()
-				.unwrap()
-		};
+		let window = |script: &str, config: &Path| std::process::Command::new("sh").arg0("/somewhere/tukzmon-settings").args(["-c", script, "sh", "--config"]).arg(config).spawn().unwrap();
 		// a window that listens, and one from a build that doesn't
-		let mut new = window(
-			"trap 'echo woke >> \"$2.woke\"' USR1; while :; do sleep 0.02; done",
-			&own,
-		);
+		let mut new = window("trap 'echo woke >> \"$2.woke\"' USR1; while :; do sleep 0.02; done", &own);
 		let mut old = window("sleep 30; :", &dir.join("old.shcl"));
 		let t0 = Instant::now();
 		while !super::catches_wake(new.id()) && t0.elapsed() < Duration::from_secs(5) {
@@ -1363,38 +1400,30 @@ mod tests {
 
 	// Test ID: defyn
 	#[test]
-	fn nothing_the_panel_loads_can_panic_on_a_failed_print() {
+	fn loads_survive_failed_print() {
 		let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
 		let macros = ["print", "println", "eprint", "eprintln", "dbg"].map(|m| format!("{m}!("));
 		let mut seen = 0;
 		let mut hits = Vec::new();
-		for dir in ["xfce/src", "core/src", "knobs/src"] {
+		// rerun_on_head is only called by build scripts, where stdout is how cargo is told things
+		let build_only = |path: &Path, line: &str| path.ends_with("toolkit/src/buildnum.rs") && line.trim_start().starts_with("println!(\"cargo:");
+		for dir in ["xfce/src", "core/src", "knobs/src", "toolkit/src"] {
 			for entry in std::fs::read_dir(root.join(dir)).unwrap() {
 				let path = entry.unwrap().path();
 				if path.extension().is_none_or(|e| e != "rs") || path.ends_with("tests.rs") {
 					continue;
 				}
 				let text = std::fs::read_to_string(&path).unwrap();
-				let code = text
-					.split("#[cfg(test)]\nmod tests")
-					.next()
-					.unwrap_or_default();
+				let code = text.split("#[cfg(test)]\nmod tests").next().unwrap_or_default();
 				seen += 1;
 				for (n, line) in code.lines().enumerate() {
-					if macros.iter().any(|m| {
-						line.match_indices(m.as_str()).any(|(i, _)| {
-							!line[..i].ends_with(|c: char| c.is_alphanumeric() || c == '_')
-						})
-					}) {
+					if !build_only(&path, line) && macros.iter().any(|m| line.match_indices(m.as_str()).any(|(i, _)| !line[..i].ends_with(|c: char| c.is_alphanumeric() || c == '_'))) {
 						hits.push(format!("{}:{}", path.display(), n + 1));
 					}
 				}
 			}
 		}
 		assert!(seen > 10, "only {seen} files read");
-		assert!(
-			hits.is_empty(),
-			"print macros panic on a failed write: {hits:?}"
-		);
+		assert!(hits.is_empty(), "print macros panic on a failed write: {hits:?}");
 	}
 }

@@ -1,36 +1,43 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright © 2026 t00mietum (CryptogID: ปʬϝღถɔ4რఠΔթะ9ƾǝu)
 
-//! tukzmon-settings: the settings window, a program of its own so every panel
-//! and platform can share it.
+//! The settings window. It's a program of its own so every panel and platform
+//! can share it.
 
-// missing_docs alone checks nothing in a program, so the clippy lint looks at
-// what the crate can see (clippy.toml)
+// missing_docs checks nothing in a binary crate, so the clippy lint does
+// (clippy.toml)
 #![warn(missing_docs, clippy::missing_docs_in_private_items)]
 
 use std::ffi::OsString;
-use std::fmt::Write as _;
-use std::io::{self, ErrorKind, Write as _};
+use std::io;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+// Without Qt these keep their tests but lose the window that calls them. The qt build still catches real dead code.
 #[cfg(feature = "qt")]
 mod bridge;
+#[cfg_attr(not(feature = "qt"), allow(dead_code, reason = "most of it is for the Qt window"))]
 mod dialog;
+#[cfg_attr(not(feature = "qt"), allow(dead_code, reason = "only the Qt window rolls colors"))]
 mod dice;
 #[cfg(feature = "qt")]
 mod live;
+#[cfg_attr(not(feature = "qt"), allow(dead_code, reason = "only the Qt window has a picker"))]
 mod pick;
+#[cfg_attr(not(feature = "qt"), allow(dead_code, reason = "only the Qt window keeps its place"))]
+mod reopen;
+#[cfg_attr(not(feature = "qt"), allow(dead_code, reason = "only the Qt window searches"))]
+mod search;
 
 /// For `--help`.
 const USAGE: &str = "Usage: tukzmon-settings [--config FILE]
 
 Opens the settings window for tukzmon's graphs.
 
-  --config FILE    Settings file to edit. A panel item passes its own. Default:
-                   ~/.config/tukzmon/tukzmon.shcl, what a new item starts from.
-  --snapshot PNG   Save a picture of each tab and the color picker, and quit, for
-                   checking the layout.
+  --config FILE    Settings file to edit. A panel item passes its own. The
+                   default is ~/.config/tukzmon/tukzmon.shcl, which a new item
+                   starts from.
+  --snapshot PNG   Save a picture of each tab and the color picker, then quit.
   -h, --help       Show this and quit.
   --version        Show the version and quit.";
 
@@ -57,10 +64,7 @@ fn asked(args: impl IntoIterator<Item = OsString>) -> Result<Asked, String> {
 	let mut args = args.into_iter();
 	while let Some(a) = args.next() {
 		let Some(a) = a.to_str() else {
-			return Err(format!(
-				"Unknown option: {}\n\n{USAGE}",
-				a.to_string_lossy()
-			));
+			return Err(format!("Unknown option: {}\n\n{USAGE}", a.to_string_lossy()));
 		};
 		match a {
 			"--config" | "--snapshot" => {
@@ -68,12 +72,7 @@ fn asked(args: impl IntoIterator<Item = OsString>) -> Result<Asked, String> {
 					return Err(format!("{a} needs a value.\n\n{USAGE}"));
 				};
 				// shcl writes only to a path that's text
-				let v = v.into_string().map_err(|v| {
-					format!(
-						"{a}: {} isn't UTF-8, so it can't be used.",
-						v.to_string_lossy()
-					)
-				})?;
+				let v = v.into_string().map_err(|v| format!("{a}: {} isn't UTF-8, so it can't be used.", v.to_string_lossy()))?;
 				if a == "--config" {
 					config = Some(PathBuf::from(v));
 				} else {
@@ -93,10 +92,7 @@ fn main() -> ExitCode {
 		Ok(Asked::Open { config, snapshot }) => (config, snapshot),
 		Ok(Asked::Help) => return print_text(&mut io::stdout().lock(), USAGE),
 		Ok(Asked::Version) => {
-			return print_text(
-				&mut io::stdout().lock(),
-				&format!("{}\n{COPYRIGHT}", version()),
-			);
+			return print_text(&mut io::stdout().lock(), &format!("{}\n{COPYRIGHT}", version()));
 		}
 		Err(e) => {
 			complain(&e);
@@ -105,7 +101,16 @@ fn main() -> ExitCode {
 	};
 	let path = config.unwrap_or_else(tukzmon_core::config::config_file);
 	match dialog::Dialog::open(path) {
-		Ok(mut d) => run(&mut d, &snapshot),
+		Ok(mut d) => {
+			d.watch_session(tukzmon_core::remote::Watch::start());
+			// pictures always start at the top
+			if snapshot.is_empty()
+				&& let Some(place) = reopen::default_file()
+			{
+				d.keep_place_in(place);
+			}
+			run(&mut d, &snapshot)
+		}
 		Err(e) => {
 			complain(&format!("tukzmon-settings: {e}"));
 			// A panel starts the window with stderr out of sight.
@@ -117,13 +122,12 @@ fn main() -> ExitCode {
 	}
 }
 
-/// Writes a line to stdout without println!, which panics (and aborts in a
-/// release build) when the write fails. A closed pipe quits quietly, as `head`
-/// expects, and any other failure gets one line on stderr and a failure code.
+/// Writes a line to stdout. println! panics on a failed write, which aborts a
+/// release build. A closed pipe quits quietly, as `head` expects.
 fn print_text(out: &mut impl io::Write, text: &str) -> ExitCode {
-	match writeln!(out, "{text}").and_then(|()| out.flush()) {
+	match toolkit::out::write_text(out, &format!("{text}\n")) {
 		Ok(()) => ExitCode::SUCCESS,
-		Err(e) if e.kind() == ErrorKind::BrokenPipe => ExitCode::SUCCESS,
+		Err(e) if toolkit::out::is_broken_pipe(&e) => ExitCode::SUCCESS,
 		Err(e) => {
 			complain(&format!("tukzmon-settings: can't write the output: {e}"));
 			ExitCode::FAILURE
@@ -132,9 +136,9 @@ fn print_text(out: &mut impl io::Write, text: &str) -> ExitCode {
 }
 
 /// A line on stderr. eprintln! panics on a failed write too, and a closed
-/// stderr is no reason to hide the exit code.
+/// stderr shouldn't hide the exit code.
 fn complain(text: &str) {
-	let _ = writeln!(io::stderr().lock(), "{text}");
+	toolkit::errln!("{text}");
 }
 
 /// For `--version`.
@@ -142,58 +146,14 @@ const COPYRIGHT: &str = "Copyright © 2026 t00mietum (CryptogID: ปʬϝღถɔ
 
 /// This build's `version_line`.
 fn version() -> String {
-	version_line(
-		env!("TUKZMON_BUILT_MIN").parse().unwrap_or(0),
-		env!("TUKZMON_RELEASE") == "1",
-	)
+	version_line(env!("TUKZMON_BUILT_MIN").parse().unwrap_or(0), env!("TUKZMON_RELEASE") == "1")
 }
 
-/// "tukzmon-settings v0.1.0 build decp8 (2026-10-24)". The build number is
-/// minutes since 2000 in Crockford base 32, and a dev build adds the day in
-/// the local time zone of whoever asks.
+/// Such as "tukzmon-settings v0.1.0 build decp8 (2026-10-24)". The build number
+/// is minutes since 2000 in Crockford base 32, and a dev build adds the day in
+/// the local time zone.
 fn version_line(minutes: u64, release: bool) -> String {
-	const DIGITS: &[u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz";
-	let mut build = Vec::new();
-	let mut n = minutes;
-	loop {
-		build.push(DIGITS[(n % 32) as usize]);
-		n /= 32;
-		if n == 0 {
-			break;
-		}
-	}
-	build.reverse();
-	let mut line = format!(
-		"tukzmon-settings v{} build {}",
-		env!("CARGO_PKG_VERSION"),
-		String::from_utf8_lossy(&build)
-	);
-	let day = i64::try_from(minutes)
-		.ok()
-		.and_then(|m| local_date(946_684_800 + m * 60));
-	if let (false, Some(d)) = (release, day) {
-		let _ = write!(line, " ({d})");
-	}
-	line
-}
-
-/// A Unix time's day, as YYYY-MM-DD in the local time zone.
-fn local_date(secs: i64) -> Option<String> {
-	let t = libc::time_t::try_from(secs).ok()?;
-	// SAFETY: localtime_r only writes the tm we hand it.
-	let tm = unsafe {
-		let mut tm: libc::tm = std::mem::zeroed();
-		if libc::localtime_r(&raw const t, &raw mut tm).is_null() {
-			return None;
-		}
-		tm
-	};
-	Some(format!(
-		"{:04}-{:02}-{:02}",
-		tm.tm_year + 1900,
-		tm.tm_mon + 1,
-		tm.tm_mday
-	))
+	toolkit::version::version_line("tukzmon-settings", env!("CARGO_PKG_VERSION"), &toolkit::buildnum::crockford32(minutes), Some(toolkit::buildnum::minutes_to_unix(minutes)), release)
 }
 
 /// Shows the window, or saves pictures of it to `snapshot`.
@@ -208,7 +168,7 @@ fn say_unreadable(text: &str) {
 	bridge::say_unreadable(text);
 }
 
-/// No Qt, no box. main says it on stderr too.
+/// Without Qt there's no box, and main prints the error on stderr anyway.
 #[cfg(not(feature = "qt"))]
 fn say_unreadable(_text: &str) {}
 
@@ -219,25 +179,28 @@ fn run(_d: &mut dialog::Dialog, _snapshot: &str) -> ExitCode {
 	ExitCode::FAILURE
 }
 
+/// A path under this test run's own folder, which is removed at exit when
+/// every test passed and kept when one failed.
+#[cfg(test)]
+pub(crate) fn test_dir(name: &str) -> std::path::PathBuf {
+	toolkit::testdir::run_dir(&toolkit::testdir::host_temp_base("tukzmon"), "tukzmon").join(name)
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use std::io::ErrorKind;
 
 	// Test ID: dednz
 	#[test]
-	fn the_version_line_has_the_build_and_a_dev_build_its_day() {
+	fn version_line_build_id() {
 		let v = env!("CARGO_PKG_VERSION");
 		// 2026-10-24 22:00 UTC, the 24th or 25th in every time zone.
 		let line = version_line(14_103_240, false);
-		let day = line
-			.strip_prefix(&format!("tukzmon-settings v{v} build decp8"))
-			.unwrap_or_else(|| panic!("{line}"));
+		let day = line.strip_prefix(&format!("tukzmon-settings v{v} build decp8")).unwrap_or_else(|| panic!("{line}"));
 		assert!([" (2026-10-24)", " (2026-10-25)"].contains(&day), "{line}");
-		assert_eq!(day, format!(" ({})", local_date(1_792_879_200).unwrap()));
-		assert_eq!(
-			version_line(14_103_240, true),
-			format!("tukzmon-settings v{v} build decp8")
-		);
+		assert_eq!(day, format!(" ({})", toolkit::time::local_date(1_792_879_200)));
+		assert_eq!(version_line(14_103_240, true), format!("tukzmon-settings v{v} build decp8"));
 		assert!(version_line(0, true).ends_with(" build 0"));
 		assert!(version().starts_with(&format!("tukzmon-settings v{v} build ")));
 	}
@@ -245,7 +208,7 @@ mod tests {
 	// Test ID: deqw0
 	#[cfg(unix)]
 	#[test]
-	fn a_path_that_isnt_utf8_is_a_message_not_a_panic() {
+	fn non_utf8_path_message() {
 		use std::os::unix::ffi::OsStringExt as _;
 		let args = |a: &[&[u8]]| asked(a.iter().map(|b| OsString::from_vec(b.to_vec())));
 		let bad: &[u8] = b"/tmp/x\xff.shcl";
@@ -254,13 +217,7 @@ mod tests {
 		assert!(args(&[b"--snapshot", bad]).is_err());
 		assert!(args(&[bad]).unwrap_err().starts_with("Unknown option: "));
 		assert!(args(&[b"--config"]).is_err());
-		assert_eq!(
-			args(&[b"--config", b"/tmp/x.shcl"]),
-			Ok(Asked::Open {
-				config: Some(PathBuf::from("/tmp/x.shcl")),
-				snapshot: String::new()
-			})
-		);
+		assert_eq!(args(&[b"--config", b"/tmp/x.shcl"]), Ok(Asked::Open { config: Some(PathBuf::from("/tmp/x.shcl")), snapshot: String::new() }));
 		assert_eq!(args(&[b"--version", bad]), Ok(Asked::Version));
 	}
 
@@ -277,7 +234,7 @@ mod tests {
 
 	// Test ID: defks
 	#[test]
-	fn a_failed_write_of_the_output_is_no_panic() {
+	fn output_write_failure_no_panic() {
 		let ok = |c: ExitCode| format!("{c:?}") == format!("{:?}", ExitCode::SUCCESS);
 		let mut out = Vec::new();
 		assert!(ok(print_text(&mut out, "x")));

@@ -6,7 +6,7 @@
 <!-- TOC ignore:true -->
 # UX style guide
 
-Rules for the settings window, taken from how it already behaves and adjusted where it didn't agree with itself. The window is built from `core/src/settings.shcl` and `settings/src/qt.cpp`. When the window and this guide disagree, one of them is a bug. Where the window doesn't follow a rule yet, the [backlog](backlog.md) has an item. Layout and behavior are described in [design.md](design.md).
+These are the rules for the settings window. They were taken from how it already behaves, and adjusted where it didn't agree with itself. The window is built from `core/src/settings.shcl` and `settings/src/qt.cpp`. When the window and this guide disagree, one of them is a bug. Where the window doesn't follow a rule yet, the [backlog](backlog.md) has an item. Layout and behavior are described in [design.md](design.md).
 
 <!-- TOC ignore:true -->
 ## Table of contents
@@ -35,9 +35,9 @@ Rules for the settings window, taken from how it already behaves and adjusted wh
 	- Each tab has one kind of setting. General has what every graph shares, Graphs has the list of graphs, and Themes has the looks.
 	- Tab names are one word.
 
-- The page and the tab list are a shade darker than the rest of the window. Whatever stays put while a page scrolls is the lighter shade, so that way the page reads as set in, and no rule is drawn between the two. The lighter shade includes the theme Name row with its buttons over the sub-tabs, and the bottom strip.
+- The page and the tab list are a shade darker than the rest of the window. Whatever stays put while a page scrolls is the lighter shade, so that way the page reads as set in, and no rule is drawn between them. The lighter shade includes the theme Name row with its buttons over the sub-tabs, and the bottom strip.
 
-- A page scrolls instead of growing. The window is as tall as its tallest tab needs, but never taller than the screen.
+- A page scrolls instead of growing. The window is as tall as its tallest tab needs, leaving out Colors, but never taller than the screen.
 
 - Settings take effect at Apply or OK. An action such as Reset history takes effect when it's pressed, and Cancel doesn't undo it.
 
@@ -59,14 +59,17 @@ Rules for the settings window, taken from how it already behaves and adjusted wh
 
 - A row that only matters while a switch is on goes under that switch, and it's indented 16 px per level.
 	- The switch comes first.
-	- A switch with one short row may have it to its right, on the same line, through `same_line: true`, such as Max age in days beside Keep across restarts.
-	- While the switch is off, its rows are greyed. Their revert arrows stay live.
+	- A short row that belongs with the row above it may go to that row's right, on the same line, through `same_line: true`, such as Hours and Minutes beside Days.
+		- The line's name goes in the label column through `line_label`, such as "Max age in", and each row's own label is a capitalized word next to its box, such as Days, Hours, and Minutes.
+	- While the switch is off, its rows are grayed. Their revert arrows stay live.
 
-- A row that only makes sense in one mode, such as the Gradient colors, is hidden rather than greyed while another mode is picked.
+- A row that only makes sense in one mode, such as the Gradient colors, is hidden rather than grayed while another mode is picked.
 
 ## Rows
 
 - A row is a label, a control, and a revert arrow, left to right.
+	- A control that doesn't span the width, such as a checkbox, dropdown, number box, or color, has its arrow right after it rather than at the right edge. A slider or text box keeps the arrow at the right edge.
+	- On a line of several boxes, each box has its own arrow right after it.
 
 - The labels in a group line up. All number boxes share one width, so sliders end in one column.
 
@@ -96,7 +99,7 @@ Rules for the settings window, taken from how it already behaves and adjusted wh
 
 - Graph names are CPU, Memory, GPU, GPU memory, Network, Swap, Zswap, Load, Disk, Temperature, Battery, Processes, and tukzmon. A per-graph row is the graph name and then the setting, such as "Memory width %".
 
-- Say "graph" in any text that people see.
+- Call a graph a "graph" in any text that people see, rather than another word for it.
 
 - Units follow the thing they measure, in short form, such as px, ms, and %. A unit that is a plain word follows "in", as "Max age in days".
 	- A General row that each graph can take a share of says "default" after the unit, such as "Width px default" and "Sample ms default". Scale default follows the same rule, under both Time axis and Vertical axis.
@@ -136,18 +139,18 @@ Rules for the settings window, taken from how it already behaves and adjusted wh
 
 ## Buttons
 
-- A button's text is in sentence case, one or two words.
+- A button's text is in sentence case, and 1 or 2 words long.
 
 - A button ends in "..." when it asks for more before it acts, such as Save as... and Rename.... A button that only asks for a confirmation, like Delete, doesn't get one.
 
 - Every button with text is at least 12 px from its text to the frame across and 8 px over and under, so all buttons are one height.
 
-- The bottom strip has Reset history on the left, under the pages. Cancel, Apply, and OK are on the right, with Cancel set a little apart from the other two.
+- The bottom strip has Reset history on the left, under the pages. Cancel, Apply, and OK are on the right, with Cancel set a little apart from the other 2.
 
 - OK saves and closes. Apply saves and stays. Cancel discards and closes.
-	- Enter is OK and Esc is Cancel, even from inside a field.
+	- Enter is OK and Esc is Cancel, even from inside a field. The exception is the search box, where the first Esc empties it.
 	- Apply turns on as soon as a box is typed in.
-	- Apply has the accelerator Alt+A. The other two don't have one.
+	- The buttons have the accelerators Alt+C for Cancel, Alt+A for Apply, and Alt+O for OK. No other control in the window uses them.
 
 - A button has a tip that says what it does in one sentence.
 
@@ -165,13 +168,15 @@ Rules for the settings window, taken from how it already behaves and adjusted wh
 
 - Tab goes through the controls in the order they're drawn, including after a graph or a section is moved.
 
-- Ctrl+Tab and Ctrl+Shift+Tab, and Ctrl+PgDn and Ctrl+PgUp, step through the pages. Themes itself isn't a stop, since it only shows Colors.
+- Ctrl+Tab and Ctrl+Shift+Tab, and Ctrl+PgDn and Ctrl+PgUp, step through the pages. Themes itself isn't a stop, since it only shows one of its sub-tabs.
 
 - In the graph list, Up and Down on a graph's grip move it.
 
+- Ctrl+F goes to the search box with its text selected. In the box, Up and Down move through the results, and Enter opens the one picked. Esc empties the box, and only an Esc in an empty box cancels.
+
 ## Wording
 
-- Text is ASCII. The ellipsis is three dots.
+- Text is ASCII. The ellipsis is 3 dots.
 
 - Text uses contractions where a person would use them, digits for numbers, and the Oxford comma.
 

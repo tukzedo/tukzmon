@@ -3,8 +3,8 @@
 
 // The settings window in Qt Widgets. Rows come from settings.shcl through the
 // Rust side, and every change goes back there, so this file only lays out
-// controls and copies state onto them. Same model as SilkTerm's dialog: tabs
-// down the left, a revert arrow per row, and Cancel, Apply, OK.
+// controls and copies state onto them. It follows SilkTerm's dialog, with tabs
+// down the left, a revert arrow per row, and Cancel, Apply, and OK.
 
 #include "tukzmon-settings/src/qt.h"
 #include "tukzmon-settings/src/bridge.rs.h"
@@ -17,6 +17,7 @@
 #include <QComboBox>
 #include <QCursor>
 #include <QDialog>
+#include <QDebug>
 #include <QDoubleSpinBox>
 #include <QElapsedTimer>
 #include <QFormLayout>
@@ -34,6 +35,8 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPixmap>
+#include <QPixmapCache>
+#include <QPointer>
 #include <QProxyStyle>
 #include <QPushButton>
 #include <QRadioButton>
@@ -49,6 +52,8 @@
 #include <QStyle>
 #include <QStyleOptionButton>
 #include <QStyleOptionSlider>
+#include <QStyleOptionSpinBox>
+#include <QStyledItemDelegate>
 #include <QTimer>
 #include <QToolButton>
 #include <QToolTip>
@@ -57,6 +62,7 @@
 
 #include <dlfcn.h>
 #include <fcntl.h>
+#include <malloc.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -66,6 +72,7 @@
 #include <climits>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <functional>
 #include <initializer_list>
@@ -76,6 +83,14 @@
 #include <utility>
 #include <memory>
 #include <vector>
+
+// QEvent's friend, as QtTest and QtWebEngine use it, so a test hook's wheel counts as the user's. Qt gives the focus on a wheel only for those.
+QT_BEGIN_NAMESPACE
+class QSpontaneKeyEvent {
+public:
+	static void setSpontaneous(QEvent *e) { e->setSpontaneous(); }
+};
+QT_END_NAMESPACE
 
 namespace tukzmon {
 namespace {
@@ -99,11 +114,10 @@ void softenSelection(QWidget *w) {
 	w->setPalette(pal);
 }
 
-// The parts set in, the pages that scroll and the tab list, sit darker than the
-// rest of the window, so a page reads apart from what stays put. The two shades
-// span the step from the theme's window color 1/16 of the way to its text
-// color, with the inset parts at the darker end and the rest 3/4 of the way to
-// the lighter. So a dark theme keeps its own window color for the inset parts.
+// The scrolling pages and the tab list are a shade darker than the rest, so a
+// page stands apart from what stays put. Both shades are within 1/16 of the way
+// from the window color to the text color, so a dark theme keeps its own window
+// color for the inset parts.
 QColor shadeOf(const QColor &back, const QColor &ink, bool inset) {
 	const float step = 1.0F / 16;
 	const float darker = ink.lightnessF() > back.lightnessF() ? 0.0F : step;
@@ -133,6 +147,102 @@ QString wrapped(const QString &tip) {
 	const QByteArray u = tip.toUtf8();
 	return qs(wrap_tip(rust::Str(u.constData(), size_t(u.size()))));
 }
+
+// A click that puts the focus in a field selects all of it, as Tab does, so
+// what's typed next replaces it. That's on the release, and not after a drag,
+// which keeps what it went over. A click in a field that has the focus
+// already places the caret, as usual.
+class SelectOnClick final : public QObject {
+public:
+	// `field` is a line edit, or a number box with one inside
+	static void on(QWidget *field) {
+		auto *edit = qobject_cast<QLineEdit *>(field);
+		if (!edit)
+			edit = field->findChild<QLineEdit *>();
+		if (!edit)
+			return;
+		auto *watch = new SelectOnClick(field, edit);
+		field->installEventFilter(watch);
+		if (edit != field)
+			edit->installEventFilter(watch);
+	}
+
+protected:
+	bool eventFilter(QObject *o, QEvent *e) override {
+		switch (e->type()) {
+		case QEvent::FocusIn:
+			if (o == field && static_cast<QFocusEvent *>(e)->reason() == Qt::MouseFocusReason) {
+				// the press that focused it is delivered right after this, and may be on a spin arrow or the clear button rather than the text, which the edit never sees
+				armed = true;
+				hit = false;
+				QTimer::singleShot(0, this, [this] { armed = armed && hit; });
+			}
+			break;
+		case QEvent::FocusOut:
+			if (o == field)
+				armed = false;
+			break;
+		case QEvent::MouseButtonPress:
+			if (o == edit)
+				hit = true;
+			else if (o == field)
+				armed = false;
+			break;
+		case QEvent::MouseButtonRelease:
+			// after the line edit has had the release, and a drag has
+			// selected what it went over
+			if (o == edit && static_cast<QMouseEvent *>(e)->button() == Qt::LeftButton && std::exchange(armed, false))
+				QTimer::singleShot(0, field, [f = field, l = edit] {
+					if (l->hasSelectedText())
+						return;
+					if (auto *spin = qobject_cast<QAbstractSpinBox *>(f))
+						spin->selectAll();
+					else
+						l->selectAll();
+				});
+			break;
+		default: break;
+		}
+		return false;
+	}
+
+private:
+	SelectOnClick(QWidget *field, QLineEdit *edit) : QObject(field), field(field), edit(edit) {}
+	QWidget *field;
+	QLineEdit *edit;
+	bool armed = false;
+	bool hit = false;
+};
+
+// The wheel over a slider, number box or dropdown scrolls the page it's on, focused or not, and never changes the value. On a page that doesn't scroll, the wheel does nothing.
+class WheelToPage final : public QObject {
+public:
+	using QObject::QObject;
+	void guard(QWidget *w) {
+		// or the wheel would put the focus there first
+		w->setFocusPolicy(Qt::StrongFocus);
+		w->installEventFilter(this);
+		guarded.emplace_back(w);
+		// what's under the pointer in a number box
+		if (auto *edit = qobject_cast<QAbstractSpinBox *>(w) ? w->findChild<QLineEdit *>() : nullptr)
+			edit->installEventFilter(this);
+	}
+
+protected:
+	bool eventFilter(QObject *o, QEvent *e) override {
+		if (e->type() != QEvent::Wheel || !o->isWidgetType())
+			return false;
+		for (QWidget *p = static_cast<QWidget *>(o)->parentWidget(); p; p = p->parentWidget())
+			if (auto *s = qobject_cast<QAbstractScrollArea *>(p)) {
+				QApplication::sendEvent(s->viewport(), e);
+				break;
+			}
+		return true;
+	}
+
+public:
+	std::vector<QPointer<QWidget>> guarded;
+};
 
 // Qt shows a plain text tip as one line however long, so every tip in the
 // window goes through here first.
@@ -164,6 +274,20 @@ constexpr int BUTTON_PAD_DOWN = 8;
 // slider.
 class BoxStyle final : public QProxyStyle {
 public:
+	// Fusion fills a slider's groove in the palette's Highlight, and the GTK
+	// theme's disabled Highlight is the same accent, so a grayed slider stayed
+	// blue beside its grayed label.
+	void drawComplexControl(ComplexControl cc, const QStyleOptionComplex *opt, QPainter *p,
+		const QWidget *w) const override {
+		const auto *s = qstyleoption_cast<const QStyleOptionSlider *>(opt);
+		if (cc != CC_Slider || !s || (s->state & State_Enabled)) {
+			QProxyStyle::drawComplexControl(cc, opt, p, w);
+			return;
+		}
+		QStyleOptionSlider grey(*s);
+		grey.palette.setColor(QPalette::Highlight, grey.palette.color(QPalette::Disabled, QPalette::WindowText));
+		QProxyStyle::drawComplexControl(cc, &grey, p, w);
+	}
 	QRect subControlRect(ComplexControl cc, const QStyleOptionComplex *opt, SubControl sc,
 		const QWidget *w) const override {
 		QRect r = QProxyStyle::subControlRect(cc, opt, sc, w);
@@ -231,7 +355,7 @@ protected:
 		const int x = e->position().toPoint().x() - groove.x() - (handle.width() / 2);
 		setSliderPosition(
 			QStyle::sliderValueFromPosition(minimum(), maximum(), x, groove.width() - handle.width(), opt.upsideDown));
-		// a detent can pull it off the pointer, so take hold of it where it went
+		// a detent can pull it off the pointer, so grab it where it went
 		handle = part(QStyle::SC_SliderHandle);
 		const QPointF at = handle.center();
 		QMouseEvent grab(e->type(), at, mapToGlobal(at), e->button(), e->buttons(), e->modifiers(),
@@ -279,7 +403,7 @@ public:
 	double h = 0, s = 0, v = 0;
 
 protected:
-	// x and y are 0 to 1 across the area, clamped, so a drag off the edge holds it there
+	// x and y are 0 to 1 across the area, clamped, so a drag off the edge keeps it there
 	virtual void pickAt(double x, double y) = 0;
 	virtual void arrow(int dx, int dy, double by) = 0;
 
@@ -381,16 +505,16 @@ protected:
 };
 
 // For a dialog's destructor. Its members go before Qt deletes the children,
-// whose handlers reach them, and a shown child that loses the focus or the
-// pointer then fires one. So nothing of theirs runs once the members start
-// going.
+// whose handlers use them, and a shown child that loses the focus or the
+// pointer then fires one. So none of those handlers run once the members
+// start going.
 void quiet(QDialog *w) {
 	for (QObject *o : w->findChildren<QObject *>())
 		QObject::disconnect(o, nullptr, w, nullptr);
 	w->hide();
 }
 
-// SilkTerm's picker, not the toolkit's. The row behind follows every change,
+// SilkTerm's picker rather than the toolkit's. The row behind follows every change,
 // and Cancel puts back all of it.
 class ColorPicker final : public QDialog {
 public:
@@ -402,6 +526,10 @@ public:
 		strip = new HueStrip(line * 3 / 2, line * 12);
 		square->moved = [this](double s, double v) { set(state.h, s, v); };
 		strip->moved = [this](double h, double) { set(h, state.s, state.v); };
+		square->setToolTip("Pick how strong the color is, left to right, and how bright, bottom to top. The "
+						   "arrow keys move the marker, and holding Shift moves it further.");
+		strip->setToolTip("Pick the color's hue, top to bottom. Up and Down move the marker, and holding "
+						  "Shift moves it further.");
 
 		state = pick_state(d);
 		auto *form = new QFormLayout;
@@ -420,6 +548,7 @@ public:
 				connect(edit, &QLineEdit::editingFinished, this, [this] { sync(nullptr); });
 				hexBox = edit;
 				box = edit;
+				SelectOnClick::on(edit);
 			} else {
 				auto *spin = new QSpinBox;
 				spin->setRange(0, 100);
@@ -429,14 +558,18 @@ public:
 				});
 				spins.push_back(spin);
 				box = spin;
+				SelectOnClick::on(spin);
 			}
+			box->setToolTip(qs(state.tips[i]));
 			form->addRow(qs(state.labels[i]), box);
 		}
 
-		auto *cancel = new QPushButton("Cancel");
-		auto *ok = new QPushButton("OK");
+		auto *cancel = new QPushButton("&Cancel");
+		auto *ok = new QPushButton("&OK");
 		// Cancel stays auto default, so Enter on it cancels
 		ok->setDefault(true);
+		cancel->setToolTip("Put the color back as it was, and close.");
+		ok->setToolTip("Keep this color, and close.");
 		connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
 		connect(ok, &QPushButton::clicked, this, &QDialog::accept);
 		auto *buttons = new QHBoxLayout;
@@ -575,8 +708,8 @@ public:
 		update();
 	}
 
-	// after a tick, so a tip left up keeps up, as the panel's does. One the
-	// tick didn't read would draw the same.
+	// after a tick, so an open tip stays current, as in the panel. A graph the
+	// tick didn't read would draw the same, so it isn't redrawn.
 	void tick(bool read) {
 		if (read)
 			update();
@@ -597,9 +730,11 @@ protected:
 			QImage::Format_ARGB32_Premultiplied);
 		QPainter p(this);
 		p.drawImage(rect(), img);
-		if (!framePending && live_easing(live, name)) {
+		if (!framePending && live_moving(live, name)) {
 			framePending = true;
-			QTimer::singleShot(33, this, [this] {
+			const double hz = screen() != nullptr && screen()->refreshRate() > 0 ? screen()->refreshRate() : 60.0;
+			const auto ms = std::max(1L, std::lround(1000.0 * double(frames_apart(hz)) / hz));
+			QTimer::singleShot(int(ms), Qt::PreciseTimer, this, [this] {
 				framePending = false;
 				update();
 			});
@@ -661,9 +796,16 @@ protected:
 	}
 };
 
-// Qt sends a change event for a tip set to what it was, and lays the grid
-// out again for a height set to what it was, and a refresh sets most to
-// what they were.
+// Plain text, since a theme name or a path can have a tag in it, which Qt's auto format would draw rather than show as typed.
+QMessageBox::StandardButton showBox(QWidget *parent, QMessageBox::Icon icon, const QString &title, const QString &text, QMessageBox::StandardButtons buttons = QMessageBox::Ok, QMessageBox::StandardButton byDefault = QMessageBox::NoButton) {
+	QMessageBox box(icon, title, text, buttons, parent);
+	box.setTextFormat(Qt::PlainText);
+	if (byDefault != QMessageBox::NoButton)
+		box.setDefaultButton(byDefault);
+	return QMessageBox::StandardButton(box.exec());
+}
+
+// Qt sends a change event for a tip set to what it was, and lays the grid out again for a height set to what it was, and a refresh sets most to what they were.
 void setTip(QWidget *w, const QString &tip) {
 	if (w->toolTip() != tip)
 		w->setToolTip(tip);
@@ -674,18 +816,174 @@ void setMinHeight(QGridLayout *grid, int row, int height) {
 		grid->setRowMinimumHeight(row, height);
 }
 
-// counts the events of one type that reach what it watches
+// counts the events of one type that reach what it watches, and names what
+// got them
 class EventCount final : public QObject {
 public:
 	explicit EventCount(QEvent::Type type) : type(type) {}
 	QEvent::Type type;
 	int n = 0;
+	QStringList got;
+
+	void reset() {
+		n = 0;
+		got.clear();
+	}
 
 protected:
 	bool eventFilter(QObject *o, QEvent *e) override {
-		n += int(e->type() == type);
+		if (e->type() == type) {
+			n++;
+			const QString name = o->metaObject()->className();
+			got.push_back(o->objectName().isEmpty() ? name : name + " " + o->objectName());
+		}
 		return QObject::eventFilter(o, e);
 	}
+};
+
+// Qt's minimum for a dropdown is wider than a short one is drawn, so a
+// layout left a gap between it and its revert.
+class SnugCombo final : public QComboBox {
+public:
+	QSize minimumSizeHint() const override { return QComboBox::minimumSizeHint().boundedTo(sizeHint()); }
+};
+
+// bold and a bit bigger, whether the font is sized in points or pixels
+QFont marked(QFont f) {
+	f.setBold(true);
+	if (f.pointSizeF() > 0)
+		f.setPointSizeF(f.pointSizeF() * 1.15);
+	else
+		f.setPixelSize(int(std::lround(f.pixelSize() * 1.15)));
+	return f;
+}
+
+// A search result: its path with a small triangle between the parts, and the
+// matched letters bold, a bit bigger and in the selection color.
+class HitDelegate final : public QStyledItemDelegate {
+public:
+	using QStyledItemDelegate::QStyledItemDelegate;
+	static constexpr int PARTS = Qt::UserRole;
+	static constexpr int MARKED = Qt::UserRole + 1;
+	static constexpr int MARKS = Qt::UserRole + 2;
+
+	void paint(QPainter *p, const QStyleOptionViewItem &opt, const QModelIndex &at) const override {
+		QStyleOptionViewItem o(opt);
+		initStyleOption(&o, at);
+		o.text.clear();
+		const QWidget *w = o.widget;
+		(w ? w->style() : QApplication::style())->drawControl(QStyle::CE_ItemViewItem, &o, p, w);
+		p->save();
+		p->setRenderHint(QPainter::Antialiasing);
+		const QFontMetrics fm(o.font);
+		const QFont big = marked(o.font);
+		const QColor ink =
+			o.palette.color(o.state & QStyle::State_Selected ? QPalette::HighlightedText : QPalette::Text);
+		QColor dim = ink;
+		dim.setAlphaF(0.55F);
+		const int base = o.rect.top() + ((o.rect.height() + fm.ascent() - fm.descent()) / 2);
+		int x = o.rect.left() + fm.averageCharWidth();
+		for (const Run &r : runsOf(at)) {
+			if (r.sep) {
+				const int gap = fm.averageCharWidth();
+				const double half = fm.height() / 4.0;
+				const double mid = o.rect.center().y() + 0.5;
+				const std::array<QPointF, 3> tri{QPointF(x + gap, mid - half), QPointF(x + gap + half, mid),
+					QPointF(x + gap, mid + half)};
+				p->setPen(Qt::NoPen);
+				p->setBrush(dim);
+				p->drawPolygon(tri.data(), int(tri.size()));
+				x += sepWidth(fm);
+				continue;
+			}
+			p->setFont(r.mark ? big : o.font);
+			p->setPen(r.mark ? QApplication::palette().color(QPalette::Highlight) : ink);
+			p->drawText(x, base, r.text);
+			x += QFontMetrics(p->font()).horizontalAdvance(r.text);
+		}
+		p->restore();
+	}
+
+	QSize sizeHint(const QStyleOptionViewItem &opt, const QModelIndex &at) const override {
+		const QFontMetrics fm(opt.font);
+		const QFontMetrics bm(marked(opt.font));
+		int w = 2 * fm.averageCharWidth();
+		for (const Run &r : runsOf(at))
+			w += r.sep ? sepWidth(fm) : (r.mark ? bm : fm).horizontalAdvance(r.text);
+		return {w, bm.height() * 3 / 2};
+	}
+
+private:
+	struct Run {
+		QString text;
+		bool mark = false;
+		bool sep = false;
+	};
+
+	static int sepWidth(const QFontMetrics &fm) { return (2 * fm.averageCharWidth()) + (fm.height() / 4); }
+
+	static std::vector<Run> runsOf(const QModelIndex &at) {
+		const QStringList parts = at.data(PARTS).toStringList();
+		const int marked = at.data(MARKED).toInt();
+		const auto marks = at.data(MARKS).value<QList<int>>();
+		std::vector<Run> out;
+		for (int i = 0; i < parts.size(); i++) {
+			if (i > 0)
+				out.push_back({.text = {}, .mark = false, .sep = true});
+			const QString &t = parts[i];
+			int from = 0;
+			for (int k = 0; i == marked && k + 1 < marks.size(); k += 2) {
+				const int a = std::clamp(marks[k], from, int(t.size()));
+				const int b = std::clamp(marks[k + 1], a, int(t.size()));
+				if (a > from)
+					out.push_back({.text = t.mid(from, a - from)});
+				if (b > a)
+					out.push_back({.text = t.mid(a, b - a), .mark = true});
+				from = b;
+			}
+			if (from < t.size())
+				out.push_back({.text = t.mid(from)});
+		}
+		return out;
+	}
+};
+
+// How long a row that search went to stays lit, and how much of that before
+// it fades.
+constexpr int FLASH_MS = 1500;
+constexpr int FLASH_HOLD_MS = 500;
+
+// The tint over that row, which the mouse goes through.
+class Flash final : public QWidget {
+public:
+	Flash(QWidget *on, const QRect &at) : QWidget(on) {
+		setAttribute(Qt::WA_TransparentForMouseEvents);
+		setFocusPolicy(Qt::NoFocus);
+		setGeometry(at.adjusted(-4, -2, 4, 2));
+		raise();
+		show();
+		clock.start();
+		auto *tick = new QTimer(this);
+		connect(tick, &QTimer::timeout, this, [this] {
+			if (clock.elapsed() >= FLASH_MS)
+				deleteLater();
+			else
+				update();
+		});
+		tick->start(30);
+	}
+
+protected:
+	void paintEvent(QPaintEvent *) override {
+		const auto t = double(clock.elapsed());
+		const double fade = std::clamp(1 - ((t - FLASH_HOLD_MS) / (FLASH_MS - FLASH_HOLD_MS)), 0.0, 1.0);
+		QColor c = QApplication::palette().color(QPalette::Highlight);
+		c.setAlphaF(float(0.38 * fade));
+		QPainter(this).fillRect(rect(), c);
+	}
+
+private:
+	QElapsedTimer clock;
 };
 
 struct Row {
@@ -702,6 +1000,12 @@ struct Row {
 	QLabel *head = nullptr;
 	QFrame *rule = nullptr;
 	QGridLayout *grid = nullptr;
+	// the line its control and revert sit in, for a same_line row to join too
+	QHBoxLayout *joined = nullptr;
+	// in the label column, from line_label, while label sits by its box
+	QLabel *lineLabel = nullptr;
+	// the line's label, for a screen reader, on every row of the line
+	QString lineName;
 	int gap = -1;
 	// in a section's column, where lineUpSections sets the gap
 	bool sided = false;
@@ -717,7 +1021,8 @@ struct Row {
 
 class Window final : public QDialog {
 public:
-	explicit Window(Dialog &d) : d(d), live(live_new(d)), tabList(new QListWidget), pages(new QStackedWidget) {
+	explicit Window(Dialog &d)
+		: d(d), live(live_new(d)), tabList(new QListWidget), pages(new QStackedWidget), search(new QLineEdit) {
 		setWindowTitle(qs(dialog_title(d)));
 		auto tabs = dialog_tabs(d);
 		for (auto &r : dialog_rows(d)) {
@@ -727,6 +1032,12 @@ public:
 		}
 
 		tabList->setAccessibleName("Pages");
+		search->setPlaceholderText("Search (Ctrl+F)");
+		search->setAccessibleName("Search");
+		search->setClearButtonEnabled(true);
+		SelectOnClick::on(search);
+		search->setToolTip("Find a setting by its name, or by another word for it. Up and Down pick a result, "
+						   "and Enter goes to it.");
 		shade(this, false);
 		// before the selection, which is tinted from its Base
 		shade(tabList, true);
@@ -745,6 +1056,8 @@ public:
 			for (int p = tabs[i].parent; p >= 0; p = tabs[size_t(p)].parent)
 				depth++;
 			tabList->addItem(new QListWidgetItem(QString(qsizetype(depth) * 4, ' ') + qs(tabs[i].label)));
+			linePaths.push_back(
+				tabs[i].parent >= 0 ? linePaths[size_t(tabs[i].parent)] + "/" + qs(tabs[i].label) : qs(tabs[i].label));
 			lineTab.push_back(int(i));
 			lineUp.push_back(tabs[i].parent);
 			leaf.push_back(!parent);
@@ -766,7 +1079,7 @@ public:
 			if (parent) {
 				stackOf[i] = new QStackedWidget;
 				subPage.back() = {.stack = stackOf[i], .index = 0};
-				// no rule under the parent's rows: the shade change marks the edge
+				// no rule under the parent's rows, since the shade change marks the edge
 				auto *holder = new QWidget;
 				auto *v = new QVBoxLayout(holder);
 				v->setContentsMargins(0, 0, 0, 0);
@@ -794,7 +1107,8 @@ public:
 			int labelWidth = 0;
 			for (auto &r : rows)
 				// a same_line row's label sits in the row it joins
-				if (r->label && !r->info.section.empty() && !r->info.same_line && size_t(r->info.beside) == side)
+				if (r->label && !r->info.section.empty() && !r->info.same_line && r->info.line_label.empty() &&
+					size_t(r->info.beside) == side)
 					labelWidth = std::max(labelWidth, r->label->sizeHint().width());
 			for (auto &s : sections) {
 				s.side[side]->setColumnMinimumWidth(0, labelWidth);
@@ -802,7 +1116,15 @@ public:
 					s.lead->setColumnMinimumWidth(0, labelWidth);
 			}
 		}
-		connect(tabList, &QListWidget::currentRowChanged, this, [this](int i) { showTab(i); });
+		connect(tabList, &QListWidget::currentRowChanged, this, [this](int i) {
+			showTab(i);
+			leaveSearch();
+		});
+		connect(tabList, &QListWidget::itemClicked, this, [this] { leaveSearch(); });
+		area = new QStackedWidget;
+		area->addWidget(pages);
+		area->addWidget(buildResults());
+		connect(search, &QLineEdit::textChanged, this, [this](const QString &t) { runSearch(t); });
 
 		resetButton = new QPushButton("Reset history");
 		resetButton->setAutoDefault(false);
@@ -811,9 +1133,9 @@ public:
 		connect(resetButton, &QPushButton::clicked, this, [this] { resetHistory(); });
 
 		// Cancel stands a little apart from the 2 that save
-		auto *cancel = new QPushButton("Cancel");
+		auto *cancel = new QPushButton("&Cancel");
 		applyButton = new QPushButton("&Apply");
-		auto *closeButton = new QPushButton("OK");
+		auto *closeButton = new QPushButton("&OK");
 		cancel->setToolTip("Discard every change and close Settings.");
 		applyButton->setToolTip("Save changes now, without closing Settings.");
 		closeButton->setToolTip("Save changes and close Settings.");
@@ -840,16 +1162,23 @@ public:
 		buttons->addWidget(closeButton);
 		bottom = {resetButton, cancel, applyButton, closeButton};
 
+		// the search box stays put over the page, which the results stand in for
+		auto *right = new QVBoxLayout;
+		right->addWidget(search);
+		right->addWidget(area, 1);
 		auto *body = new QHBoxLayout;
 		body->addWidget(tabList);
-		body->addWidget(pages, 1);
+		body->addLayout(right, 1);
 		auto *outer = new QVBoxLayout(this);
 		outer->addLayout(body, 1);
 		outer->addSpacing(HEAD_GAP / 2);
 		outer->addLayout(buttons);
+		laidOut = true;
+		orderTabs();
 
 		tabList->setCurrentRow(0);
 		refresh();
+		goBack();
 		qApp->installEventFilter(this);
 		if (list) {
 			auto *tick = new QTimer(this);
@@ -861,6 +1190,14 @@ public:
 			// the first read only primes, and a second one ms later is noise
 			tick->start(int(live_sample(*live)));
 		}
+		// a remote viewer can join or leave while the window is open
+		auto *session = new QTimer(this);
+		connect(session, &QTimer::timeout, this, [this] {
+			if (follow_session(this->d))
+				refresh();
+		});
+		session->start(int(session_check_ms()));
+		search->setFocus();
 	}
 
 	Window(const Window &) = delete;
@@ -882,6 +1219,16 @@ public:
 			return false;
 		const auto *k = static_cast<QKeyEvent *>(ev);
 		const int key = k->key();
+		if (k->matches(QKeySequence::Find)) {
+			search->setFocus(Qt::ShortcutFocusReason);
+			search->selectAll();
+			return true;
+		}
+		if (obj == search && searching() && (key == Qt::Key_Up || key == Qt::Key_Down)) {
+			if (const int n = results->count(); n > 0)
+				results->setCurrentRow(std::clamp(results->currentRow() + (key == Qt::Key_Up ? -1 : 1), 0, n - 1));
+			return true;
+		}
 		if ((key == Qt::Key_Tab || key == Qt::Key_Backtab) && (k->modifiers() & Qt::ControlModifier)) {
 			stepTab(key == Qt::Key_Backtab || (k->modifiers() & Qt::ShiftModifier) ? -1 : 1);
 			return true;
@@ -892,11 +1239,20 @@ public:
 			return true;
 		}
 		if (key == Qt::Key_Escape) {
-			reject();
+			// the first Esc only empties the search box
+			if (!search->text().isEmpty()) {
+				search->clear();
+				search->setFocus(Qt::OtherFocusReason);
+			} else
+				reject();
 			return true;
 		}
 		if (key != Qt::Key_Return && key != Qt::Key_Enter)
 			return false;
+		if ((obj == search || obj == results) && searching()) {
+			goTo(results->currentRow());
+			return true;
+		}
 		// the dialog would give Enter on a button that isn't auto default to OK
 		if (qobject_cast<QPushButton *>(obj) || qobject_cast<QToolButton *>(obj)) {
 			static_cast<QAbstractButton *>(obj)->click();
@@ -913,13 +1269,41 @@ public:
 	void showEvent(QShowEvent *e) override {
 		QDialog::showEvent(e);
 		fitFrame();
+		// once the page is laid out, so it has room to scroll
+		if (pendingScroll >= 0)
+			QTimer::singleShot(0, this, [this, to = std::exchange(pendingScroll, -1)] {
+				QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
+				if (QScrollArea *s = pageScroll())
+					s->verticalScrollBar()->setValue(to);
+			});
+	}
+
+	// every way out, for the next window to go back to
+	void done(int r) override {
+		if (const int at = tabList->currentRow(); at >= 0) {
+			const QScrollArea *s = pageScroll();
+			keep_place(d, linePaths[size_t(at)].toStdString(), linePaths[size_t(shownLine)].toStdString(),
+				s ? s->verticalScrollBar()->value() : 0);
+		}
+		QDialog::done(r);
+	}
+
+	// the scroll area of the page under the tab picked, with search results
+	// over it or not
+	QScrollArea *pageScroll() const {
+		QWidget *page = pages->currentWidget();
+		if (auto *s = qobject_cast<QScrollArea *>(page))
+			return s;
+		const auto *stack = page ? page->findChild<QStackedWidget *>(QString(), Qt::FindDirectChildrenOnly) : nullptr;
+		return stack ? qobject_cast<QScrollArea *>(stack->currentWidget()) : nullptr;
 	}
 	void moveEvent(QMoveEvent *e) override {
 		QDialog::moveEvent(e);
 		fitFrame();
 	}
-	// Opened to fit the screen, the frame then pushed the buttons past its
-	// bottom. So once the frame is known, take it off, and keep it on screen.
+	// The window opens sized to the screen, and then the frame pushes the
+	// buttons off the bottom. So once the frame is known, take it off the size
+	// and keep the window on screen.
 	void fitFrame() {
 		const QMargins frame = windowHandle() ? windowHandle()->frameMargins() : QMargins();
 		const QScreen *sc = screen();
@@ -961,7 +1345,7 @@ public:
 		return out;
 	}
 	// the first color box, or the first whole number box at 10 or more that
-	// isn't greyed
+	// isn't grayed
 	QWidget *firstBox(bool number) const {
 		for (const auto &r : rows) {
 			if (number && r->spin && r->spin->isEnabled() && r->info.whole && r->spin->value() >= 10)
@@ -1009,19 +1393,34 @@ public:
 	}
 	bool applyOn() const { return applyButton->isEnabled(); }
 	void commitTyped() { takeTyped(); }
+	bool saveNow() { return save(); }
+	void askThemeName(bool rename) { nameTheme(rename ? "Rename theme" : "Save theme as", QString(), rename); }
 	bool isLeaf(int i) const { return leaf[size_t(lineTab[size_t(i)])]; }
 	void select(int i) { tabList->setCurrentRow(i); }
+	QLineEdit *searchBox() const { return search; }
+	QListWidget *pageList() const { return tabList; }
+	const std::vector<QPointer<QWidget>> &wheelGuarded() const { return wheel->guarded; }
+	QListWidget *resultList() const { return results; }
+	bool searching() const { return area->currentIndex() == 1; }
+	bool noMatchShown() const { return noMatch->isVisible(); }
+	// whether a flash is lit over the middle of `w`
+	bool flashOver(const QWidget *w) const {
+		if (!flash || !w || !flash->parentWidget()->isAncestorOf(w))
+			return false;
+		return flash->geometry().contains(w->mapTo(flash->parentWidget(), w->rect().center()));
+	}
+	bool flashing() const { return !flash.isNull(); }
 
 	// Neither can be undone, so No is the default (style guide, Message boxes).
 	bool askDelete(const QString &name) {
-		return QMessageBox::question(this, "Delete theme", QString("Delete the theme %1?").arg(name),
+		return showBox(this, QMessageBox::Question, "Delete theme", QString("Delete the theme %1?").arg(name),
 				   QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes;
 	}
 
 	bool askReset() {
-		return QMessageBox::question(this, "Reset history",
-				   "Keep across restarts is on, so this deletes all past history, not only what's "
-				   "on screen.\n\nReset history?",
+		return showBox(this, QMessageBox::Question, "Reset history",
+				   "This deletes the saved history of every panel item, including ones that "
+				   "aren't on screen, whether Keep across restarts is on or off.\n\nReset history?",
 				   QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes;
 	}
 
@@ -1066,14 +1465,32 @@ public:
 		int stillLayouts = 0;
 		for (int i = 0; i < tabCount(); i++) {
 			select(i);
-			// a layout can ask for another as it settles
-			for (int k = 0; k < 5; k++)
+			// A layout can ask for another as it settles, and a timer or the
+			// screen can post one any time, so loop until a pass doesn't ask for
+			// any and none are waiting.
+			for (int k = 0; k < 50; k++) {
+				layouts.reset();
 				QApplication::processEvents();
-			tips.n = layouts.n = 0;
+				QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
+				if (layouts.n == 0)
+					break;
+			}
+			tips.reset();
+			layouts.reset();
 			refresh();
-			QApplication::processEvents();
+			// only what the refresh asked for, with no timer or screen event
+			// run in between
+			QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
 			stillTips += tips.n;
 			stillLayouts += layouts.n;
+			if (tips.n + layouts.n == 0)
+				continue;
+			const QString what = QString("%1 tips, on %2, and %3 layouts, on %4")
+									 .arg(tips.n)
+									 .arg(tips.got.mid(0, 10).join(", "))
+									 .arg(layouts.n)
+									 .arg(layouts.got.mid(0, 10).join(", "));
+			qWarning().noquote() << "refresh with nothing changed, page" << i << what;
 		}
 		tips.n = 0;
 		set_number(d, id, number);
@@ -1103,12 +1520,64 @@ public:
 		return out;
 	}
 
+	// One round of the window soak: the live graphs read and drawn, the
+	// next tab, the first slider stepped, the first color set, and now and
+	// then a Randomize, the color picker and a save.
+	void soakRound(std::size_t round, double step) {
+		live_skip(*live, step);
+		live_sample(*live);
+		for (auto &l : listRows) {
+			l.space->tick(live_read(*live, l.name));
+			l.space->grab();
+		}
+		select(int(round % std::size_t(tabCount())));
+		const auto slider = std::ranges::find_if(rows, [](auto &row) { return row->slider != nullptr; });
+		if (slider != rows.end())
+			(*slider)->slider->setValue(((*slider)->slider->value() + (SLIDER_STEPS / 7)) % SLIDER_STEPS);
+		const auto chip = std::ranges::find_if(rows, [](auto &row) { return row->chip != nullptr; });
+		if (chip != rows.end())
+			set_text(d, (*chip)->id(), round % 2 == 0 ? "#3060c0" : "#c06030");
+		refresh();
+		if (round % 10 == 0) {
+			randomize_theme(d);
+			refresh();
+			if (auto pick = firstPicker()) {
+				pick->show();
+				QApplication::processEvents();
+				pick->reject();
+			}
+		}
+		if (round % 50 == 0)
+			saveNow();
+		QApplication::processEvents();
+		QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+	}
+
 	std::vector<std::string> greyed() const {
 		std::vector<std::string> ids;
 		for (const auto &r : rows)
-			if (r->control && !r->control->isEnabled())
+			if (r->control && !r->control->isEnabled() && !(r->lineLabel && r->lineLabel->isEnabled()))
 				ids.push_back(r->id());
 		return ids;
+	}
+
+	// "id|tip" for each tip in a grayed row that doesn't start with why
+	std::vector<std::string> greyedTipsWithoutWhy() const {
+		std::vector<std::string> out;
+		for (const auto &r : rows) {
+			if (!r->control || r->control->isEnabled())
+				continue;
+			const QString why = qs(row_state(d, r->info.id).why);
+			QList<QWidget *> ws{r->control};
+			ws += r->control->findChildren<QWidget *>();
+			for (QWidget *w : {static_cast<QWidget *>(r->label), static_cast<QWidget *>(r->lineLabel)})
+				if (w)
+					ws += w;
+			for (QWidget *w : ws)
+				if (!w->toolTip().isEmpty() && (why.isEmpty() || !w->toolTip().startsWith(why)))
+					out.push_back(r->id() + "|" + w->toolTip().toStdString());
+		}
+		return out;
 	}
 
 	// the graph list row or Colors section `w` sits in, or ""
@@ -1173,10 +1642,10 @@ public:
 		return out;
 	}
 
-	// "id left mid control right revert" per row shown with a label, in the
-	// window: its label's left edge and middle line, its control's left edge,
-	// the right edge of its last part, such as a color's hex box, and its
-	// revert's left edge
+	// "id left mid control right revert lead" per row shown with a label, in
+	// the window: its label's left edge and middle line, its control's left
+	// edge, the right edge of its last part, such as a color's hex box or the
+	// theme's dropdown, its revert's left edge, and its line label's, or -1
 	std::vector<std::string> rowSpots() const {
 		std::vector<std::string> out;
 		for (const auto &r : rows) {
@@ -1185,12 +1654,16 @@ public:
 			const QRect l(r->label->mapTo(this, QPoint(0, 0)), r->label->size());
 			const int c = r->control->mapTo(this, QPoint(0, 0)).x();
 			const QWidget *last = r->line ? static_cast<QWidget *>(r->line) : r->control;
+			if (r->info.chooser && r->combo)
+				last = r->combo;
 			if (!r->radios.empty())
 				last = r->radios.back();
 			const int right = last->mapTo(this, QPoint(last->width(), 0)).x();
 			const int back = r->revert ? r->revert->mapTo(this, QPoint(0, 0)).x() : -1;
+			const int lead = r->lineLabel ? r->lineLabel->mapTo(this, QPoint(0, 0)).x() : -1;
 			out.push_back(r->id() + " " + std::to_string(l.left()) + " " + std::to_string(l.center().y()) + " " +
-				std::to_string(c) + " " + std::to_string(right) + " " + std::to_string(back));
+				std::to_string(c) + " " + std::to_string(right) + " " + std::to_string(back) + " " +
+				std::to_string(lead));
 		}
 		return out;
 	}
@@ -1237,6 +1710,36 @@ public:
 		return out;
 	}
 
+	// what Tab is on, for the tests: a row's id, with " revert" for its
+	// revert and ":" and the text for a button in it, a graph list row's
+	// revert or grip, the search box, the tab list or a bottom button
+	std::string stopName(const QWidget *f) const {
+		if (!f)
+			return "none";
+		if (f == search)
+			return "search";
+		if (f == tabList)
+			return "tabs";
+		for (auto *b : bottom)
+			if (f == b)
+				return QString(b->text()).remove('&').toStdString();
+		for (const auto &l : listRows) {
+			if (f == l.revert)
+				return l.name + " revert";
+			if (f == l.grip)
+				return l.name + " grip";
+		}
+		for (const auto &r : rows) {
+			if (f == r->revert)
+				return r->id() + " revert";
+			if (!r->control || (f != r->control && !r->control->isAncestorOf(f)))
+				continue;
+			const auto *b = qobject_cast<const QPushButton *>(f);
+			return b && !b->text().isEmpty() ? r->id() + ":" + b->text().toStdString() : r->id();
+		}
+		return f->metaObject()->className();
+	}
+
 	// the shown page's scroll area, as "view content": the height it shows and
 	// the height its page asks for
 	std::string scrollNow() const {
@@ -1250,6 +1753,9 @@ private:
 	Dialog &d;
 	rust::Box<Live> live;
 	bool framed = false;
+	// every widget is in the window, so Tab can be ordered
+	bool laidOut = false;
+	WheelToPage *wheel = new WheelToPage(this);
 	std::vector<std::unique_ptr<Row>> rows;
 	// per tab of the spec
 	std::vector<int> tabPage;
@@ -1262,6 +1768,33 @@ private:
 		int index = 0;
 	};
 	std::vector<SubPage> subPage;
+	// per parent line, the sub-tab line it showed last
+	std::map<int, int> lastSub;
+	int shownLine = 0;
+	// as "Themes/Outline", per line
+	std::vector<QString> linePaths;
+	// where the page goes once it's shown, from the window before
+	int pendingScroll = -1;
+
+	// A window opened within a minute of the last one's close goes back to
+	// its tab, sub-tab, and scroll.
+	void goBack() {
+		const WindowPlace was = place_kept(d);
+		if (!was.found)
+			return;
+		const auto line = [this](const rust::String &path) {
+			const auto at = std::ranges::find(linePaths, qs(path));
+			return at == linePaths.end() ? -1 : int(at - linePaths.begin());
+		};
+		const int picked = line(was.tab);
+		const int shown = line(was.shown);
+		if (picked < 0)
+			return;
+		if (shown >= 0 && lineUp[size_t(shown)] == picked)
+			lastSub[picked] = shown;
+		tabList->setCurrentRow(picked);
+		pendingScroll = was.scroll;
+	}
 	QPushButton *saveTheme = nullptr;
 	QPushButton *renameTheme = nullptr;
 	QPushButton *deleteTheme = nullptr;
@@ -1291,24 +1824,193 @@ private:
 	QGridLayout *listGrid = nullptr;
 	std::vector<ListRow> listRows;
 
-	// a tab with tabs under it shows its first one, as listed
+	QLineEdit *search = nullptr;
+	// the pages, or the results in their place
+	QStackedWidget *area = nullptr;
+	QListWidget *results = nullptr;
+	QLabel *noMatch = nullptr;
+	rust::Vec<SearchHit> hits;
+	QPointer<QWidget> flash;
+
+	QWidget *buildResults() {
+		auto *w = new QWidget;
+		w->setAutoFillBackground(true);
+		shade(w, true);
+		auto *v = new QVBoxLayout(w);
+		v->setContentsMargins(0, 0, 0, 0);
+		noMatch = new QLabel("No setting matches");
+		noMatch->setContentsMargins(12, 12, 12, 12);
+		noMatch->hide();
+		results = new QListWidget;
+		results->setAccessibleName("Search results");
+		results->setItemDelegate(new HitDelegate(results));
+		results->setFrameShape(QFrame::NoFrame);
+		results->setMouseTracking(true);
+		shade(results, true);
+		softenSelection(results);
+		// the pointer picks, as in an open dropdown
+		connect(results, &QListWidget::itemEntered, this, [this](QListWidgetItem *it) { results->setCurrentItem(it); });
+		connect(results, &QListWidget::itemClicked, this, [this](QListWidgetItem *it) { goTo(results->row(it)); });
+		v->addWidget(noMatch);
+		v->addWidget(results, 1);
+		return w;
+	}
+
+	void runSearch(const QString &text) {
+		const bool on = !text.trimmed().isEmpty();
+		hits = on ? search_hits(d, text.toStdString()) : rust::Vec<SearchHit>();
+		results->clear();
+		for (const auto &h : hits) {
+			QStringList parts;
+			for (const auto &p : h.parts)
+				parts.push_back(qs(p));
+			QList<int> marks;
+			for (const int m : h.marks)
+				marks.push_back(m);
+			// the plain text is what a screen reader reads
+			auto *it = new QListWidgetItem(parts.join(" > "));
+			it->setData(HitDelegate::PARTS, parts);
+			it->setData(HitDelegate::MARKED, h.marked);
+			it->setData(HitDelegate::MARKS, QVariant::fromValue(marks));
+			results->addItem(it);
+		}
+		if (results->count() > 0)
+			results->setCurrentRow(0);
+		noMatch->setVisible(on && hits.empty());
+		area->setCurrentIndex(on ? 1 : 0);
+	}
+
+	void leaveSearch() {
+		if (search && !search->text().isEmpty())
+			search->clear();
+	}
+
+	// Opens result `k`'s tab, scrolls its row into view, puts the keyboard on
+	// its control and lights the row for a moment. The box empties first.
+	void goTo(int k) {
+		if (k < 0 || size_t(k) >= hits.size())
+			return;
+		const int tab = hits[size_t(k)].tab;
+		// copies, since clearing the box runs the search again and replaces hits
+		const rust::String id = hits[size_t(k)].id;
+		search->clear();
+		int line = -1;
+		for (size_t i = 0; i < lineTab.size(); i++)
+			if (lineTab[i] == tab)
+				line = int(i);
+		if (line < 0)
+			return;
+		if (tabList->currentRow() == line)
+			showTab(line);
+		else
+			tabList->setCurrentRow(line);
+		QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
+		Row *r = id.empty() ? nullptr : rowFor(id);
+		if (!r) {
+			const SubPage &sub = subPage[size_t(tab)];
+			QWidget *page = leaf[size_t(tab)] && sub.stack ? sub.stack->widget(sub.index) : pages->currentWidget();
+			QWidget *first = page ? nextStop(page) : nullptr;
+			(first && page->isAncestorOf(first) ? first : static_cast<QWidget *>(tabList))
+				->setFocus(Qt::TabFocusReason);
+			return;
+		}
+		const auto [on, spot] = rowArea(*r);
+		if (!on || spot.isEmpty())
+			return;
+		scrollTo(on, spot);
+		if (QWidget *f = focusOf(*r))
+			f->setFocus(Qt::TabFocusReason);
+		if (flash)
+			flash->deleteLater();
+		flash = new Flash(on, spot);
+	}
+
+	// the first control after `from` that Tab stops on
+	QWidget *nextStop(QWidget *from) const {
+		for (QWidget *w = from->nextInFocusChain(); w && w != from && w != this; w = w->nextInFocusChain())
+			if ((w->focusPolicy() & Qt::TabFocus) && !w->focusProxy() && w->isVisible() && w->isEnabled())
+				return w;
+		return nullptr;
+	}
+
+	QWidget *focusOf(const Row &r) const {
+		if (!r.radios.empty()) {
+			const auto on = std::ranges::find_if(r.radios, [](auto *b) { return b->isChecked(); });
+			return on == r.radios.end() ? r.radios.front() : *on;
+		}
+		for (QWidget *w : {static_cast<QWidget *>(r.slider), static_cast<QWidget *>(r.line),
+				 static_cast<QWidget *>(r.combo), static_cast<QWidget *>(r.spin), static_cast<QWidget *>(r.check)})
+			if (w)
+				return w;
+		return r.head ? nextStop(r.head) : r.control;
+	}
+
+	// what the row's parts sit in, and the rect they take up there: a whole
+	// line of the graph list, a heading with its rule, or a row's label to
+	// its revert
+	std::pair<QWidget *, QRect> rowArea(const Row &r) const {
+		for (const auto &l : listRows)
+			for (const Row *x : {l.show, l.width, l.sample, l.time, l.vertical})
+				if (x == &r) {
+					QRect all;
+					for (const QWidget *c : l.cells())
+						all |= QRect(c->mapTo(list, QPoint()), c->size());
+					return {list, all};
+				}
+		if (r.head)
+			return {r.head->parentWidget(), r.head->geometry() | (r.rule ? r.rule->geometry() : QRect())};
+		QWidget *on = r.control ? r.control->parentWidget() : nullptr;
+		QRect all;
+		for (QWidget *w : {static_cast<QWidget *>(r.lineLabel), static_cast<QWidget *>(r.label), r.control,
+				 static_cast<QWidget *>(r.revert)})
+			if (w && on && on->isAncestorOf(w) && w->isVisible())
+				all |= QRect(w->mapTo(on, QPoint()), w->size());
+		return {on, all};
+	}
+
+	// a third of the way down, unless it's in full view already
+	static void scrollTo(QWidget *on, const QRect &spot) {
+		for (QWidget *p = on; p; p = p->parentWidget()) {
+			auto *s = qobject_cast<QScrollArea *>(p);
+			if (!s)
+				continue;
+			QWidget *page = s->widget();
+			if (!page || (page != on && !page->isAncestorOf(on)))
+				return;
+			const QRect at(on->mapTo(page, spot.topLeft()), spot.size());
+			QScrollBar *bar = s->verticalScrollBar();
+			const int h = s->viewport()->height();
+			if (at.top() < bar->value() || at.bottom() > bar->value() + h)
+				bar->setValue(at.top() - (h / 3));
+			return;
+		}
+	}
+
+	// A tab with tabs under it shows the one it last showed in this window,
+	// or its first one, as listed.
 	void showTab(int i) {
 		if (i < 0)
 			return;
-		for (int j = i; j < tabList->count(); j++) {
+		const auto kept = lastSub.find(i);
+		const int sub = kept == lastSub.end() ? i + 1 : kept->second;
+		int j = tabPage[size_t(lineTab[size_t(i)])] < 0 ? sub : i;
+		for (; j < tabList->count(); j++) {
 			const auto t = size_t(lineTab[size_t(j)]);
 			if (tabPage[t] < 0)
 				continue;
 			pages->setCurrentIndex(tabPage[t]);
 			SubPage s = subPage[t];
 			int shown = j;
-			if (!leaf[t] && j + 1 < tabList->count())
-				if (const SubPage &next = subPage[size_t(lineTab[size_t(j) + 1])]; s.stack && next.stack == s.stack) {
+			if (!leaf[t] && sub < tabList->count())
+				if (const SubPage &next = subPage[size_t(lineTab[size_t(sub)])]; s.stack && next.stack == s.stack) {
 					s = next;
-					shown = j + 1;
+					shown = sub;
 				}
 			if (s.stack)
 				s.stack->setCurrentIndex(s.index);
+			if (const int up = lineUp[size_t(shown)]; up >= 0)
+				lastSub[up] = shown;
+			shownLine = shown;
 			lightAlong(i, shown);
 			return;
 		}
@@ -1387,7 +2089,7 @@ private:
 			sectionList->removeWidget(w);
 		for (auto *w : want)
 			sectionList->addWidget(w);
-		tabInOrder(want);
+		orderTabs();
 	}
 
 	// Whatever the mode shows first on the left sits level with the top of
@@ -1451,10 +2153,7 @@ private:
 		g->setHorizontalSpacing(3 * HEAD_GAP / 2);
 		if (r.info.control == ControlKind::Heading) {
 			auto *h = new QLabel(qs(r.info.label));
-			QFont f = h->font();
-			f.setBold(true);
-			f.setPointSizeF(f.pointSizeF() * 1.15);
-			h->setFont(f);
+			h->setFont(marked(h->font()));
 			auto *rule = new QFrame;
 			rule->setFrameShape(QFrame::HLine);
 			rule->setFrameShadow(QFrame::Sunken);
@@ -1515,6 +2214,9 @@ private:
 		scroll->setWidget(page);
 		scroll->setWidgetResizable(true);
 		scroll->setFrameShape(QFrame::NoFrame);
+		// a stop that's only the page is one more Tab, and Tab scrolls to
+		// whatever it stops on anyway
+		scroll->setFocusPolicy(Qt::NoFocus);
 		scroll->setAccessibleName(qs(info.label));
 		shade(scroll, true);
 		return scroll;
@@ -1557,29 +2259,60 @@ private:
 			reset_row(d, r.id());
 			refresh();
 		});
-		nameRow(r, spokenName(r));
 		Row *prev = std::exchange(lastPlaced, &r);
 		if (r.info.same_line && prev && prev->grid == grid) {
-			// the row above keeps its label and revert, and shares its
-			// control's cell with this row's 3
-			auto *holder = new QWidget;
-			auto *h = new QHBoxLayout(holder);
-			h->setContentsMargins(0, 0, 0, 0);
-			grid->removeWidget(prev->control);
-			h->addWidget(prev->control);
-			r.label->setContentsMargins(HEAD_GAP, 0, 6, 0);
-			h->addWidget(r.label);
-			h->addWidget(r.control);
-			h->addWidget(r.revert);
-			h->addStretch(1);
-			grid->addWidget(holder, line - 1, 1);
+			QHBoxLayout *h = prev->joined ? prev->joined : lineFor(*prev, line - 1);
+			r.label->setContentsMargins(12, 0, 2, 0);
+			int at = h->count() - 1;
+			h->insertWidget(at++, r.label);
+			h->insertWidget(at++, r.control);
+			h->insertWidget(at, r.revert);
+			r.joined = h;
+			r.lineName = prev->lineName;
+			nameRow(r, spokenName(r));
 			return;
 		}
 		r.label->setContentsMargins(16 * r.info.indent, 0, 12, 0);
-		grid->addWidget(r.label, line, 0);
-		grid->addWidget(r.control, line, 1);
-		grid->addWidget(r.revert, line, 2);
+		if (!r.info.line_label.empty()) {
+			r.lineLabel = new QLabel(qs(r.info.line_label));
+			r.lineLabel->setContentsMargins(16 * r.info.indent, 0, 12, 0);
+			r.lineName = r.lineLabel->text();
+			r.label->setContentsMargins(0, 0, 2, 0);
+			grid->addWidget(r.lineLabel, line, 0);
+		} else
+			grid->addWidget(r.label, line, 0);
+		nameRow(r, spokenName(r));
+		// A section's grid already puts each revert by its box.
+		if (inSection || (spans(r) && !r.lineLabel)) {
+			grid->addWidget(r.control, line, 1);
+			grid->addWidget(r.revert, line, 2);
+		} else
+			lineFor(r, line);
 		line++;
+	}
+
+	// Sliders and text boxes take the width, so their reverts line up at the right edge. Anything shorter has its revert right after it, as the boxes on a shared line do.
+	static bool spans(const Row &r) { return r.slider || (r.line && !r.chip); }
+
+	// A layout rather than a widget, so each label stays its box's sibling,
+	// where a screen reader looks for it.
+	static QHBoxLayout *lineFor(Row &r, int line) {
+		auto *h = new QHBoxLayout;
+		h->setContentsMargins(0, 0, 0, 0);
+		r.grid->removeWidget(r.control);
+		r.grid->removeWidget(r.revert);
+		if (r.lineLabel)
+			h->addWidget(r.label);
+		h->addWidget(r.control);
+		// the theme's revert resets only its dropdown, so it goes before the buttons
+		if (auto *box = r.info.chooser && r.combo ? qobject_cast<QBoxLayout *>(r.control->layout()) : nullptr) {
+			box->insertWidget(box->indexOf(r.combo) + 1, r.revert);
+		} else
+			h->addWidget(r.revert);
+		h->addStretch(1);
+		r.grid->addLayout(h, line, 1, 1, 2);
+		r.joined = h;
+		return h;
 	}
 
 	Row *rowFor(const rust::String &id) {
@@ -1592,7 +2325,7 @@ private:
 	// A row's label, after its graph's on Themes/Colors, where Low or Border
 	// alone doesn't say whose.
 	QString spokenName(const Row &r) const {
-		QString label = qs(r.info.label);
+		QString label = r.lineName.isEmpty() ? qs(r.info.label) : r.lineName + " " + qs(r.info.label);
 		for (const auto &s : sections)
 			if (s.graph == std::string(r.info.section) && s.title)
 				return qs(s.title->info.label) + " " + label;
@@ -1601,7 +2334,7 @@ private:
 
 	// What a screen reader calls each of the row's controls, which have no
 	// text of their own. It finds a label only beside what it labels, so the
-	// buddy is the control, not a box inside it. A dropdown takes its label
+	// buddy is the control rather than a box inside it. A dropdown takes its label
 	// from there, since Qt on Linux names it by its text.
 	static void nameRow(Row &r, const QString &name) {
 		if (r.label)
@@ -1645,8 +2378,8 @@ private:
 			lr.revert->setIcon(QIcon::fromTheme("edit-undo", style()->standardIcon(QStyle::SP_BrowserReload)));
 			lr.revert->setAutoRaise(true);
 			lr.grip = new Gripper;
-			lr.grip->setToolTip("Drag up or down to move this graph, or use Up and Down here. The top one is "
-								"drawn first: on the left in a horizontal panel, on top in a vertical one.");
+			lr.grip->setToolTip("Drag up or down to move this graph, or use Up and Down here. The top graph in the "
+								"list goes first, on the left of a horizontal panel or at the top of a vertical one.");
 			nameRow(*lr.width, graph + " width %");
 			nameRow(*lr.sample, graph + " sample %");
 			nameRow(*lr.time, graph + " time axis");
@@ -1671,15 +2404,15 @@ private:
 		auto *timeHead = new QLabel("Time axis");
 		auto *verticalHead = new QLabel("Vertical scale");
 		// about the column, since a row's tip names its graph and how it was set
-		widthHead->setToolTip("How wide each graph is, or how tall on a vertical panel, as a percentage of Width px "
-							  "default, on the General tab.");
+		widthHead->setToolTip("How wide each graph is, as a percentage of Width px default on the General tab. On a "
+							  "vertical panel it's how tall.");
 		sampleHead->setToolTip("How often each graph is read and redrawn, as a percentage of Sample ms default, on "
-							   "the General tab. At 200% it's read half as often, and at 50% twice as often. Under "
-							   "50 ms counts as 50 ms.");
+							   "the General tab. At 200% it's read half as often, and at 50% twice as often. Anything "
+							   "under 50 ms counts as 50 ms.");
 		timeHead->setToolTip("How each graph spreads time across its width. Default follows Scale default under "
-							 "Time axis, on the General tab, where the tip tells the curves apart.");
-		verticalHead->setToolTip("How height goes up each graph. Global default follows Scale default under "
-								 "Vertical axis, on the General tab, where the tip tells the scales apart.");
+							 "Time axis on the General tab.");
+		verticalHead->setToolTip("How each graph turns values into height. Global default follows Scale default "
+								 "under Vertical axis, on the General tab, where its tip describes each scale.");
 		listGrid->addWidget(widthHead, 0, 2);
 		listGrid->addWidget(sampleHead, 0, 3);
 		listGrid->addWidget(timeHead, 0, 4);
@@ -1702,26 +2435,65 @@ private:
 		}
 		// the next drag event reads the new places
 		listGrid->activate();
-		std::vector<QWidget *> cells;
-		cells.reserve(listRows.size() * 8);
-		for (const auto &l : listRows)
-			std::ranges::copy(l.cells(), std::back_inserter(cells));
-		tabInOrder(cells);
+		orderTabs();
 	}
 
-	// Moving a widget in a layout leaves Tab where it was made, so Tab goes
-	// through `groups` in the order given, each keeping its own order inside.
-	static void tabInOrder(const std::vector<QWidget *> &groups) {
-		if (groups.empty())
+	// Tab goes the way the window reads, left to right and then down, with
+	// each revert after its box: the search box, its results, the tab list,
+	// the page, then the buttons. Qt's own order is the order things were
+	// made in, and moving a widget in a layout leaves Tab where it was, so
+	// this runs again after a move.
+	void orderTabs() {
+		if (!laidOut)
 			return;
-		QWidget *top = groups.front()->window();
-		std::vector<QWidget *> chain;
-		for (QWidget *g : groups)
-			for (QWidget *w = top->nextInFocusChain(); w != top; w = w->nextInFocusChain())
-				if ((w->focusPolicy() & Qt::TabFocus) && !w->focusProxy() && (w == g || g->isAncestorOf(w)))
-					chain.push_back(w);
+		std::vector<QWidget *> chain{search, results, tabList};
+		stopsIn(pages, chain);
+		std::ranges::copy(bottom, std::back_inserter(chain));
 		for (size_t i = 1; i < chain.size(); i++)
 			setTabOrder(chain[i - 1], chain[i]);
+	}
+
+	// Depth first through widgets and their layouts, with a grid read by
+	// line and column, whatever order its parts were added in.
+	static void stopsIn(QWidget *top, std::vector<QWidget *> &out) {
+		// what's still to walk, the next one last
+		std::vector<QObject *> left{top};
+		while (!left.empty()) {
+			QObject *next = left.back();
+			left.pop_back();
+			if (auto *l = qobject_cast<QLayout *>(next)) {
+				auto *grid = qobject_cast<QGridLayout *>(l);
+				std::vector<std::tuple<int, int, int>> at;
+				for (int i = 0; i < l->count(); i++) {
+					int line = 0;
+					int col = 0;
+					int lines = 0;
+					int cols = 0;
+					if (grid)
+						grid->getItemPosition(i, &line, &col, &lines, &cols);
+					at.emplace_back(line, col, i);
+				}
+				std::ranges::sort(at, std::greater());
+				for (const auto &[line, col, i] : at) {
+					QLayoutItem *it = l->itemAt(i);
+					if (QWidget *w = it->widget())
+						left.push_back(w);
+					else if (QLayout *sub = it->layout())
+						left.push_back(sub);
+				}
+				continue;
+			}
+			auto *w = qobject_cast<QWidget *>(next);
+			if (!w || w->isWindow())
+				continue;
+			if ((w->focusPolicy() & Qt::TabFocus) && !w->focusProxy())
+				out.push_back(w);
+			if (auto *s = qobject_cast<QScrollArea *>(w))
+				left.push_back(s->widget());
+			// a number box's own line goes with it
+			else if (!qobject_cast<QAbstractSpinBox *>(w) && !qobject_cast<QComboBox *>(w) && w->layout())
+				left.push_back(w->layout());
+		}
 	}
 
 	int listIndex(const std::string &name) const {
@@ -1788,6 +2560,8 @@ private:
 		});
 		// with keyboard tracking off, the box itself says nothing until it's left
 		connect(spin->findChild<QLineEdit *>(), &QLineEdit::textEdited, this, [this] { updateApply(); });
+		SelectOnClick::on(spin);
+		wheel->guard(spin);
 		return spin;
 	}
 
@@ -1817,6 +2591,7 @@ private:
 			h->setContentsMargins(0, 0, 0, 0);
 			h->addWidget(r.slider, 1);
 			h->addWidget(r.spin);
+			wheel->guard(r.slider);
 			return w;
 		}
 		case ControlKind::Number: {
@@ -1834,7 +2609,7 @@ private:
 				r.radios.push_back(b);
 				r.keys.push_back(std::string(r.info.options[i]));
 				connect(b, &QRadioButton::toggled, this, [this, &r, i](bool on) {
-					// the one turned off says so too, and the other one covers it
+					// the button turned off fires too, and the one turned on handles it
 					if (!on)
 						return;
 					set_text(d, r.id(), r.keys[i]);
@@ -1846,16 +2621,21 @@ private:
 			return w;
 		}
 		case ControlKind::Dropdown: {
-			r.combo = new QComboBox;
+			r.combo = new SnugCombo;
 			r.combo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+			wheel->guard(r.combo);
 			connect(r.combo, &QComboBox::activated, this, [this, &r](int i) {
 				if (i >= 0 && size_t(i) < r.keys.size())
 					set_text(d, r.id(), r.keys[size_t(i)]);
 				refresh();
 			});
-			if (!r.info.chooser)
-				return r.combo;
-			return themeButtons(r.combo);
+			if (r.info.chooser)
+				return themeButtons(r.combo);
+			for (size_t i = 0; i < r.info.options.size(); i++) {
+				r.combo->addItem(qs(r.info.option_labels[i]));
+				r.keys.push_back(std::string(r.info.options[i]));
+			}
+			return r.combo;
 		}
 		// a heading is drawn by placeRow, and has no control
 		case ControlKind::Heading:
@@ -1869,6 +2649,7 @@ private:
 			refresh();
 		});
 		connect(r.line, &QLineEdit::textEdited, this, [this] { updateApply(); });
+		SelectOnClick::on(r.line);
 		if (r.info.control != ControlKind::Color)
 			return r.line;
 
@@ -1894,13 +2675,13 @@ private:
 		renameTheme = new QPushButton("Rename...");
 		deleteTheme = new QPushButton("Delete");
 		auto *dice = new QPushButton("Randomize");
-		saveTheme->setToolTip("Keep the colors changed here in this theme.");
-		saveAs->setToolTip("Keep the colors showing as a new theme of your own.");
+		saveTheme->setToolTip("Save the colors changed here into this theme.");
+		saveAs->setToolTip("Save the colors shown here as a new theme of your own.");
 		renameTheme->setToolTip("Give this theme another name.");
 		deleteTheme->setToolTip("Delete this theme. Default is picked in its place.");
-		dice->setToolTip("Random colors for every graph, in one scheme around the User color, with the "
-						 "ones to watch kept red and orange. They're changes on this theme, so Save as keeps "
-						 "them and picking a theme drops them.");
+		dice->setToolTip("Pick random colors for every graph, in one scheme around the User color. Warning "
+						 "colors, such as I/O wait, stay red and orange. The new colors are changes on top of "
+						 "this theme, so Save as keeps them, and picking a theme drops them.");
 		for (auto *b : {saveTheme, saveAs, renameTheme, deleteTheme, dice})
 			b->setAutoDefault(false);
 		connect(saveTheme, &QPushButton::clicked, this, [this] {
@@ -1943,7 +2724,7 @@ private:
 			auto err = rename ? rename_theme(d, typed) : save_theme_as(d, typed);
 			if (err.empty())
 				break;
-			QMessageBox::warning(this, title, qs(err));
+			failed(rename ? "Theme wasn't renamed" : "Theme wasn't saved", qs(err), true);
 		}
 		refresh();
 	}
@@ -1966,7 +2747,7 @@ private:
 		live_clear(*live);
 		refresh();
 		if (auto err = reset_history(d); !err.empty())
-			QMessageBox::warning(this, "History wasn't reset", qs(err));
+			failed("History wasn't reset", qs(err), false);
 	}
 
 	// a box still being typed in, which counts as a change before it's left
@@ -2012,15 +2793,21 @@ private:
 		refresh();
 		if (err.empty())
 			return true;
-		QMessageBox::warning(this, "Settings weren't saved", qs(err));
+		failed("Settings weren't saved", qs(err), true);
 		return false;
+	}
+
+	// The title says what didn't happen, and `unchanged` adds the line that
+	// says nothing did (style guide, Message boxes).
+	void failed(const QString &title, const QString &why, bool unchanged) {
+		showBox(this, QMessageBox::Warning, title, unchanged ? why + "\n\nNothing was changed." : why);
 	}
 
 	void refresh() {
 		for (auto &rp : rows) {
 			Row &r = *rp;
 			if (r.head) {
-				const bool shown = row_state(d, r.id()).shown;
+				const bool shown = row_shown(d, r.info.id);
 				r.head->setVisible(shown);
 				r.rule->setVisible(shown);
 				if (r.gap >= 0 && !(shown && r.sided))
@@ -2029,17 +2816,20 @@ private:
 			// the graph list's rows have a control and no label or revert
 			if (!r.control)
 				continue;
-			auto st = row_state(d, r.id());
+			auto st = row_state(d, r.info.id);
 			r.canReset = st.can_reset;
-			for (QWidget *w : {static_cast<QWidget *>(r.label), r.control, static_cast<QWidget *>(r.revert)})
+			for (QWidget *w : {static_cast<QWidget *>(r.label), r.control, static_cast<QWidget *>(r.revert),
+					 static_cast<QWidget *>(r.lineLabel)})
 				if (w)
 					w->setVisible(st.shown);
-			// greyed while a switch above it is off, but its revert still works
-			for (QWidget *w : {static_cast<QWidget *>(r.label), r.control})
+			// grayed while a switch above it is off, but its revert still works
+			for (QWidget *w : {static_cast<QWidget *>(r.label), r.control, static_cast<QWidget *>(r.lineLabel)})
 				if (w)
 					w->setEnabled(st.counts);
 			const QString tip = qs(st.tip);
 			const QString text = qs(st.text);
+			if (r.lineLabel)
+				setTip(r.lineLabel, tip);
 			if (r.label) {
 				setTip(r.label, tip);
 				r.revert->setEnabled(st.can_reset);
@@ -2062,19 +2852,23 @@ private:
 			}
 			if (r.combo) {
 				const QSignalBlocker b(r.combo);
-				std::vector<std::string> keys;
-				for (auto &k : st.options)
-					keys.push_back(std::string(k));
-				if (keys != r.keys) {
-					r.keys = keys;
-					r.combo->clear();
-					for (auto &l : st.option_labels)
-						r.combo->addItem(qs(l));
+				// only the theme chooser's options change, as themes are saved, and the rest were filled at build
+				const auto &labels = r.info.chooser ? st.option_labels : r.info.option_labels;
+				if (r.info.chooser) {
+					std::vector<std::string> keys;
+					for (auto &k : st.options)
+						keys.push_back(std::string(k));
+					if (keys != r.keys) {
+						r.keys = keys;
+						r.combo->clear();
+						for (const auto &l : labels)
+							r.combo->addItem(qs(l));
+					}
 				}
 				for (size_t i = 0; i < r.keys.size(); i++) {
 					const bool on = QString::fromStdString(r.keys[i]) == text;
 					// a theme with changes on top says "Name *"
-					r.combo->setItemText(int(i), on && !st.choice.empty() ? qs(st.choice) : qs(st.option_labels[i]));
+					r.combo->setItemText(int(i), on && !st.choice.empty() ? qs(st.choice) : qs(labels[i]));
 					if (on)
 						r.combo->setCurrentIndex(int(i));
 				}
@@ -2090,7 +2884,10 @@ private:
 				r.line->setText(text);
 				setTip(r.line, tip);
 			}
-			// a style sheet costs a restyle, and most refreshes change no color
+			// fixed but for why it's grayed, which starts every tip in the row
+			if (r.chip)
+				setTip(r.chip, st.why.empty() ? QString("Pick a color.") : qs(st.why) + "\n\nPick a color.");
+			// a style sheet costs a restyle, and most refreshes don't change any color
 			if (r.chip && text != r.chipColor) {
 				r.chipColor = text;
 				r.chip->setStyleSheet(QString("background-color: %1; border: 1px solid palette(mid);").arg(text));
@@ -2156,7 +2953,7 @@ private:
 			(void)!write(writeEnd, "w", 1);
 		errno = saved;
 	}
-	// a signal handler can reach nothing else
+	// a signal handler can't safely touch anything else
 	static inline volatile std::sig_atomic_t writeEnd =
 		-1; // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
 	std::array<int, 2> fds{-1, -1};
@@ -2188,9 +2985,9 @@ struct XcbClientMessage {
 };
 
 // A window on another workspace is unmapped there, and Qt doesn't ask to
-// activate a window it thinks is unmapped. So this asks the way a task list
-// does, as a pager, which the window manager follows to the window's
-// workspace or brings it over, as it's set to. Nothing on Wayland.
+// activate a window it thinks is unmapped. So this asks as a pager would, and
+// the window manager either switches to the window's workspace or brings the
+// window over, depending on its settings. Does nothing on Wayland.
 void askActive(QWidget &w) {
 	auto *x11 = qApp->nativeInterface<QNativeInterface::QX11Application>();
 	void *lib = x11 ? dlopen("libxcb.so.1", RTLD_LAZY | RTLD_NOLOAD) : nullptr;
@@ -2239,22 +3036,46 @@ void comeForward(QWidget &w) {
 	askActive(top ? *top : w);
 }
 
+// the handler that was in place before App, for while it starts
+QtMessageHandler &qtSaidBefore() {
+	static QtMessageHandler was = nullptr;
+	return was;
+}
+
+// A platform that can't start, such as xcb with no display, is a qFatal,
+// which aborts with a core dump. Qt's own lines say why, so pass them on and
+// quit with 1, as for any other failure.
+void quitOnFatal(QtMsgType type, const QMessageLogContext &where, const QString &text) {
+	if (qtSaidBefore())
+		qtSaidBefore()(type, where, text);
+	else
+		std::fputs(qPrintable(qFormatLogMessage(type, where, text) + '\n'), stderr);
+	if (type == QtFatalMsg) {
+		std::fflush(stderr);
+		std::_Exit(1);
+	}
+}
+
 // Qt reads argc and argv for as long as the app lives, and the platform
 // before the app is made, so both come from a base built first.
 struct AppArgs {
 	explicit AppArgs(const QByteArray &platform) {
 		if (!platform.isEmpty())
 			qputenv("QT_QPA_PLATFORM", platform);
+		qtSaidBefore() = qInstallMessageHandler(quitOnFatal);
 	}
 	int argc = 1;
 	std::array<char, sizeof("tukzmon-settings")> name{"tukzmon-settings"};
 	std::array<char *, 2> argv{name.data(), nullptr};
 };
 
-// One per call. The test hooks pass an offscreen platform.
+// One per call. The test hooks pass an offscreen platform. Only a platform
+// that fails to start quits on its fatal message. A later one still aborts.
 class App final : AppArgs, public QApplication {
 public:
-	explicit App(const QByteArray &platform = {}) : AppArgs(platform), QApplication(argc, argv.data()) {}
+	explicit App(const QByteArray &platform = {}) : AppArgs(platform), QApplication(argc, argv.data()) {
+		qInstallMessageHandler(qtSaidBefore());
+	}
 };
 
 void openSized(Window &w) {
@@ -2262,19 +3083,30 @@ void openSized(Window &w) {
 	// filled, which squeezed the graph list
 	for (auto *c : w.findChildren<QWidget *>())
 		c->updateGeometry();
+	// that only invalidates each widget's own layout, and a row's line nested in it kept an old, narrower size, so General opened too narrow and scrolled
+	for (auto *l : w.findChildren<QLayout *>())
+		l->invalidate();
 	QSize size = w.sizeHint().expandedTo(QSize(560, 420));
 	if (const QScreen *screen = w.screen())
 		size = fitSize(size, screen->availableGeometry(), QMargins());
 	w.resize(size);
 }
 
+// Cancel, Esc and the close button aren't failures, and the panel puts a
+// nonzero exit in the item's tip.
+int shownUntilClosed(Window &w) {
+	w.exec();
+	return 0;
+}
+
+void unreadable(const QString &text) { showBox(nullptr, QMessageBox::Critical, "Settings can't be read", text + "\n\nNothing was changed."); }
+
 } // namespace
 
 void say_unreadable(rust::Str text) {
 	const App app;
 	QApplication::setApplicationName("tukzmon-settings");
-	QMessageBox::critical(nullptr, "Settings can't be read",
-		QString::fromUtf8(text.data(), int(text.size())) + "\n\nNothing was changed.");
+	unreadable(QString::fromUtf8(text.data(), int(text.size())));
 }
 
 std::int32_t run_dialog(Dialog &d, rust::Str snapshot) {
@@ -2287,7 +3119,7 @@ std::int32_t run_dialog(Dialog &d, rust::Str snapshot) {
 	openSized(w);
 	if (snapshot.empty()) {
 		const Wake wake([&w] { comeForward(w); });
-		return w.exec() == QDialog::Accepted ? 0 : 1;
+		return shownUntilClosed(w);
 	}
 
 	// one picture per tab with rows, as base-1.png, base-2.png, and so on, then
@@ -2323,6 +3155,15 @@ rust::Vec<rust::String> greyed_rows(Dialog &d) {
 	for (auto &id : w.greyed())
 		ids.push_back(rust::String(id));
 	return ids;
+}
+
+rust::Vec<rust::String> greyed_tips_without_why(Dialog &d) {
+	const App app("offscreen");
+	const Window w(d);
+	rust::Vec<rust::String> out;
+	for (auto &line : w.greyedTipsWithoutWhy())
+		out.push_back(rust::String(line));
+	return out;
 }
 
 rust::Vec<std::int32_t> graph_list_places(Dialog &d) {
@@ -2425,6 +3266,134 @@ rust::Vec<rust::String> tabs_by_key(Dialog &d, bool back, bool fromPage, bool pa
 	return out;
 }
 
+rust::Vec<TabShown> tabs_picked(Dialog &d, rust::Str picks) {
+	const App app("offscreen");
+	Window w(d);
+	w.show();
+	rust::Vec<TabShown> out;
+	for (const QString &want : QString::fromUtf8(picks.data(), int(picks.size())).split(',')) {
+		for (int i = 0; i < w.tabCount(); i++)
+			if (QString::fromStdString(w.tabText(i)).trimmed() == want)
+				w.select(i);
+		tukzmon::App::processEvents();
+		out.push_back(shownNow(w, w.selectedText()));
+	}
+	return out;
+}
+
+rust::Vec<rust::String> search_steps(Dialog &d) {
+	const App app("offscreen");
+	Window w(d);
+	openSized(w);
+	w.show();
+	w.activateWindow();
+	tukzmon::App::processEvents();
+	const QSize size = w.size();
+	rust::Vec<rust::String> out;
+	auto say = [&out](const QString &line) { out.push_back(rust::String(line.toStdString())); };
+	auto focus = [] {
+		const QWidget *f = QApplication::focusWidget();
+		return f ? QString(f->metaObject()->className()) + "|" + f->accessibleName() : QString("none");
+	};
+	// the app filter runs only on the first QApplication's thread, as in tabs_by_key
+	auto key = [&w](int k, Qt::KeyboardModifiers mods = Qt::NoModifier, const QString &text = QString()) {
+		QWidget *to = QApplication::focusWidget() ? QApplication::focusWidget() : &w;
+		QKeyEvent down(QEvent::KeyPress, k, mods, text);
+		if (!w.eventFilter(to, &down))
+			QApplication::sendEvent(to, &down);
+		QKeyEvent up(QEvent::KeyRelease, k, mods, text);
+		QApplication::sendEvent(to, &up);
+		tukzmon::App::processEvents();
+	};
+	auto type = [&](const QString &text) {
+		w.searchBox()->selectAll();
+		key(Qt::Key_Backspace);
+		for (const QChar c : text)
+			key(c == ' ' ? int(Qt::Key_Space) : int(c.toUpper().unicode()), Qt::NoModifier, QString(c));
+	};
+	auto state = [&] {
+		const QListWidget *l = w.resultList();
+		return QString("results %1 row %2 first %3 nomatch %4 size %5")
+			.arg(w.searching() ? l->count() : -1)
+			.arg(l->currentRow())
+			.arg(l->count() > 0 ? l->item(0)->text() : QString())
+			.arg(int(w.noMatchShown()))
+			.arg(w.size() == size ? "same" : "changed");
+	};
+	// where search went: the tab picked, the focus, whether it's in view,
+	// lit, and the box after
+	auto went = [&] {
+		const QWidget *f = QApplication::focusWidget();
+		bool inView = false;
+		for (const QWidget *p = f; p && !inView; p = p->parentWidget())
+			if (const auto *s = qobject_cast<const QScrollArea *>(p)) {
+				const QRect at(f->mapTo(s->viewport(), QPoint()), f->size());
+				inView = s->viewport()->rect().contains(at);
+			}
+		return QString("tab %1 focus %2 seen %3 lit %4 box '%5' searching %6 size %7")
+			.arg(QString::fromStdString(w.selectedText()).trimmed(), focus())
+			.arg(int(inView))
+			.arg(int(w.flashOver(f)))
+			.arg(w.searchBox()->text())
+			.arg(int(w.searching()))
+			.arg(w.size() == size ? "same" : "changed");
+	};
+	say("open " + focus());
+	if (QWidget *box = w.firstBox(true))
+		box->setFocus();
+	key(Qt::Key_F, Qt::ControlModifier);
+	say("ctrl+f " + focus());
+	type("border");
+	say(state());
+	w.resultList()->setFocus();
+	key(Qt::Key_F, Qt::ControlModifier);
+	say("again " + focus() + " picked '" + w.searchBox()->selectedText() + "'");
+	key(Qt::Key_Down);
+	key(Qt::Key_Down);
+	say("down " + state());
+	key(Qt::Key_Up);
+	say("up " + state());
+	type("plugged in");
+	say(state());
+	key(Qt::Key_Return);
+	say("enter " + went());
+	QElapsedTimer t;
+	t.start();
+	while (w.flashing() && t.elapsed() < FLASH_MS + 2000)
+		tukzmon::App::processEvents(QEventLoop::AllEvents, 50);
+	say(QString("faded %1 after %2").arg(int(!w.flashing())).arg(t.elapsed() >= FLASH_MS - 100 ? "long" : "short"));
+	w.searchBox()->setFocus();
+	type("keep across");
+	QListWidget *l = w.resultList();
+	if (l->count() > 0) {
+		const QPoint at = l->visualItemRect(l->item(0)).center();
+		for (const auto kind : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+			QMouseEvent e(kind, QPointF(at), QPointF(l->viewport()->mapToGlobal(at)), Qt::LeftButton,
+				kind == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
+			QApplication::sendEvent(l->viewport(), &e);
+		}
+		tukzmon::App::processEvents();
+	}
+	say("click " + went());
+	w.searchBox()->setFocus();
+	type("cpu");
+	w.select(1);
+	tukzmon::App::processEvents();
+	say("picked " + went());
+	w.searchBox()->setFocus();
+	type("zzqqxx");
+	say(state());
+	key(Qt::Key_Escape);
+	say(QString("esc box '%1' searching %2 open %3 focus %4")
+			.arg(w.searchBox()->text())
+			.arg(int(w.searching()))
+			.arg(int(w.isVisible()))
+			.arg(focus()));
+	key(Qt::Key_Escape);
+	say(QString("esc open %1 %2").arg(int(w.isVisible())).arg(w.result() == QDialog::Rejected ? "cancel" : "ok"));
+	return out;
+}
+
 rust::Vec<rust::String> section_tops(Dialog &d) {
 	const App app("offscreen");
 	Window w(d);
@@ -2451,13 +3420,16 @@ rust::Vec<rust::String> row_spots(Dialog &d) {
 	return out;
 }
 
-rust::Vec<rust::String> colors_row_spots(Dialog &d) {
+rust::Vec<rust::String> colors_row_spots(Dialog &d) { return tab_row_spots(d, "Colors"); }
+
+rust::Vec<rust::String> tab_row_spots(Dialog &d, rust::Str tab) {
 	const App app("offscreen");
 	Window w(d);
 	openSized(w);
 	w.show();
+	const QString want = QString::fromUtf8(tab.data(), int(tab.size()));
 	for (int i = 0; i < w.tabCount(); i++)
-		if (QString::fromStdString(w.tabText(i)).trimmed() == "Colors")
+		if (QString::fromStdString(w.tabText(i)).trimmed() == want)
 			w.select(i);
 	tukzmon::App::processEvents();
 	rust::Vec<rust::String> out;
@@ -2544,6 +3516,64 @@ rust::Vec<rust::String> enter_on(Dialog &d, rust::Str button) {
 	return out;
 }
 
+rust::Vec<rust::String> footer_keys(Dialog &d) {
+	const App app("offscreen");
+	rust::Vec<rust::String> out;
+	{
+		Window w(d);
+		auto pick = w.firstPicker();
+		for (QWidget *top : std::initializer_list<QWidget *>{&w, pick.get()}) {
+			if (!top)
+				continue;
+			for (QWidget *c : top->findChildren<QWidget *>()) {
+				// the picker is the window's child
+				if (c->window() != top)
+					continue;
+				QString text;
+				if (auto *b = qobject_cast<QAbstractButton *>(c))
+					text = b->text();
+				else if (auto *l = qobject_cast<QLabel *>(c); l && l->buddy())
+					text = l->text();
+				const QKeySequence key = QKeySequence::mnemonic(text);
+				if (!key.isEmpty())
+					out.push_back(rust::String(QString("%1 %2 %3")
+							.arg(top == &w ? "window" : "picker", key.toString(), text.remove('&'))
+							.toStdString()));
+			}
+		}
+		if (pick)
+			pick->reject();
+	}
+	for (const auto &[key, name] : {std::pair{Qt::Key_A, "A"}, std::pair{Qt::Key_C, "C"}, std::pair{Qt::Key_O, "O"}}) {
+		Window w(d);
+		w.show();
+		w.activateWindow();
+		tukzmon::App::processEvents();
+		if (QWidget *box = w.firstBox(true))
+			box->setFocus();
+		tukzmon::App::processEvents();
+		QStringList clicked;
+		for (auto *b : w.findChildren<QPushButton *>())
+			QObject::connect(b, &QPushButton::clicked, &w,
+				[&clicked, b] { clicked << QString(b->text()).remove('&'); });
+		QWidget *to = QApplication::focusWidget() ? QApplication::focusWidget() : &w;
+		const QString typed = QString(name).toLower();
+		QKeyEvent down(QEvent::KeyPress, key, Qt::AltModifier, typed);
+		QKeyEvent up(QEvent::KeyRelease, key, Qt::AltModifier, typed);
+		QApplication::sendEvent(to, &down);
+		QApplication::sendEvent(to, &up);
+		// a mnemonic clicks the way animateClick does, after a moment
+		QElapsedTimer t;
+		t.start();
+		while (clicked.isEmpty() && t.elapsed() < 1000)
+			tukzmon::App::processEvents(QEventLoop::AllEvents, 20);
+		const char *closed = w.result() == QDialog::Accepted ? "ok" : "cancel";
+		out.push_back(rust::String(
+			QString("Alt+%1 %2 %3").arg(name, clicked.join(","), w.isVisible() ? "open" : closed).toStdString()));
+	}
+	return out;
+}
+
 rust::Vec<rust::String> list_head_tips(Dialog &d) {
 	const App app("offscreen");
 	const Window w(d);
@@ -2607,6 +3637,144 @@ rust::Vec<bool> teardown_while_typing(Dialog &d) {
 	out.push_back(w->applyOn());
 	w.reset();
 	out.push_back(is_dirty(d));
+	return out;
+}
+
+rust::Vec<rust::String> click_selects(Dialog &d) {
+	const App app("offscreen");
+	Window w(d);
+	openSized(w);
+	w.show();
+	w.activateWindow();
+	tukzmon::App::processEvents();
+	rust::Vec<rust::String> out;
+	const std::vector<std::pair<const char *, QWidget *>> fields{{"search", w.searchBox()},
+		{"number", w.firstBox(true)}, {"color", w.firstBox(false)}};
+	for (const auto &f : fields) {
+		const char *name = f.first;
+		QWidget *field = f.second;
+		for (int i = 0; field && !field->isVisible() && i < w.tabCount(); i++) {
+			w.select(i);
+			tukzmon::App::processEvents();
+		}
+		auto *edit = field ? qobject_cast<QLineEdit *>(field) : nullptr;
+		if (field && !edit)
+			edit = field->findChild<QLineEdit *>();
+		if (!edit || !field->isVisible())
+			continue;
+		auto mouse = [edit](QEvent::Type type, QPoint at, Qt::MouseButtons held) {
+			QMouseEvent e(type, QPointF(at), QPointF(edit->mapToGlobal(at)), Qt::LeftButton, held, Qt::NoModifier);
+			QApplication::sendEvent(edit, &e);
+		};
+		// as a press does it, before the line edit has the press
+		auto enter = [&w, field] {
+			w.pageList()->setFocus(Qt::OtherFocusReason);
+			tukzmon::App::processEvents();
+			field->setFocus(Qt::MouseFocusReason);
+		};
+		auto all = [edit] {
+			tukzmon::App::processEvents();
+			return int(edit->hasSelectedText() && edit->selectedText() == edit->text());
+		};
+		if (edit->text().size() < 3)
+			edit->setText(edit->text() + "123");
+		const QPoint mid = edit->rect().center();
+		enter();
+		mouse(QEvent::MouseButtonPress, mid, Qt::LeftButton);
+		mouse(QEvent::MouseButtonRelease, mid, Qt::NoButton);
+		const int click = all();
+		mouse(QEvent::MouseButtonPress, mid, Qt::LeftButton);
+		mouse(QEvent::MouseButtonRelease, mid, Qt::NoButton);
+		tukzmon::App::processEvents();
+		const int again = int(edit->hasSelectedText());
+		enter();
+		// over the first letter only
+		QPoint start(edit->rect().left() + 2, mid.y());
+		while (start.x() < edit->width() && edit->cursorPositionAt(start) < 0)
+			start.rx()++;
+		QPoint stop = start;
+		while (stop.x() < edit->width() && edit->cursorPositionAt(stop) < 1)
+			stop.rx()++;
+		stop.rx() += 2;
+		mouse(QEvent::MouseButtonPress, start, Qt::LeftButton);
+		mouse(QEvent::MouseMove, stop, Qt::LeftButton);
+		mouse(QEvent::MouseButtonRelease, stop, Qt::NoButton);
+		const int drag = all();
+		out.push_back(rust::String(QString("%1 click %2 again %3 drag %4 kept %5")
+				.arg(name)
+				.arg(click)
+				.arg(again)
+				.arg(drag)
+				.arg(int(edit->hasSelectedText()))
+				.toStdString()));
+		w.searchBox()->clear();
+	}
+	return out;
+}
+
+// A press that focuses a field off its text, on a spin arrow or the clear
+// button, then a click in the text, which places the caret.
+rust::Vec<rust::String> click_aside_selects(Dialog &d) {
+	const App app("offscreen");
+	Window w(d);
+	openSized(w);
+	w.show();
+	w.activateWindow();
+	tukzmon::App::processEvents();
+	rust::Vec<rust::String> out;
+	const std::vector<std::pair<const char *, QWidget *>> fields{{"search", w.searchBox()}, {"number", w.firstBox(true)}};
+	for (const auto &[name, field] : fields) {
+		for (int i = 0; field && !field->isVisible() && i < w.tabCount(); i++) {
+			w.select(i);
+			tukzmon::App::processEvents();
+		}
+		auto *edit = field ? qobject_cast<QLineEdit *>(field) : nullptr;
+		if (field && !edit)
+			edit = field->findChild<QLineEdit *>();
+		if (!edit || !field->isVisible())
+			continue;
+		auto mouse = [](QWidget *to, QEvent::Type type, QPoint at, Qt::MouseButtons held) {
+			QMouseEvent e(type, QPointF(at), QPointF(to->mapToGlobal(at)), Qt::LeftButton, held, Qt::NoModifier);
+			QApplication::sendEvent(to, &e);
+		};
+		auto click = [&mouse](QWidget *to, QPoint at) {
+			mouse(to, QEvent::MouseButtonPress, at, Qt::LeftButton);
+			mouse(to, QEvent::MouseButtonRelease, at, Qt::NoButton);
+		};
+		QString aside = "none";
+		if (edit->text().size() < 3)
+			edit->setText(edit->text() + "123");
+		w.pageList()->setFocus(Qt::OtherFocusReason);
+		tukzmon::App::processEvents();
+		// as a press does it, before the press itself
+		field->setFocus(Qt::MouseFocusReason);
+		if (auto *spin = qobject_cast<QAbstractSpinBox *>(field)) {
+			QStyleOptionSpinBox opt;
+			opt.initFrom(spin);
+			opt.subControls = QStyle::SC_All;
+			opt.buttonSymbols = spin->buttonSymbols();
+			opt.frame = spin->hasFrame();
+			opt.stepEnabled = QAbstractSpinBox::StepUpEnabled | QAbstractSpinBox::StepDownEnabled;
+			auto *dbl = qobject_cast<QDoubleSpinBox *>(spin);
+			const bool atTop = dbl && dbl->value() >= dbl->maximum();
+			const QRect arrow = spin->style()->subControlRect(QStyle::CC_SpinBox, &opt, atTop ? QStyle::SC_SpinBoxDown : QStyle::SC_SpinBoxUp, spin);
+			const QString was = spin->text();
+			click(spin, arrow.center());
+			aside = spin->text() != was ? "stepped" : "missed";
+		} else if (auto *clear = edit->findChild<QToolButton *>(); clear && clear->isVisible()) {
+			click(clear, clear->rect().center());
+			aside = edit->text().isEmpty() ? "cleared" : "missed";
+			tukzmon::App::processEvents();
+			for (const char c : {'c', 'p', 'u'})
+				press(edit, Qt::Key_A + (c - 'a'), QString(c));
+		}
+		tukzmon::App::processEvents();
+		click(edit, edit->rect().center());
+		tukzmon::App::processEvents();
+		const bool all = edit->hasSelectedText() && edit->selectedText() == edit->text();
+		out.push_back(rust::String(QString("%1 %2 all %3").arg(name, aside).arg(int(all)).toStdString()));
+		w.searchBox()->clear();
+	}
 	return out;
 }
 
@@ -2726,6 +3894,36 @@ double empty_box_contrast(bool dark) {
 	return best;
 }
 
+rust::Vec<std::int32_t> slider_accent_pixels() {
+	const App app("offscreen");
+	tukzmon::App::setStyle(new BoxStyle);
+	// as the GTK theme gives it, with the same accent when disabled
+	QPalette pal = QApplication::palette();
+	const QColor accent("#3584e4");
+	for (auto group : {QPalette::Active, QPalette::Inactive, QPalette::Disabled})
+		pal.setColor(group, QPalette::Highlight, accent);
+	tukzmon::App::setPalette(pal);
+	rust::Vec<std::int32_t> out;
+	for (const bool on : {true, false}) {
+		TrackSlider s;
+		s.setRange(0, SLIDER_STEPS);
+		s.setValue(SLIDER_STEPS / 2);
+		s.resize(200, 24);
+		s.setEnabled(on);
+		const QImage img = s.grab().toImage();
+		std::int32_t n = 0;
+		for (int y = 0; y < img.height(); y++)
+			for (int x = 0; x < img.width(); x++) {
+				const QColor c = img.pixelColor(x, y);
+				// blue well over red and green, as only the accent is here
+				if (c.blue() - std::max(c.red(), c.green()) > 60)
+					n++;
+			}
+		out.push_back(n);
+	}
+	return out;
+}
+
 rust::Vec<rust::String> button_gaps(Dialog &d) {
 	const App app("offscreen");
 	tukzmon::App::setStyle(new BoxStyle);
@@ -2831,6 +4029,92 @@ rust::Vec<rust::String> question_defaults(Dialog &d) {
 	return out;
 }
 
+// every box that names what was typed, with the name as a tag
+rust::Vec<rust::String> boxes_as_typed(Dialog &d) {
+	const App app("offscreen");
+	Window w(d);
+	const QString name = "<u>Mine</u>";
+	rust::Vec<rust::String> out;
+	int asked = 0;
+	QTimer answer;
+	QObject::connect(&answer, &QTimer::timeout, [&out, &asked, &name] {
+		QWidget *top = QApplication::activeModalWidget();
+		if (!top || !top->isVisible())
+			return;
+		if (auto *box = qobject_cast<QMessageBox *>(top)) {
+			out.push_back(rust::String(QString("%1|%2|%3").arg(box->windowTitle()).arg(int(box->textFormat())).arg(box->text()).toStdString()));
+			(box->button(QMessageBox::No) ? box->button(QMessageBox::No) : box->button(QMessageBox::Ok))->click();
+		} else if (auto *ask = qobject_cast<QInputDialog *>(top)) {
+			// the name that's taken, then Cancel on the ask that comes back
+			if (asked++ % 2 == 0) {
+				ask->setTextValue(name);
+				ask->accept();
+			} else {
+				ask->reject();
+			}
+		}
+	});
+	answer.start(10);
+	save_theme_as(d, name.toStdString());
+	w.askDelete(name);
+	w.askThemeName(false);
+	unreadable("/tmp/<b>x</b>.shcl: Permission denied");
+	return out;
+}
+
+rust::Vec<rust::String> picker_tips(Dialog &d) {
+	const App app("offscreen");
+	Window w(d);
+	rust::Vec<rust::String> out;
+	auto pick = w.firstPicker();
+	if (!pick)
+		return out;
+	for (QWidget *c : pick->findChildren<QWidget *>()) {
+		if (!(c->focusPolicy() & Qt::TabFocus))
+			continue;
+		bool inner = false;
+		for (QWidget *up = c->parentWidget(); up && up != pick.get(); up = up->parentWidget())
+			inner |= qobject_cast<QAbstractSpinBox *>(up) != nullptr;
+		if (!inner)
+			out.push_back(
+				rust::String(QString(c->metaObject()->className()).toStdString() + "|" + c->toolTip().toStdString()));
+	}
+	pick->reject();
+	return out;
+}
+
+rust::Vec<rust::String> failure_boxes(Dialog &d) {
+	const App app("offscreen");
+	Window w(d);
+	rust::Vec<rust::String> out;
+	int asked = 0;
+	QTimer answer;
+	QObject::connect(&answer, &QTimer::timeout, [&out, &asked] {
+		QWidget *top = QApplication::activeModalWidget();
+		if (!top || !top->isVisible())
+			return;
+		if (auto *box = qobject_cast<QMessageBox *>(top)) {
+			out.push_back(rust::String((box->windowTitle() + "|" + box->text()).toStdString()));
+			box->button(QMessageBox::Ok)->click();
+		} else if (auto *ask = qobject_cast<QInputDialog *>(top)) {
+			// a blank name, then Cancel on the ask that comes back after it
+			if (asked++ % 2 == 0) {
+				ask->setTextValue("");
+				ask->accept();
+			} else {
+				ask->reject();
+			}
+		}
+	});
+	answer.start(10);
+	w.askThemeName(false);
+	save_theme_as(d, "Mine");
+	w.askThemeName(true);
+	randomize_theme(d);
+	out.push_back(rust::String(std::string("saved ") + (w.saveNow() ? "1" : "0")));
+	return out;
+}
+
 rust::Vec<rust::String> tab_walk(Dialog &d, bool colors, std::size_t from, std::size_t to) {
 	const App app("offscreen");
 	Window w(d);
@@ -2860,6 +4144,171 @@ rust::Vec<rust::String> tab_walk(Dialog &d, bool colors, std::size_t from, std::
 		tukzmon::App::processEvents();
 	}
 	return out;
+}
+
+rust::Vec<rust::String> tab_chain(Dialog &d, rust::Str tab) {
+	const App app("offscreen");
+	Window w(d);
+	openSized(w);
+	w.show();
+	w.activateWindow();
+	const QString want = QString::fromUtf8(tab.data(), int(tab.size()));
+	for (int i = 0; i < w.tabCount(); i++)
+		if (QString::fromStdString(w.tabText(i)).trimmed() == want)
+			w.select(i);
+	tukzmon::App::processEvents();
+	w.searchBox()->setFocus(Qt::TabFocusReason);
+	tukzmon::App::processEvents();
+	rust::Vec<rust::String> out;
+	for (int i = 0; i < 3000; i++) {
+		QWidget *at = QApplication::focusWidget();
+		if (i > 0 && at == w.searchBox())
+			break;
+		out.push_back(rust::String(w.stopName(at)));
+		if (!at)
+			break;
+		QKeyEvent key(QEvent::KeyPress, Qt::Key_Tab, Qt::NoModifier);
+		QApplication::sendEvent(at, &key);
+		tukzmon::App::processEvents();
+	}
+	return out;
+}
+
+rust::Vec<rust::String> wheel_steps(Dialog &d) {
+	const App app("offscreen");
+	Window w(d);
+	openSized(w);
+	w.show();
+	w.activateWindow();
+	tukzmon::App::processEvents();
+	// short, so General scrolls
+	w.resize(w.width(), 260);
+	tukzmon::App::processEvents();
+	const Row *row = w.firstSlider();
+	QAbstractScrollArea *page = nullptr;
+	for (QWidget *p = row ? row->slider->parentWidget() : nullptr; p && !page; p = p->parentWidget())
+		page = qobject_cast<QAbstractScrollArea *>(p);
+	if (!row || !page || !row->slider->isVisible())
+		return {};
+	QComboBox *combo = nullptr;
+	for (auto *c : w.findChildren<QComboBox *>())
+		if (!combo && c->isVisible() && page->isAncestorOf(c) && c->count() > 1)
+			combo = c;
+	auto *spin = row->spin;
+	rust::Vec<rust::String> out;
+	auto value = [&] {
+		return QString("%1 %2 %3").arg(row->slider->value()).arg(spin->value()).arg(combo ? combo->currentIndex() : -1);
+	};
+	auto roll = [&](const char *name, QWidget *to, bool focused) {
+		if (focused)
+			to->setFocus(Qt::OtherFocusReason);
+		else
+			w.pageList()->setFocus(Qt::OtherFocusReason);
+		tukzmon::App::processEvents();
+		page->verticalScrollBar()->setValue(0);
+		const QString was = value();
+		const QPointF at = QPointF(to->rect().center());
+		QWheelEvent e(at, QPointF(to->mapToGlobal(at.toPoint())), QPoint(), QPoint(0, -120), Qt::NoButton,
+			Qt::NoModifier, Qt::NoScrollPhase, false);
+		QApplication::sendEvent(to, &e);
+		tukzmon::App::processEvents();
+		out.push_back(rust::String(QString("%1%2 same %3 scrolled %4")
+				.arg(name, focused ? " focused" : "")
+				.arg(int(value() == was))
+				.arg(int(page->verticalScrollBar()->value() > 0))
+				.toStdString()));
+	};
+	for (const bool focused : {false, true}) {
+		roll("slider", row->slider, focused);
+		// a box's own line edit is what's under the pointer
+		roll("number", spin->findChild<QLineEdit *>(), focused);
+		if (combo)
+			roll("dropdown", combo, focused);
+	}
+	return out;
+}
+
+// Each guarded control, wheeled as the user would with the tab list focused, per control "name kept", or what took the focus.
+rust::Vec<rust::String> wheel_focus(Dialog &d) {
+	const App app("offscreen");
+	Window w(d);
+	openSized(w);
+	w.show();
+	w.activateWindow();
+	tukzmon::App::processEvents();
+	std::map<const QWidget *, std::string> seen;
+	for (int i = 0; i < w.tabCount(); i++) {
+		w.select(i);
+		tukzmon::App::processEvents();
+		for (const QPointer<QWidget> &c : w.wheelGuarded()) {
+			if (!c || seen.contains(c) || !c->isVisible())
+				continue;
+			for (QWidget *p = c->parentWidget(); p; p = p->parentWidget())
+				if (auto *s = qobject_cast<QScrollArea *>(p)) {
+					s->ensureWidgetVisible(c);
+					break;
+				}
+			w.pageList()->setFocus(Qt::OtherFocusReason);
+			tukzmon::App::processEvents();
+			const QPoint at = c->mapTo(&w, c->rect().center());
+			QWidget *under = w.childAt(at);
+			std::string &got = seen[c];
+			if (!under || (under != c && !c->isAncestorOf(under))) {
+				got = "covered";
+				continue;
+			}
+			QWheelEvent e(QPointF(under->mapFrom(&w, at)), QPointF(w.mapToGlobal(at)), QPoint(), QPoint(0, -120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+			QSpontaneKeyEvent::setSpontaneous(&e);
+			QApplication::instance()->notify(under, &e);
+			tukzmon::App::processEvents();
+			got = w.focusWidget() == w.pageList() ? "kept" : "to " + w.stopName(w.focusWidget());
+		}
+	}
+	rust::Vec<rust::String> out;
+	for (const QPointer<QWidget> &c : w.wheelGuarded()) {
+		const auto it = seen.find(c);
+		out.push_back(rust::String(w.stopName(c) + " " + (it == seen.end() ? "never shown" : it->second)));
+	}
+	return out;
+}
+
+std::int32_t close_at(Dialog &d, rust::Str picks, std::int32_t scroll, rust::Str search) {
+	const App app("offscreen");
+	Window w(d);
+	openSized(w);
+	w.show();
+	tukzmon::App::processEvents();
+	for (const QString &want : QString::fromUtf8(picks.data(), int(picks.size())).split(',', Qt::SkipEmptyParts)) {
+		for (int i = 0; i < w.tabCount(); i++)
+			if (QString::fromStdString(w.tabText(i)).trimmed() == want)
+				w.select(i);
+		tukzmon::App::processEvents();
+	}
+	QScrollArea *page = w.pageScroll();
+	if (page)
+		page->verticalScrollBar()->setValue(scroll);
+	w.searchBox()->setText(QString::fromUtf8(search.data(), int(search.size())));
+	tukzmon::App::processEvents();
+	const int at = page ? page->verticalScrollBar()->value() : -1;
+	w.reject();
+	return at;
+}
+
+rust::String opened_at(Dialog &d) {
+	const App app("offscreen");
+	Window w(d);
+	openSized(w);
+	w.show();
+	tukzmon::App::processEvents();
+	tukzmon::App::processEvents();
+	QStringList dim;
+	for (auto &l : w.dimLines())
+		dim << QString::fromStdString(l);
+	const QScrollArea *page = w.pageScroll();
+	return {QString("picked %1 dim %2 scroll %3")
+			.arg(QString::fromStdString(w.selectedText()).trimmed(), dim.join(","))
+			.arg(page ? page->verticalScrollBar()->value() : -1)
+			.toStdString()};
 }
 
 rust::Vec<rust::String> slider_clicks(Dialog &d) {
@@ -2933,6 +4382,30 @@ rust::Vec<rust::String> window_fit(Dialog &d, rust::Str screens) {
 	return out;
 }
 
+rust::Vec<rust::String> page_scroll_bars(Dialog &d, rust::Str screens, std::int32_t points) {
+	const App app("offscreen:configfile=" + QByteArray(screens.data(), qsizetype(screens.size())));
+	tukzmon::App::setStyle(new BoxStyle);
+	QFont font = QApplication::font();
+	font.setPointSize(points);
+	QApplication::setFont(font);
+	Window w(d);
+	openSized(w);
+	w.show();
+	rust::Vec<rust::String> out;
+	for (int i = 0; i < w.tabCount(); i++) {
+		if (!w.isLeaf(i))
+			continue;
+		w.select(i);
+		tukzmon::App::processEvents();
+		for (const auto *s : w.findChildren<QScrollArea *>())
+			if (s->isVisible())
+				out.push_back(rust::String(QString::fromStdString(w.tabText(i)).trimmed().toStdString() + " " +
+					std::to_string(int(s->horizontalScrollBar()->isVisible())) + " " +
+					std::to_string(int(s->verticalScrollBar()->isVisible()))));
+	}
+	return out;
+}
+
 rust::Vec<rust::String> squeezed(Dialog &d, rust::Str screens) {
 	const App app("offscreen:configfile=" + QByteArray(screens.data(), qsizetype(screens.size())));
 	tukzmon::App::setStyle(new BoxStyle);
@@ -2950,6 +4423,29 @@ rust::Vec<rust::String> squeezed(Dialog &d, rust::Str screens) {
 				out.push_back(rust::String(QString::fromStdString(w.tabText(i)).trimmed().toStdString() + ": " +
 					c->accessibleName().toStdString() + " " + std::to_string(c->width()) + " of " +
 					std::to_string(c->sizeHint().width())));
+	}
+	return out;
+}
+
+rust::Vec<std::uint64_t> soak_heap(Dialog &d, std::size_t rounds, std::size_t every, double step) {
+	const App app("offscreen");
+	tukzmon::App::setStyle(new BoxStyle);
+	Window w(d);
+	openSized(w);
+	w.show();
+	QApplication::processEvents();
+	rust::Vec<std::uint64_t> out;
+	out.reserve((rounds / std::max<std::size_t>(every, 1)) + 1);
+	for (std::size_t round = 1; round <= rounds; round++) {
+		w.soakRound(round, step);
+		if (every > 0 && round % every == 0) {
+			// the style's pixmaps fill a cache Qt bounds, and each Randomize
+			// adds new ones, which would hide a leak's growth
+			QPixmapCache::clear();
+			// in use, from the arenas and from mmap, as heaptrack counts it
+			const struct mallinfo2 m = mallinfo2();
+			out.push_back(std::uint64_t(m.uordblks) + std::uint64_t(m.hblkhd));
+		}
 	}
 	return out;
 }
@@ -2983,6 +4479,67 @@ rust::Vec<rust::String> woken_by_signal(Dialog &d) {
 		out.push_back(rust::String(w.isMinimized() ? "minimized" : "shown"));
 	}
 	out.push_back(rust::String("after " + handler()));
+	return out;
+}
+
+rust::Vec<rust::String> exit_on_close(Dialog &d) {
+	const App app("offscreen");
+	rust::Vec<rust::String> out;
+	const std::array<std::string, 3> ways{"cancel", "esc", "close"};
+	for (const auto &way : ways) {
+		Window w(d);
+		openSized(w);
+		bool closed = false;
+		QTimer::singleShot(0, &w, [&w, &way, &closed] {
+			closed = true;
+			if (way == "cancel") {
+				for (auto *b : w.findChildren<QPushButton *>())
+					if (b->isVisible() && b->text() == "&Cancel") {
+						b->click();
+						return;
+					}
+				closed = false;
+			} else if (way == "esc") {
+				QKeyEvent esc(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+				QApplication::sendEvent(&w, &esc);
+			} else {
+				w.close();
+			}
+		});
+		// so a way that doesn't close can't hang the test
+		QTimer::singleShot(5000, &w, [&w, &closed] {
+			closed = false;
+			w.done(QDialog::Accepted);
+		});
+		const int code = shownUntilClosed(w);
+		out.push_back(rust::String(way + " " + (closed && w.isHidden() ? std::to_string(code) : "stayed open")));
+	}
+	return out;
+}
+
+namespace {
+std::vector<std::string> &heard() {
+	static std::vector<std::string> said;
+	return said;
+}
+
+void hear(QtMsgType, const QMessageLogContext &, const QString &m) { heard().push_back(m.toStdString()); }
+} // namespace
+
+rust::Vec<rust::String> qt_warnings() {
+	heard().clear();
+	const QtMessageHandler was = qInstallMessageHandler(hear);
+	{
+		const App app("offscreen");
+		// a standard icon reads its image through the image format plugins
+		const QPixmap icon = QApplication::style()->standardIcon(QStyle::SP_DialogOkButton).pixmap(16);
+		if (icon.isNull())
+			heard().emplace_back("no icon");
+	}
+	qInstallMessageHandler(was);
+	rust::Vec<rust::String> out;
+	for (const auto &m : heard())
+		out.push_back(rust::String(m));
 	return out;
 }
 

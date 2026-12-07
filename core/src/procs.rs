@@ -13,7 +13,7 @@ use std::ptr::NonNull;
 
 use crate::collect::Collector;
 
-/// Below the first login user, as Debian and systemd number them.
+/// Uids below this are system ones, as Debian and systemd number them.
 const FIRST_USER: u32 = 1000;
 const NOBODY: u32 = 65534;
 
@@ -38,17 +38,13 @@ pub struct ProcsReader {
 impl ProcsReader {
 	/// Counts the numbered folders under `root`, with `me` as the user.
 	pub fn at(root: impl Into<PathBuf>, me: u32) -> Self {
-		ProcsReader {
-			root: root.into(),
-			me,
-			dir: None,
-		}
+		ProcsReader { root: root.into(), me, dir: None }
 	}
 }
 
-/// A folder kept open and listed again from the start, so a read is one
-/// `fstatat` a process, by name off the folder, with nothing allocated. A
-/// `std::fs::ReadDir` can't rewind, and makes 2 strings an entry.
+/// A folder kept open and listed again from the start, so a read costs one
+/// `fstatat` per process and allocates nothing. `std::fs::ReadDir` can't
+/// rewind, and makes 2 strings per entry.
 #[derive(Debug)]
 struct Listing(NonNull<libc::DIR>);
 
@@ -69,21 +65,14 @@ impl Listing {
 		};
 		// SAFETY: as above. Null is the end, or an error, which ends it too.
 		while let Some(entry) = NonNull::new(unsafe { libc::readdir(dir) }) {
-			// SAFETY: d_name is NUL-terminated, and holds until the next readdir.
+			// SAFETY: d_name is NUL-terminated, and valid until the next readdir.
 			let name = unsafe { CStr::from_ptr((*entry.as_ptr()).d_name.as_ptr()) };
 			if !name.to_bytes().iter().all(u8::is_ascii_digit) {
 				continue;
 			}
 			let mut st = MaybeUninit::<libc::stat>::uninit();
 			// SAFETY: name is a C string under fd, and st is room for a stat.
-			let gone = unsafe {
-				libc::fstatat(
-					fd,
-					name.as_ptr(),
-					st.as_mut_ptr(),
-					libc::AT_SYMLINK_NOFOLLOW,
-				)
-			} != 0;
+			let gone = unsafe { libc::fstatat(fd, name.as_ptr(), st.as_mut_ptr(), libc::AT_SYMLINK_NOFOLLOW) } != 0;
 			// gone since the listing
 			if gone {
 				continue;
@@ -118,8 +107,8 @@ impl Collector<3> for ProcsReader {
 		Some(r)
 	}
 
-	// The folder's owner, as htop reads it, rather than a status file per
-	// process. A process that stopped itself being dumped reads as root's.
+	// Reads the folder's owner, as htop does, rather than a status file per
+	// process. A process that made itself undumpable reads as root's.
 	fn read(&mut self) -> Option<[f32; 3]> {
 		let dir = match &mut self.dir {
 			Some(d) => d,
@@ -135,7 +124,7 @@ mod tests {
 
 	// Test ID: dep4h
 	#[test]
-	fn system_is_under_the_first_user_and_nobody() {
+	fn system_below_first_user() {
 		assert_eq!(owner(0, 1001), 0);
 		assert_eq!(owner(999, 1001), 0);
 		assert_eq!(owner(NOBODY, 1001), 0);
@@ -149,12 +138,9 @@ mod tests {
 	// Test ID: dep4j
 	#[test]
 	#[cfg_attr(miri, ignore = "Miri has no rewinddir")]
-	fn only_numbered_entries_are_counted() {
-		let dir = std::env::temp_dir().join(format!(
-			"test_tukzmon-core_{}_procs_numbered",
-			std::process::id()
-		));
-		let _ = std::fs::remove_dir_all(&dir);
+	fn numbered_entries_only() {
+		let dir = std::env::temp_dir().join(format!("test_tukzmon-core_{}_procs_numbered", std::process::id()));
+		std::fs::create_dir(&dir).unwrap();
 		for name in ["1", "42", "self", "sys", "4x2", "net"] {
 			std::fs::create_dir_all(dir.join(name)).unwrap();
 		}
@@ -171,12 +157,9 @@ mod tests {
 	// Test ID: dezd2
 	#[test]
 	#[cfg_attr(miri, ignore = "Miri has no rewinddir")]
-	fn each_read_lists_the_folder_again() {
-		let dir = std::env::temp_dir().join(format!(
-			"test_tukzmon-core_{}_procs_again",
-			std::process::id()
-		));
-		let _ = std::fs::remove_dir_all(&dir);
+	fn relists_each_read() {
+		let dir = std::env::temp_dir().join(format!("test_tukzmon-core_{}_procs_again", std::process::id()));
+		std::fs::create_dir(&dir).unwrap();
 		std::fs::create_dir_all(dir.join("1")).unwrap();
 		let me = std::fs::metadata(&dir).unwrap().uid();
 		let mine = owner(me, me);

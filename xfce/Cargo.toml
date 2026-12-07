@@ -15,6 +15,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 tukzmon-core = { path = "../core" }
+toolkit = { path = "../toolkit" }
 
 [lints]
 workspace = true

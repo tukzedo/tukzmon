@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Copyright © 2026 t00mietum (CryptogID: ปʬϝღถɔ4რఠΔթะ9ƾǝu)
 
-//! The panel's work in a loop, days of it with the clock skipped on, and the
-//! heap read at round N and 2N. Past the first max age the history is as big
-//! as it gets, so what's left to grow is a leak. cicd.bash runs it as the
-//! Soak leak check. `TUKZMON_SOAK_DIR` is where the report goes, and the dhat
+//! Runs the panel's work in a loop for days, with the clock skipped ahead,
+//! and reads the heap at round N and 2N. Past the first max age the history
+//! is as big as it gets, so anything still growing is a leak. cicd.bash runs
+//! it as the Soak leak check. `TUKZMON_SOAK_DIR` is where the report goes, and the dhat
 //! profile when it fails.
 
 use std::fmt::Write as _;
@@ -19,7 +19,7 @@ static ALLOC: dhat::Alloc = dhat::Alloc;
 /// Simulated seconds per round. A day is 4320 of them.
 const STEP: f64 = 20.0;
 /// Round N, at 50 hours. With the 1 day max age the test sets, the heap
-/// stops growing at about 22.
+/// stops growing at about 22 hours.
 const N: usize = 9000;
 /// Rounds between a save and load. N is a multiple, so both reads come
 /// straight after a load, when the history's buffers are sized alike.
@@ -35,23 +35,14 @@ fn out_dir() -> PathBuf {
 // Test ID: dee6p
 #[test]
 #[ignore = "the soak leak check, cicd.bash runs it"]
-fn the_heap_stops_growing_once_the_history_is_full() {
+fn heap_stops_growing_when_full() {
 	let dir = out_dir();
 	std::fs::create_dir_all(&dir).unwrap();
-	let _prof = dhat::Profiler::builder()
-		.testing()
-		.file_name(dir.join("soak-heap.json"))
-		.build();
+	let _prof = dhat::Profiler::builder().testing().file_name(dir.join("soak-heap.json")).build();
 	let hist = dir.join(format!("soak_{}.hist", std::process::id()));
-	let look = Look {
-		max_days: 1,
-		..Look::default()
-	};
+	let look = Look { max_age: 86400, ..Look::default() };
 	let mut g = Graphs::new(look);
-	assert!(
-		g.has(Which::Mem),
-		"no memory graph here, so half the work is left out"
-	);
+	assert!(g.has(Which::Mem), "no memory graph here, so half the work is left out");
 	let (w, h, scale) = (96, 48, 2);
 	// sized up front, or its own growth reads as the leak
 	let mut report = String::with_capacity((2 * N / KEEP_EVERY + 2) * 96);
@@ -70,15 +61,7 @@ fn the_heap_stops_growing_once_the_history_is_full() {
 			g.save(&hist).unwrap();
 			g.load(&hist).unwrap();
 			let s = dhat::HeapStats::get();
-			let _ = writeln!(
-				report,
-				"{round:>5}  {:>9.1}  {:>10}  {:>11}  {:>9}  {:>12}",
-				round as f64 * STEP / 3600.0,
-				s.curr_bytes,
-				s.curr_blocks,
-				s.max_bytes,
-				s.total_blocks
-			);
+			let _ = writeln!(report, "{round:>5}  {:>9.1}  {:>10}  {:>11}  {:>9}  {:>12}", round as f64 * STEP / 3600.0, s.curr_bytes, s.curr_blocks, s.max_bytes, s.total_blocks);
 			if round == N {
 				at_n = Some(s);
 			}
@@ -86,26 +69,8 @@ fn the_heap_stops_growing_once_the_history_is_full() {
 	}
 	let _ = std::fs::remove_file(&hist);
 	let (n, end) = (at_n.unwrap(), dhat::HeapStats::get());
-	let _ = writeln!(
-		report,
-		"round {N}: {} bytes in {} blocks; round {}: {} bytes in {} blocks; margin {MARGIN_BYTES} bytes, {MARGIN_BLOCKS} blocks",
-		n.curr_bytes,
-		n.curr_blocks,
-		2 * N,
-		end.curr_bytes,
-		end.curr_blocks
-	);
+	let _ = writeln!(report, "round {N}: {} bytes in {} blocks; round {}: {} bytes in {} blocks; margin {MARGIN_BYTES} bytes, {MARGIN_BLOCKS} blocks", n.curr_bytes, n.curr_blocks, 2 * N, end.curr_bytes, end.curr_blocks);
 	std::fs::write(dir.join("soak-heap.txt"), &report).unwrap();
-	dhat::assert!(
-		end.curr_bytes <= n.curr_bytes + MARGIN_BYTES,
-		"the heap grew from {} to {} bytes",
-		n.curr_bytes,
-		end.curr_bytes
-	);
-	dhat::assert!(
-		end.curr_blocks <= n.curr_blocks + MARGIN_BLOCKS,
-		"the heap grew from {} to {} blocks",
-		n.curr_blocks,
-		end.curr_blocks
-	);
+	dhat::assert!(end.curr_bytes <= n.curr_bytes + MARGIN_BYTES, "the heap grew from {} to {} bytes", n.curr_bytes, end.curr_bytes);
+	dhat::assert!(end.curr_blocks <= n.curr_blocks + MARGIN_BLOCKS, "the heap grew from {} to {} blocks", n.curr_blocks, end.curr_blocks);
 }

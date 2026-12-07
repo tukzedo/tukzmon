@@ -15,16 +15,16 @@ priority: optional
 maintainer: t00mietum <73576036+t00mietum@users.noreply.github.com>
 homepage: https://github.com/tukzedo/tukzmon
 description: |
-  A system monitor that lives in the XFCE panel
+  A system monitor for the XFCE panel
   Small graphs for CPU, memory, GPU, network, disk, swap, temperature,
   battery, and more, on a logarithmic time axis, so one graph shows the
   last few seconds and the last few weeks at once. History is kept across
   restarts.
 license: LGPL-2.1-or-later
-# The commit's time, so two builds of one commit give the same bytes.
+# The commit's time, so 2 builds of one commit give the same bytes.
 mtime: ${TUKZMON_MTIME}
 overrides:
-  # Debian's names. package.bash checks that every library the two binaries
+  # Debian's names. package.bash checks that every library the 2 binaries
   # link comes from one of these, where dpkg can say who owns it.
   deb:
     depends:
@@ -49,10 +49,11 @@ rpm:
   # rpm puts the build host's name in the package.
   buildhost: localhost
 # XFCE 4.20 reads plugins only from its own folders, which differ by distro
-# family for the library.
+# family for the library. TUKZMON_MULTIARCH is Debian's folder for the arch,
+# such as aarch64-linux-gnu. Fedora's is lib64 for both.
 contents:
   - src: ${TUKZMON_RELEASE_DIR}/libtukzmon.so
-    dst: /usr/lib/x86_64-linux-gnu/xfce4/panel/plugins/libtukzmon.so
+    dst: /usr/lib/${TUKZMON_MULTIARCH}/xfce4/panel/plugins/libtukzmon.so
     packager: deb
     file_info: { mode: 0644, mtime: "${TUKZMON_MTIME}" }
   - src: ${TUKZMON_RELEASE_DIR}/libtukzmon.so
@@ -62,10 +63,21 @@ contents:
   - src: xfce/tukzmon.desktop
     dst: /usr/share/xfce4/panel/plugins/tukzmon.desktop
     file_info: { mode: 0644, mtime: "${TUKZMON_MTIME}" }
-  # The plugin looks beside its library first, then on PATH.
   - src: ${TUKZMON_RELEASE_DIR}/tukzmon-settings
     dst: /usr/bin/tukzmon-settings
     file_info: { mode: 0755, mtime: "${TUKZMON_MTIME}" }
+  # The plugin looks beside its library first, then on PATH, so the link
+  # keeps an older tukzmon-settings earlier on PATH from opening instead.
+  - src: ../../../../../bin/tukzmon-settings
+    dst: /usr/lib/${TUKZMON_MULTIARCH}/xfce4/panel/plugins/tukzmon-settings
+    type: symlink
+    packager: deb
+    file_info: { mtime: "${TUKZMON_MTIME}" }
+  - src: ../../../../bin/tukzmon-settings
+    dst: /usr/lib64/xfce4/panel/plugins/tukzmon-settings
+    type: symlink
+    packager: rpm
+    file_info: { mtime: "${TUKZMON_MTIME}" }
   - src: license.txt
     dst: /usr/share/doc/tukzmon/copyright
     packager: deb

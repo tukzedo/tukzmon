@@ -22,7 +22,7 @@ pub enum Host {
 }
 
 impl Host {
-	/// The kernel cuts a process name to 15 bytes.
+	/// From a process name, which the kernel cuts to 15 bytes.
 	pub fn of(comm: &str) -> Host {
 		match comm.trim_end() {
 			"xfce4-panel" => Host::Panel,
@@ -31,7 +31,7 @@ impl Host {
 		}
 	}
 
-	/// As the tip says it.
+	/// The name the tip shows.
 	pub fn name(self) -> &'static str {
 		match self {
 			Host::Own => "tukzmon",
@@ -51,10 +51,7 @@ pub fn share(cpu_ns: u64, wall_secs: f64, cpus: f32) -> Option<f32> {
 // one syscall, with no file to read or parse
 #[cfg(not(miri))]
 fn cpu_ns() -> Option<u64> {
-	let mut ts = libc::timespec {
-		tv_sec: 0,
-		tv_nsec: 0,
-	};
+	let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
 	// SAFETY: ts is a valid timespec for the call to fill.
 	let r = unsafe { libc::clock_gettime(libc::CLOCK_PROCESS_CPUTIME_ID, &raw mut ts) };
 	let secs = u64::try_from(ts.tv_sec).ok()?;
@@ -87,10 +84,7 @@ impl Collector<1> for OwnReader {
 
 	fn probe() -> Option<Self> {
 		let mut buf = String::new();
-		let mut r = OwnReader {
-			host: slurp("/proc/self/comm", &mut buf).map_or(Host::Own, Host::of),
-			was: None,
-		};
+		let mut r = OwnReader { host: slurp("/proc/self/comm", &mut buf).map_or(Host::Own, Host::of), was: None };
 		r.read();
 		r.was.is_some().then_some(r)
 	}
@@ -113,7 +107,7 @@ mod tests {
 
 	// Test ID: dejb3
 	#[test]
-	fn cpu_time_is_a_share_of_every_cpu() {
+	fn cpu_time_share() {
 		// 2 ms of CPU in half a second on 4 CPUs
 		assert_eq!(share(2_000_000, 0.5, 4.0), Some(0.001));
 		assert_eq!(share(0, 0.5, 4.0), Some(0.0));
@@ -124,7 +118,7 @@ mod tests {
 
 	// Test ID: dejb4
 	#[test]
-	fn the_host_is_named_from_the_process() {
+	fn host_from_process() {
 		assert_eq!(Host::of("wrapper-2.0\n"), Host::Own);
 		assert_eq!(Host::of("xfce4-panel\n"), Host::Panel);
 		// cut to 15 bytes by the kernel

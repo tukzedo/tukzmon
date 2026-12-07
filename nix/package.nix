@@ -11,7 +11,8 @@
   cairo,
   gtk3,
   xfce4-panel,
-  # The build number is this time. Nix's own default is 1980.
+  dbus,
+  # The build number comes from this time. Nix's own default is 1980.
   sourceDateEpoch ? null,
 }:
 
@@ -27,6 +28,7 @@ rustPlatform.buildRustPackage {
       ../core
       ../knobs
       ../settings
+      ../toolkit
       ../xfce
     ];
   };
@@ -36,6 +38,8 @@ rustPlatform.buildRustPackage {
     pkg-config
     qt6.wrapQtAppsHook
   ];
+  # dbus-daemon, for the lock watch's private bus test (df3qt)
+  nativeCheckInputs = [ dbus ];
   buildInputs = [
     qt6.qtbase
     qt6.qtwayland
@@ -53,8 +57,8 @@ rustPlatform.buildRustPackage {
   ];
 
   env = {
-    # xfce/build.rs links these by soname, which Nix's linker wrapper adds
-    # no rpath for.
+    # xfce/build.rs links these by soname, and Nix's linker wrapper doesn't
+    # add an rpath for them.
     RUSTFLAGS = "-C link-arg=-Wl,-rpath,${
       lib.makeLibraryPath [
         xfce4-panel

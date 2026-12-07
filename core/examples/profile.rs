@@ -2,7 +2,7 @@
 // Copyright © 2026 t00mietum (CryptogID: ปʬϝღถɔ4რఠΔթะ9ƾǝu)
 
 // The cicd profiler step's workload: the panel's tick, sampled on SIGPROF in
-// this process, since perf can't record on b23. A week of history goes in
+// this process, since perf can't record without root. A week of history goes in
 // first, unsampled, so the axis and the draw see a full graph. The canvas is
 // what the graphs ask a panel for, and the timer runs on the beats the panel
 // would wake on, only faster.
@@ -34,12 +34,10 @@ const RUNS: usize = 5;
 /// pprof files a sample under the start address of each function on its
 /// stack, then names the whole bucket from the inline frames of whichever
 /// sample opened it. Fat LTO folds most of a tick into a few functions, so one
-/// name would take all of each. Answering with the address itself files each
-/// instruction on its own. From shcl's, by way of tukfs-hash's.
+/// name would get all of each one's samples. Returning the address itself
+/// files each instruction on its own. From shcl's, by way of tukfs-hash's.
 #[unsafe(no_mangle)]
-pub extern "C" fn _Unwind_FindEnclosingFunction(
-	pc: *mut std::ffi::c_void,
-) -> *mut std::ffi::c_void {
+pub extern "C" fn _Unwind_FindEnclosingFunction(pc: *mut std::ffi::c_void) -> *mut std::ffi::c_void {
 	pc
 }
 
@@ -54,7 +52,7 @@ fn cpu_us() -> (i64, i64) {
 	(us(ru.ru_utime), us(ru.ru_stime))
 }
 
-/// The panel's timer, on simulated time: when it wakes, and how long until
+/// The panel's timer on simulated time, with when it wakes and how long until
 /// the next wake.
 struct Timer {
 	at: f64,
@@ -84,12 +82,9 @@ fn median(mut v: Vec<f64>) -> f64 {
 fn main() -> Result<(), String> {
 	let args: Vec<String> = std::env::args().skip(1).collect();
 	let out = PathBuf::from(args.first().ok_or("usage: profile OUT.svg [ROUNDS]")?);
-	let rounds: usize = args
-		.get(1)
-		.map_or(Ok(20_000), |s| s.parse())
-		.map_err(|e| format!("ROUNDS: {e}"))?;
+	let rounds: usize = args.get(1).map_or(Ok(20_000), |s| s.parse()).map_err(|e| format!("ROUNDS: {e}"))?;
 	if rounds == 0 {
-		return Err("ROUNDS: at least 1".into());
+		return Err("ROUNDS must be at least 1".into());
 	}
 	let hist = std::env::temp_dir().join(format!("tukzmon-profile_{}.hist", std::process::id()));
 	let mut look = Look::default();
@@ -111,17 +106,9 @@ fn main() -> Result<(), String> {
 		g.trim();
 	}
 
-	let guard = pprof::ProfilerGuardBuilder::default()
-		.frequency(FREQ)
-		.blocklist(&BLOCKLIST)
-		.build()
-		.map_err(|e| format!("profiler: {e}"))?;
+	let guard = pprof::ProfilerGuardBuilder::default().frequency(FREQ).blocklist(&BLOCKLIST).build().map_err(|e| format!("profiler: {e}"))?;
 	let runs = RUNS.min(rounds);
-	let mut timer = Timer {
-		at: 0.0,
-		next: g.tick_at(0.0),
-		since_save: 0.0,
-	};
+	let mut timer = Timer { at: 0.0, next: g.tick_at(0.0), since_save: 0.0 };
 	// per run: user and system us a tick
 	let mut per_tick = Vec::with_capacity(runs);
 	let (wall0, cpu0) = (Instant::now(), cpu_us());
@@ -133,10 +120,8 @@ fn main() -> Result<(), String> {
 			if timer.since_save >= KEEP_MS {
 				timer.since_save = 0.0;
 				g.trim();
-				g.save(&hist)
-					.map_err(|e| format!("{}: {e}", hist.display()))?;
-				g.load(&hist)
-					.map_err(|e| format!("{}: {e}", hist.display()))?;
+				g.save(&hist).map_err(|e| format!("{}: {e}", hist.display()))?;
+				g.load(&hist).map_err(|e| format!("{}: {e}", hist.display()))?;
 			}
 		}
 		let now = cpu_us();
@@ -144,10 +129,7 @@ fn main() -> Result<(), String> {
 		per_tick.push(((now.0 - was.0) as f64 / n, (now.1 - was.1) as f64 / n));
 	}
 	let (cpu1, wall) = (cpu_us(), wall0.elapsed().as_secs_f64());
-	let report = guard
-		.report()
-		.build()
-		.map_err(|e| format!("profiler: {e}"))?;
+	let report = guard.report().build().map_err(|e| format!("profiler: {e}"))?;
 	drop(guard);
 	// only scratch, and the report is what matters
 	let _ = std::fs::remove_file(&hist);
@@ -165,31 +147,17 @@ fn main() -> Result<(), String> {
 		let _ = writeln!(folded, " {n}");
 	}
 
-	let (user, sys) = (
-		(cpu1.0 - cpu0.0) as f64 / 1e6,
-		(cpu1.1 - cpu0.1) as f64 / 1e6,
-	);
+	let (user, sys) = ((cpu1.0 - cpu0.0) as f64 / 1e6, (cpu1.1 - cpu0.1) as f64 / 1e6);
 	let totals: Vec<f64> = per_tick.iter().map(|(u, s)| u + s).collect();
-	let (lo, hi) = totals
-		.iter()
-		.fold((f64::INFINITY, 0.0_f64), |(lo, hi), &t| {
-			(lo.min(t), hi.max(t))
-		});
+	let (lo, hi) = totals.iter().fold((f64::INFINITY, 0.0_f64), |(lo, hi), &t| (lo.min(t), hi.max(t)));
 	let mut opt = inferno::flamegraph::Options::default();
 	opt.title = "tukzmon panel tick".into();
-	opt.subtitle = Some(format!(
-		"{rounds} ticks of {} graphs in {:.0} s of panel time at {w}x{h} scale {SCALE}: {user:.2} s user + {sys:.2} s system in {wall:.2} s, {:.1} us a tick, {:.1} of it user, medians of {runs} runs ({lo:.1} to {hi:.1})",
-		g.count(),
-		timer.at / 1000.0,
-		median(totals),
-		median(per_tick.iter().map(|p| p.0).collect()),
-	));
+	opt.subtitle = Some(format!("{rounds} ticks of {} graphs in {:.0} s of panel time at {w}x{h} scale {SCALE}: {user:.2} s user + {sys:.2} s system in {wall:.2} s, {:.1} us a tick, {:.1} of it user, medians of {runs} runs ({lo:.1} to {hi:.1})", g.count(), timer.at / 1000.0, median(totals), median(per_tick.iter().map(|p| p.0).collect())));
 	// Colors by name, so 2 graphs of the same code look alike.
 	opt.hash = true;
 	let tmp = out.with_extension("svg.tmp");
 	let f = File::create(&tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
-	inferno::flamegraph::from_lines(&mut opt, folded.lines(), f)
-		.map_err(|e| format!("flamegraph: {e}"))?;
+	inferno::flamegraph::from_lines(&mut opt, folded.lines(), f).map_err(|e| format!("flamegraph: {e}"))?;
 	std::fs::rename(&tmp, &out).map_err(|e| format!("{}: {e}", out.display()))?;
 	println!("{}", opt.subtitle.unwrap_or_default());
 	Ok(())

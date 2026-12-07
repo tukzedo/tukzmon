@@ -18,27 +18,18 @@ fn shown(on: bool) -> Look {
 // Test ID: der6k
 #[test]
 #[cfg_attr(miri, ignore = "Miri can't load a library")]
-fn hiding_both_gpu_graphs_lets_go_of_the_nvidia_device() {
+fn hidden_graphs_release_nvidia() {
 	if tukzmon_core::gpu::nvidia_asleep() {
 		// NVML isn't asked, so nothing would be open to count
 		return;
 	}
-	let nvidia_files = || {
-		std::fs::read_dir("/proc/self/fd")
-			.unwrap()
-			.filter_map(|e| std::fs::read_link(e.ok()?.path()).ok())
-			.filter(|p| p.to_string_lossy().starts_with("/dev/nvidia"))
-			.count()
-	};
+	let nvidia_files = || std::fs::read_dir("/proc/self/fd").unwrap().filter_map(|e| std::fs::read_link(e.ok()?.path()).ok()).filter(|p| p.to_string_lossy().starts_with("/dev/nvidia")).count();
 	let mut g = Graphs::new(shown(false));
 	assert_eq!(nvidia_files(), 0);
 	g.set_look(shown(true), None).unwrap();
 	g.sample();
 	let open = nvidia_files();
-	assert!(
-		open == 0 || g.has(Which::Gpu),
-		"{open} open with no GPU graph"
-	);
+	assert!(open == 0 || g.has(Which::Gpu), "{open} open with no GPU graph");
 	g.set_look(shown(false), None).unwrap();
 	assert_eq!(nvidia_files(), 0, "{open} were open while shown");
 	g.set_look(shown(true), None).unwrap();

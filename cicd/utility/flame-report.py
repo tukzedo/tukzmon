@@ -4,7 +4,7 @@
 ##		panel's tick spends its CPU by subsystem, the self-time hot spots, the
 ##		call buckets, and the caller chain of the top leaves - by parsing the
 ##		pprof/inferno SVG (its fg:w attribute = raw sample counts).
-##		Runs two ways: plain (print the report, meant to run every cicd run) and
+##		Runs 2 ways: plain (print the report, meant to run every cicd run) and
 ##		--check (print only when the newest flamegraph is newer than the one last
 ##		recorded in a local marker, then record it - meant for session startup so
 ##		a look is a no-op until there is something new to read).
@@ -66,7 +66,7 @@ Frame = tuple[str, float, float, float]  # (name, x, y, w) in raw samples
 
 def fSkip(msg: str) -> NoReturn:
     ##	2 = environmental skip (no dir / unparseable) - non-fatal, matches the
-    ##	cicd profiler stage, which treats such things as a warning, not a failure.
+    ##	cicd profiler stage, which treats such things as a warning rather than a failure.
     sys.stderr.write(f"flame-report: {msg}\n")
     sys.exit(2)
 
@@ -86,7 +86,7 @@ def fAge(path: Path) -> str:
 
 
 def fNewest(pdir: Path) -> tuple[str, str] | None:
-    ##	Sort on the timestamp, NOT the role suffix: GFS rotation retags the role
+    ##	Sort on the timestamp rather than the role suffix: GFS rotation retags the role
     ##	(frequent -> latest -> hour/day/...) as time passes, but the timestamp in
     ##	the name is stable.
     best = None
@@ -182,10 +182,7 @@ def fAnalyze(total: int, frames: list[Frame], top: int) -> None:
 
     selfOf = {fr: fr[3] - sum(c[3] for c in kids(fr)) for fr in frames}
     if abs(sum(selfOf.values()) - total) > 1 or min(selfOf.values()) < -1e-6:
-        fSkip(
-            f"self time sums to {sum(selfOf.values()):.0f} of {total} samples; "
-            "frames are missing or misplaced, not a whole flamegraph"
-        )
+        fSkip(f"self time sums to {sum(selfOf.values()):.0f} of {total} samples; frames are missing or misplaced, so it isn't a whole flamegraph")
 
     selfBy: dict[str, float] = {}
     inclBy: dict[str, float] = {}
@@ -194,7 +191,7 @@ def fAnalyze(total: int, frames: list[Frame], top: int) -> None:
     for fr in frames:
         name = fr[0]
         byName.setdefault(name, []).append(fr)
-        ##	Once per stack: a recursive call, or one name inlined at two depths,
+        ##	Once per stack: a recursive call, or one name inlined at 2 depths,
         ##	sits inside itself and would be counted again.
         up = parent(fr)
         while up and up[0] != name:
@@ -226,7 +223,7 @@ def fAnalyze(total: int, frames: list[Frame], top: int) -> None:
         print(f"  {b} {'.' * (width + 3 - len(b))}: {pct(bucketBy.get(b, 0.0))}")
     print()
 
-    print("top self-time (where CPU actually burns):")
+    print("top self-time (where the CPU time goes):")
     for name, v in sorted(selfBy.items(), key=lambda kv: -kv[1])[:top]:
         if v < 1:
             break
@@ -258,9 +255,7 @@ def main() -> None:
     ap.add_argument("--dir", default=default_dir, type=Path, help="profiling directory (default: %(default)s)")
     ap.add_argument("--file", help="analyze this SVG instead of the newest in --dir")
     ap.add_argument("--top", type=int, default=SELF_TOP, help="self-time leaders to list")
-    ap.add_argument(
-        "--check", action="store_true", help="startup gate: print only if newer than the local marker, then record it"
-    )
+    ap.add_argument("--check", action="store_true", help="startup gate: print only if newer than the local marker, then record it")
     ap.add_argument("--force", action="store_true", help="with --check, report even if already seen")
     ap.add_argument("--no-mark", action="store_true", help="with --check, don't update the marker")
     a = ap.parse_args()

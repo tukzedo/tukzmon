@@ -7,7 +7,7 @@
 ##		Show the warnings and errors from the newest lint log. cicd's lint step
 ##		tees what each tool says to cicd/artifacts/lint/lint_<ts>.log (gitignored,
 ##		GFS-rotated); this greps out the warning and error lines so they can be
-##		dealt with. Two modes:
+##		dealt with. It has 2 modes:
 ##		plain, which reports on the newest log, and --check, for a look at session
 ##		start that says nothing new until a new run has happened.
 ##		- --check prints one "SEEN ..." line when the newest log is the one the
@@ -42,8 +42,8 @@ while (($#)); do case "$1" in
 	--check)    check=1; shift ;;
 	--force)    force=1; shift ;;
 	--no-mark)  noMark=1; shift ;;
-	--dir)      dir="${2:-}"; shift 2 ;;
-	--file)     file="${2:-}"; shift 2 ;;
+	--dir|--file) (($# >= 2)) || { echo "lint-report: $1 needs a value" >&2; exit 2; }
+	            if [[ "$1" == --dir ]]; then dir="$2"; else file="$2"; fi; shift 2 ;;
 	-h|--help)  sed -n '/^##	Purpose:/,/^##	History:/p' "${BASH_SOURCE[0]}" | sed '$d; s/^##\t\{0,1\}//'; exit 0 ;;
 	*) echo "lint-report: unknown option: $1" >&2; exit 2 ;;
 esac; done

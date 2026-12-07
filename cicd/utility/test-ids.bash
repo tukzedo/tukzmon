@@ -3,13 +3,14 @@
 #  shellcheck enable=require-variable-braces  ## Every expansion braced: "${var}", not "$var".
 
 ##	Purpose:
-##		Test IDs. Every test has one, from when it was first committed: whole
-##		minutes since 2000-01-01 00:00 UTC, in lower-case Crockford base 32, so
-##		2026-10-24 22:00 UTC is decp8. 2 that come out the same take the next
-##		free minute, and an ID never changes, even when its test is renamed or
-##		moved. A Rust test has it on a "// Test ID: decp8" line just above
+##		Makes, lists, and checks test IDs. Every test has one, from when it was
+##		first committed. An ID is the whole minutes since 2000-01-01 00:00 UTC
+##		in lower-case Crockford base 32, so 2026-10-24 22:00 UTC is decp8. When
+##		2 come out the same, the second takes the next free minute. An ID never
+##		changes, even when its test is renamed or moved. A Rust test has it on
+##		a "// Test ID: decp8" line right above
 ##		its attributes, and a test of the pipeline in cicd/tests/*.bash on a
-##		"## Test ID: decp8" line just above its fTest_ function.
+##		"## Test ID: decp8" line right above its fTest_ function.
 ##		Ported from silkterm's cicd/utility/test-id.py, which was base 62 in ms.
 ##	Syntax:
 ##		test-ids.bash new [N]           print N fresh IDs for now (default 1)
@@ -20,9 +21,9 @@
 ##		                                every Done item in the backlog has a
 ##		                                Test case row, and every ID one names
 ##		                                is a test's
-##		test-ids.bash annotate          a filter on cargo test's output (stderr
-##		                                too), turning each libtest result line
-##		                                into "PASS|FAIL|SKIP ID name"
+##		test-ids.bash annotate          a filter on cargo test's output, stderr
+##		                                included, that turns each libtest result
+##		                                line into "PASS|FAIL|SKIP ID name"
 ##	Exit: 0 fine, 1 check found a problem, 2 bad arguments.
 ##	History: At bottom of script.
 
@@ -125,8 +126,9 @@ fScan() {
 	fScanBash
 }
 
-## The pipeline's own tests, in cicd/tests/*.bash: each is an fTest_ function
-## with a "## Test ID: decp8" line just above it. The crate is the file's name.
+## The pipeline's own tests in cicd/tests/*.bash. Each is an fTest_ function
+## with a "## Test ID: decp8" line right above it, and the crate is the file's
+## name.
 fScanBash() {
 	local f; local -a files=()
 	for f in "${root}"/cicd/tests/*.bash; do [[ ! -f "${f}" ]] || files+=("${f#"${root}/"}"); done
@@ -189,21 +191,29 @@ fNew() {   ## fNew MINUTES COUNT
 
 fWhen() { local -i m; fDecode "$1" m || return 1; printf '%s  %s\n' "$1" "$(date -u -d "@$((epoch2000 + m * 60))" '+%Y-%m-%d %H:%M UTC')"; }
 
-## Done items with no Test case row, and IDs a Test case row names that no
-## test has. A word counts as an ID when it would be a sane one, so "seven",
-## which stands for 2050, doesn't.
+## Prints items closed as Done without a Test case row, and IDs a Test case
+## row names that no test has. A word counts as an ID when it would be a sane one, so a
+## word that decodes to a far-off date, such as 2050, doesn't.
 fBacklog() {   ## fBacklog FIRST NOW KNOWN-IDS-FILE
 	local log="${root}/project/backlog.md"
 	[[ -f "${log}" ]] || return 0
 	awk -v first="$1" -v now="$2" -v known="$3" -v file="project/backlog.md" -v digits="${digits}" '
 		BEGIN { while ((getline k < known) > 0) have[k] = 1 }
-		function done_item() { if (status == "Done" && !tc) printf "%s:%d: %s is Done with no Test case row\n", file, at, id }
+		function done_item() { if (status == "Closed" && reason == "Done" && !tc) printf "%s:%d: %s is closed as Done with no Test case row\n", file, at, id }
 		/^## Template/ { done_item(); status = ""; exit }
-		/^- / { done_item(); at = NR; id = "?"; status = ""; tc = 0 }
+		/^- / { done_item(); at = NR; id = "?"; status = ""; reason = ""; tc = 0 }
 		/^\t- ID: / { id = $3 }
 		/^\t- Status: / { status = $0; sub(/^\t- Status: */, "", status) }
+		/^\t- Closed reason: / { reason = $0; sub(/^\t- Closed reason: */, "", reason) }
 		/^\t- Test case:/ {
-			tc = 1; n = split($0, w, /[^0-9a-z]+/)
+			## A test name in backticks can contain a word such as "depth", so a span in backticks is dropped, unless it is one word the length of an ID.
+			tc = 1; rest = $0; row = ""
+			while (match(rest, /`[^`]*`/)) {
+				span = substr(rest, RSTART + 1, RLENGTH - 2)
+				row = row substr(rest, 1, RSTART - 1) " " ((length(span) == 5 && span ~ /^[0-9a-z]+$/) ? span : "") " "
+				rest = substr(rest, RSTART + RLENGTH)
+			}
+			row = row rest; n = split(row, w, /[^0-9a-z]+/)
 			for (i = 1; i <= n; i++) {
 				if (length(w[i]) != 5) continue
 				m = 0; ok = 1
@@ -218,13 +228,13 @@ fBacklog() {   ## fBacklog FIRST NOW KNOWN-IDS-FILE
 fCheck() {
 	local id crate name at prob; local -i bad=0 count=0 m now first
 	local -A seen=()
-	now=$(( ($(printf '%(%s)T' -1) - epoch2000) / 60 + 1440 ))
+	now=$(( (EPOCHSECONDS - epoch2000) / 60 + 1440 ))
 	first=$(( (1767225600 - epoch2000) / 60 ))   ## 2026-01-01, before any test here
 	while IFS=$'\t' read -r id crate name at; do
 		count+=1; prob=""
 		if [[ "${id}" == - ]]; then prob="${at}: ${name} has no Test ID line"
 		elif ! fDecode "${id}" m; then prob="${at}: ${id} isn't lower-case Crockford base 32"
-		elif ((m < first || m > now)); then prob="${at}: ${id} stands for $(fWhen "${id}" | cut -c 8-)"
+		elif ((m < first || m > now)); then prob="${at}: ${id} stands for $(date -u -d "@$((epoch2000 + m * 60))" '+%Y-%m-%d %H:%M UTC')"
 		elif [[ -n "${seen["${id}"]:-}" ]]; then prob="${at}: ${id} is already used at ${seen["${id}"]}"
 		else seen["${id}"]="${at}"; fi
 		[[ -z "${prob}" ]] || { printf 'test-ids: %s\n' "${prob}" >&2; bad+=1; }
@@ -269,7 +279,7 @@ cmd="${1:-}"; (($#)) && shift
 case "${cmd}" in
 	new)
 		[[ $# -le 1 && "${1:-1}" =~ ^[1-9][0-9]{0,3}$ ]] || { echo "usage: test-ids.bash new [N]" >&2; exit 2; }
-		fNew $(( ($(printf '%(%s)T' -1) - epoch2000) / 60 )) "${1:-1}" ;;
+		fNew $(( (EPOCHSECONDS - epoch2000) / 60 )) "${1:-1}" ;;
 	at)
 		[[ $# -ge 1 && $# -le 2 && "${2:-1}" =~ ^[1-9][0-9]{0,3}$ ]] || { echo "usage: test-ids.bash at WHEN [N]" >&2; exit 2; }
 		secs="$(date -d "$1" +%s)" || exit 2
@@ -295,3 +305,4 @@ esac
 ##		- 2026-10-30: No fork per ID or per file: decode and encode set a
 ##		  variable, and one awk reads every file.
 ##		- 2026-11-01: check fails when git can't list the .rs files.
+##		- 2026-12-02: An ID in backticks on a Test case row is checked.

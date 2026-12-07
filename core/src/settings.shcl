@@ -1,18 +1,19 @@
 ## tukzmon settings, read by the panel plugin and by tukzmon-settings.
 ##
 ## Compiled into both. The format is knobs', documented in knobs/src/lib.rs
-## and SilkTerm's knobs/demo/demo.shcl. Colors default to b23's, which started
-## as a customized multiload-ng setup.
+## and SilkTerm's knobs/demo/demo.shcl. Default's colors were picked by hand,
+## starting from a customized multiload-ng setup.
 ##
-## slider_range is ours, not knobs'. It's how far a slider reaches, while
-## range is what can be typed in the box beside it. shown_as: radio draws a
-## dropdown as radio buttons, and shown_when: "id = key" shows a row only
-## while that dropdown is on that key. Those 2 are ours too, and so are the
-## 2 that lay out Themes/Colors: graph: name on a heading starts that graph's
-## section, which moves with the graph order, and beside: true on a heading
-## puts it and the rest of its section to the right of what's above it.
-## same_line: true, also ours, puts a row to the right of the row above it,
-## on its line.
+## These keys are tukzmon's own, and knobs ignores them. slider_range is how
+## far a slider goes, while range is what the box beside it takes. shown_as:
+## radio draws a dropdown as radio buttons. shown_when: "id = key" shows a row
+## only while that dropdown is on that key. On Themes/Colors, graph: name on a
+## heading starts that graph's section, which moves with the graph order, and
+## beside: true puts a heading and the rest of its section on the right.
+## same_line: true puts a row on the line of the row above it. line_label: text
+## puts that text in the label column, and the row's own label by its box, as
+## the first of a line of boxes. aliases: "a, b" are other words the search box
+## finds a row by, quoted so shcl keeps the commas in one value.
 ##
 ## A graph's row in the Graphs list comes from its show, width, sample, time
 ## and vertical settings, in that order.
@@ -20,7 +21,7 @@
 ## Every color is in the theme group, and so are each graph's mode, the
 ## margins and the 2 checkboxes that put the Outline tab's colors over every
 ## graph's. A row's default is the Default theme's value, and config::tests
-## ties the two together.
+## checks they match.
 
 tabs: ["General", "Graphs", "Themes", "Themes/Colors", "Themes/Outline"]
 
@@ -33,6 +34,7 @@ settings:
 
 	width:
 		label: Width px default
+		aliases: "size, wide"
 		tab: General
 		control: slider
 		whole: true
@@ -46,6 +48,7 @@ settings:
 
 	border:
 		label: Border px
+		aliases: "frame, outline"
 		tab: General
 		control: slider
 		whole: true
@@ -57,6 +60,7 @@ settings:
 
 	TimeHead:
 		label: Time axis
+		aliases: "history, timeline, x axis"
 		tab: General
 		control: heading
 
@@ -68,10 +72,11 @@ settings:
 		option_labels: ["Linear", "Smooth log", "Log A, fixed divisions", "Log B, fixed divisions"]
 		path: graph.time
 		default: smooth
-		tip: "How a graph spreads time across its width, unless it picks its own on the Graphs tab. Linear is a plain scrolling graph. The log curves squeeze older history to the left, so the last minute and the last day fit in one graph.◉NEWLINE◉◉NEWLINE◉Smooth log is one log curve across the whole run, with each pixel covering a little more time than the one to its right.◉NEWLINE◉◉NEWLINE◉Log A and Log B split the graph into 4 fixed divisions. From the right, they cover at most the last minute, the next 59 minutes, the next 23 hours, and everything older. Log A fills them early: the first after about half an hour of history, and all 3 within a week. Log B follows Smooth log until a division fills, after about a day and a half for the first and 4 months for all 3."
+		tip: "How a graph spreads time across its width, unless it picks its own on the Graphs tab. Linear scrolls evenly, and the log curves squeeze older history to the left so the last minute and the last day both fit."
 
 	sample_ms:
 		label: Sample ms default
+		aliases: "refresh, update rate, interval, poll, sample rate"
 		tab: General
 		control: slider
 		whole: true
@@ -85,16 +90,18 @@ settings:
 
 	spikes:
 		label: Spike emphasis %
+		aliases: "peaks"
 		tab: General
 		control: slider
 		whole: true
 		range: [0, 100]
 		path: graph.spikes
 		default: 75
-		tip: "How far a squeezed column reaches from its average toward its peak. At 0% every column shows only its average, so short spikes in older history are smoothed away. At 100% a column covering a few minutes shows nearly its full peak. The reach fades as a column covers more time, by half at about 10 minutes at 50%, and at about 5.5 hours at 100%. So on the far left spikes melt into the background even at 100%."
+		tip: "How far a squeezed column of older history rises from its average toward its peak. At 0% a column shows only its average, and at 100% it shows nearly its full peak. Spikes still fade toward the far left, even at 100%."
 
 	hover_time:
 		label: Hover shows
+		aliases: "tooltip, mouse over"
 		tab: General
 		control: dropdown
 		options: [ago, clock]
@@ -103,8 +110,29 @@ settings:
 		default: ago
 		tip: "What the tip says about the time under the pointer. How long ago reads like 7 hrs ago. Date and time gives only the time for today, and the date too for anything older, in your locale's short format."
 
+	animate:
+		label: Smooth scrolling
+		aliases: "animation, motion, scroll"
+		tab: General
+		control: dropdown
+		options: [auto, on, off]
+		option_labels: ["Auto", "On", "Off"]
+		path: graph.animate
+		default: auto
+		tip: "Slide each graph along to its newest sample over the time until the next one, rather than moving it a whole step at each sample. To do that, the right edge runs one sample behind. Graphs are drawn up to 60 times a second, in step with the screen, rather than once a sample, so this costs more CPU. Auto turns it on with 8 or more CPUs."
+
+	calm_remote:
+		label: Reduce motion in remote session
+		aliases: "remote desktop, rdp, vnc, animation"
+		tab: General
+		control: checkbox
+		path: graph.calm_remote
+		default: true
+		tip: "In a remote desktop session, such as an RDP, X2Go, or NoMachine virtual desktop, every graph is read half as often, and never more than once a second, and no graph slides. That's because every frame that's drawn is sent over the network. Your own settings come back in a local session, since they aren't changed."
+
 	VerticalHead:
 		label: Vertical axis
+		aliases: "y axis, scale, log"
 		tab: General
 		control: heading
 
@@ -116,20 +144,22 @@ settings:
 		option_labels: ["Linear", "log₁₀", "χ²"]
 		path: graph.vertical
 		default: linear
-		tip: "How height goes up a graph, unless it picks its own on the Graphs tab. Linear draws it in proportion to the value.◉NEWLINE◉◉NEWLINE◉log₁₀ lifts small values, so a trickle still shows next to a big copy. It counts from a thousandth of the top, or for a graph with no fixed top, such as disk or network, a thousandth of the least its top goes down to.◉NEWLINE◉◉NEWLINE◉χ² squares the share of the top, so big values stand out and small ones sink. Half the top draws a quarter of the way up."
+		tip: "How a graph turns values into height, unless it picks its own scale on the Graphs tab. With Linear, height is in proportion to the value. log₁₀ lifts small values so a trickle still shows, and χ² makes big values stand out."
 
 	GraphsHead:
 		label: Graphs
+		aliases: "show, hide, monitors"
 		tab: Graphs
 		control: heading
 
 	show_cpu:
 		label: CPU
+		aliases: "processor, cores"
 		tab: Graphs
 		control: checkbox
 		path: cpu.show
 		default: true
-		tip: "Show CPU use: I/O wait, system, user and nice, from the bottom up. With every other graph off, it shows anyway, so the panel item never goes away."
+		tip: "Show CPU use, stacked from the bottom up as I/O wait, system, user, and nice. It's shown anyway when every other graph is off, so the panel item never goes away."
 
 	cpu_width:
 		label: CPU width %
@@ -139,7 +169,7 @@ settings:
 		range: [1, 1000]
 		path: cpu.width
 		default: 100
-		tip: "How wide the CPU graph is, or how tall on a vertical panel, as a percentage of Width px default, on the General tab."
+		tip: "How wide the CPU graph is, as a percentage of Width px default on the General tab. On a vertical panel it's how tall."
 
 	cpu_sample:
 		label: CPU sample %
@@ -149,7 +179,7 @@ settings:
 		range: [1, 1000]
 		path: cpu.sample
 		default: 50
-		tip: "How often the CPU graph is read and redrawn, as a percentage of Sample ms default, on the General tab. At 200% it's read half as often, and at 50% twice as often. Under 50 ms counts as 50 ms."
+		tip: "How often the CPU graph is read and redrawn, as a percentage of Sample ms default, on the General tab. At 200% it's read half as often, and at 50% twice as often. Anything under 50 ms counts as 50 ms."
 
 	cpu_time:
 		label: CPU time axis
@@ -159,7 +189,7 @@ settings:
 		option_labels: ["Default", "Linear", "Smooth log", "Log A, fixed divisions", "Log B, fixed divisions"]
 		path: cpu.time
 		default: same
-		tip: "How the CPU graph spreads time across its width. Default follows Scale default under Time axis, on the General tab, where the tip tells the curves apart."
+		tip: "How the CPU graph spreads time across its width. Default follows Scale default under Time axis on the General tab."
 
 	cpu_vertical:
 		label: CPU vertical scale
@@ -169,15 +199,16 @@ settings:
 		option_labels: ["Global default", "Linear", "log₁₀", "χ²"]
 		path: cpu.vertical
 		default: same
-		tip: "How height goes up the CPU graph. Global default follows Scale default under Vertical axis, on the General tab, where the tip tells the scales apart."
+		tip: "How the CPU graph turns values into height. Global default follows Scale default under Vertical axis, on the General tab, where its tip describes each scale."
 
 	show_memory:
 		label: Memory
+		aliases: "ram"
 		tab: Graphs
 		control: checkbox
 		path: mem.show
 		default: true
-		tip: "Show memory use beside the CPU graph: what programs use, then buffers, then cache, from the bottom up. It's left out on a box where memory can't be read."
+		tip: "Show memory use beside the CPU graph, stacked from the bottom up as what programs use, then buffers, then cache. It's left out on a computer where memory can't be read."
 
 	mem_width:
 		label: Memory width %
@@ -187,7 +218,7 @@ settings:
 		range: [1, 1000]
 		path: mem.width
 		default: 100
-		tip: "How wide the memory graph is, or how tall on a vertical panel, as a percentage of Width px default, on the General tab."
+		tip: "How wide the memory graph is, as a percentage of Width px default on the General tab. On a vertical panel it's how tall."
 
 	mem_sample:
 		label: Memory sample %
@@ -197,7 +228,7 @@ settings:
 		range: [1, 1000]
 		path: mem.sample
 		default: 50
-		tip: "How often the memory graph is read and redrawn, as a percentage of Sample ms default, on the General tab. At 200% it's read half as often, and at 50% twice as often. Under 50 ms counts as 50 ms."
+		tip: "How often the memory graph is read and redrawn, as a percentage of Sample ms default, on the General tab. At 200% it's read half as often, and at 50% twice as often. Anything under 50 ms counts as 50 ms."
 
 	mem_time:
 		label: Memory time axis
@@ -207,7 +238,7 @@ settings:
 		option_labels: ["Default", "Linear", "Smooth log", "Log A, fixed divisions", "Log B, fixed divisions"]
 		path: mem.time
 		default: same
-		tip: "How the memory graph spreads time across its width. Default follows Scale default under Time axis, on the General tab, where the tip tells the curves apart."
+		tip: "How the memory graph spreads time across its width. Default follows Scale default under Time axis on the General tab."
 
 	mem_vertical:
 		label: Memory vertical scale
@@ -217,15 +248,16 @@ settings:
 		option_labels: ["Global default", "Linear", "log₁₀", "χ²"]
 		path: mem.vertical
 		default: same
-		tip: "How height goes up the memory graph. Global default follows Scale default under Vertical axis, on the General tab, where the tip tells the scales apart."
+		tip: "How the memory graph turns values into height. Global default follows Scale default under Vertical axis, on the General tab, where its tip describes each scale."
 
 	show_procs:
 		label: Processes
+		aliases: "tasks, programs"
 		tab: Graphs
 		control: checkbox
 		path: procs.show
 		default: false
-		tip: "Show how many processes are running, stacked by who runs them: the system's, other users', and yours. The top follows the highest count in view."
+		tip: "Show how many processes are running, split into the system's, other users', and yours. The top follows the highest count in view."
 
 	procs_width:
 		label: Processes width %
@@ -234,8 +266,8 @@ settings:
 		whole: true
 		range: [1, 1000]
 		path: procs.width
-		default: 25
-		tip: "How wide the processes graph is, or how tall on a vertical panel, as a percentage of Width px default, on the General tab."
+		default: 50
+		tip: "How wide the processes graph is, as a percentage of Width px default on the General tab. On a vertical panel it's how tall."
 
 	procs_sample:
 		label: Processes sample %
@@ -244,8 +276,8 @@ settings:
 		whole: true
 		range: [1, 1000]
 		path: procs.sample
-		default: 200
-		tip: "How often the processes graph is read and redrawn, as a percentage of Sample ms default, on the General tab. At 200% it's read half as often, and at 50% twice as often. Under 50 ms counts as 50 ms."
+		default: 500
+		tip: "How often the processes graph is read and redrawn, as a percentage of Sample ms default, on the General tab. At 200% it's read half as often, and at 50% twice as often. Anything under 50 ms counts as 50 ms."
 
 	procs_time:
 		label: Processes time axis
@@ -255,7 +287,7 @@ settings:
 		option_labels: ["Default", "Linear", "Smooth log", "Log A, fixed divisions", "Log B, fixed divisions"]
 		path: procs.time
 		default: same
-		tip: "How the processes graph spreads time across its width. Default follows Scale default under Time axis, on the General tab, where the tip tells the curves apart."
+		tip: "How the processes graph spreads time across its width. Default follows Scale default under Time axis on the General tab."
 
 	procs_vertical:
 		label: Processes vertical scale
@@ -264,16 +296,17 @@ settings:
 		options: [same, linear, log10, squared]
 		option_labels: ["Global default", "Linear", "log₁₀", "χ²"]
 		path: procs.vertical
-		default: same
-		tip: "How height goes up the processes graph. Global default follows Scale default under Vertical axis, on the General tab, where the tip tells the scales apart."
+		default: squared
+		tip: "How the processes graph turns values into height. Global default follows Scale default under Vertical axis, on the General tab, where its tip describes each scale."
 
 	show_gpu:
 		label: GPU
+		aliases: "graphics card, video card"
 		tab: Graphs
 		control: checkbox
 		path: gpu.show
 		default: false
-		tip: "Show how busy the GPU is, as the share of time it was running work. It reads the first NVIDIA card through its driver, or the first AMD one. It's left out on a box with neither."
+		tip: "Show how busy the GPU is, as the share of time it was running work. The first NVIDIA card is read through its driver, or else the first AMD card. It's left out on a computer that has neither."
 
 	gpu_width:
 		label: GPU width %
@@ -283,7 +316,7 @@ settings:
 		range: [1, 1000]
 		path: gpu.width
 		default: 50
-		tip: "How wide the GPU graph is, or how tall on a vertical panel, as a percentage of Width px default, on the General tab."
+		tip: "How wide the GPU graph is, as a percentage of Width px default on the General tab. On a vertical panel it's how tall."
 
 	gpu_sample:
 		label: GPU sample %
@@ -293,7 +326,7 @@ settings:
 		range: [1, 1000]
 		path: gpu.sample
 		default: 100
-		tip: "How often the GPU graph is read and redrawn, as a percentage of Sample ms default, on the General tab. At 200% it's read half as often, and at 50% twice as often. Under 50 ms counts as 50 ms."
+		tip: "How often the GPU graph is read and redrawn, as a percentage of Sample ms default, on the General tab. At 200% it's read half as often, and at 50% twice as often. Anything under 50 ms counts as 50 ms."
 
 	gpu_time:
 		label: GPU time axis
@@ -303,7 +336,7 @@ settings:
 		option_labels: ["Default", "Linear", "Smooth log", "Log A, fixed divisions", "Log B, fixed divisions"]
 		path: gpu.time
 		default: same
-		tip: "How the GPU graph spreads time across its width. Default follows Scale default under Time axis, on the General tab, where the tip tells the curves apart."
+		tip: "How the GPU graph spreads time across its width. Default follows Scale default under Time axis on the General tab."
 
 	gpu_vertical:
 		label: GPU vertical scale
@@ -313,15 +346,16 @@ settings:
 		option_labels: ["Global default", "Linear", "log₁₀", "χ²"]
 		path: gpu.vertical
 		default: same
-		tip: "How height goes up the GPU graph. Global default follows Scale default under Vertical axis, on the General tab, where the tip tells the scales apart."
+		tip: "How the GPU graph turns values into height. Global default follows Scale default under Vertical axis, on the General tab, where its tip describes each scale."
 
 	show_vram:
 		label: GPU memory
+		aliases: "vram, video memory"
 		tab: Graphs
 		control: checkbox
 		path: vram.show
 		default: true
-		tip: "Show how much of the GPU's own memory is in use. The tip gives it in GiB too. It reads the same card as the GPU graph, and is left out on a box with neither an NVIDIA nor an AMD card."
+		tip: "Show how much of the GPU's own memory is in use. The graph's hover tip also shows it in GiB. It's read from the same card as the GPU graph, and left out on a computer that has neither an NVIDIA nor an AMD card."
 
 	vram_width:
 		label: GPU memory width %
@@ -331,7 +365,7 @@ settings:
 		range: [1, 1000]
 		path: vram.width
 		default: 50
-		tip: "How wide the GPU memory graph is, or how tall on a vertical panel, as a percentage of Width px default, on the General tab."
+		tip: "How wide the GPU memory graph is, as a percentage of Width px default on the General tab. On a vertical panel it's how tall."
 
 	vram_sample:
 		label: GPU memory sample %
@@ -341,7 +375,7 @@ settings:
 		range: [1, 1000]
 		path: vram.sample
 		default: 100
-		tip: "How often the GPU memory graph is read and redrawn, as a percentage of Sample ms default, on the General tab. At 200% it's read half as often, and at 50% twice as often. Under 50 ms counts as 50 ms."
+		tip: "How often the GPU memory graph is read and redrawn, as a percentage of Sample ms default, on the General tab. At 200% it's read half as often, and at 50% twice as often. Anything under 50 ms counts as 50 ms."
 
 	vram_time:
 		label: GPU memory time axis
@@ -351,7 +385,7 @@ settings:
 		option_labels: ["Default", "Linear", "Smooth log", "Log A, fixed divisions", "Log B, fixed divisions"]
 		path: vram.time
 		default: same
-		tip: "How the GPU memory graph spreads time across its width. Default follows Scale default under Time axis, on the General tab, where the tip tells the curves apart."
+		tip: "How the GPU memory graph spreads time across its width. Default follows Scale default under Time axis on the General tab."
 
 	vram_vertical:
 		label: GPU memory vertical scale
@@ -361,15 +395,16 @@ settings:
 		option_labels: ["Global default", "Linear", "log₁₀", "χ²"]
 		path: vram.vertical
 		default: same
-		tip: "How height goes up the GPU memory graph. Global default follows Scale default under Vertical axis, on the General tab, where the tip tells the scales apart."
+		tip: "How the GPU memory graph turns values into height. Global default follows Scale default under Vertical axis, on the General tab, where its tip describes each scale."
 
 	show_net:
 		label: Network
+		aliases: "internet, wifi, ethernet, bandwidth, traffic"
 		tab: Graphs
 		control: checkbox
 		path: net.show
 		default: false
-		tip: "Show network traffic in bytes a second: local, which is the box talking to itself, then sent, then received, from the bottom up. The top follows the busiest moment in view, so the graph has no fixed scale. The tip gives the rates. LAN and internet, under Misc on the General tab, splits sent and received into the LAN's and the internet's."
+		tip: "Show network traffic in bytes a second, stacked from the bottom up as local, then sent, then received. Local is the computer talking to itself. The top follows the busiest moment in view, so the graph has no fixed scale. The graph's hover tip shows the rates. LAN and internet, under Misc on the General tab, splits sent and received into LAN and internet traffic."
 
 	net_width:
 		label: Network width %
@@ -379,7 +414,7 @@ settings:
 		range: [1, 1000]
 		path: net.width
 		default: 50
-		tip: "How wide the network graph is, or how tall on a vertical panel, as a percentage of Width px default, on the General tab."
+		tip: "How wide the network graph is, as a percentage of Width px default on the General tab. On a vertical panel it's how tall."
 
 	net_sample:
 		label: Network sample %
@@ -389,7 +424,7 @@ settings:
 		range: [1, 1000]
 		path: net.sample
 		default: 100
-		tip: "How often the network graph is read and redrawn, as a percentage of Sample ms default, on the General tab. At 200% it's read half as often, and at 50% twice as often. Under 50 ms counts as 50 ms."
+		tip: "How often the network graph is read and redrawn, as a percentage of Sample ms default, on the General tab. At 200% it's read half as often, and at 50% twice as often. Anything under 50 ms counts as 50 ms."
 
 	net_time:
 		label: Network time axis
@@ -399,7 +434,7 @@ settings:
 		option_labels: ["Default", "Linear", "Smooth log", "Log A, fixed divisions", "Log B, fixed divisions"]
 		path: net.time
 		default: same
-		tip: "How the network graph spreads time across its width. Default follows Scale default under Time axis, on the General tab, where the tip tells the curves apart."
+		tip: "How the network graph spreads time across its width. Default follows Scale default under Time axis on the General tab."
 
 	net_vertical:
 		label: Network vertical scale
@@ -409,15 +444,16 @@ settings:
 		option_labels: ["Global default", "Linear", "log₁₀", "χ²"]
 		path: net.vertical
 		default: same
-		tip: "How height goes up the network graph. Global default follows Scale default under Vertical axis, on the General tab, where the tip tells the scales apart."
+		tip: "How the network graph turns values into height. Global default follows Scale default under Vertical axis, on the General tab, where its tip describes each scale."
 
 	show_disk:
 		label: Disk
+		aliases: "drive, storage, ssd"
 		tab: Graphs
 		control: checkbox
 		path: disk.show
 		default: true
-		tip: "Show disk traffic in bytes a second: written, then read, from the bottom up. The top follows the busiest moment in view, so the graph has no fixed scale. The tip gives the rates. Disk drives under Misc on the General tab sets what it counts. Vertical scale on the Graphs tab sets how it's drawn."
+		tip: "Show disk traffic in bytes a second, with written below read. The top follows the busiest moment in view, so the graph has no fixed scale. The graph's hover tip shows the rates. Disk drives, under Misc on the General tab, sets which drives are counted."
 
 	disk_width:
 		label: Disk width %
@@ -427,7 +463,7 @@ settings:
 		range: [1, 1000]
 		path: disk.width
 		default: 50
-		tip: "How wide the disk graph is, or how tall on a vertical panel, as a percentage of Width px default, on the General tab."
+		tip: "How wide the disk graph is, as a percentage of Width px default on the General tab. On a vertical panel it's how tall."
 
 	disk_sample:
 		label: Disk sample %
@@ -437,7 +473,7 @@ settings:
 		range: [1, 1000]
 		path: disk.sample
 		default: 100
-		tip: "How often the disk graph is read and redrawn, as a percentage of Sample ms default, on the General tab. At 200% it's read half as often, and at 50% twice as often. Under 50 ms counts as 50 ms."
+		tip: "How often the disk graph is read and redrawn, as a percentage of Sample ms default, on the General tab. At 200% it's read half as often, and at 50% twice as often. Anything under 50 ms counts as 50 ms."
 
 	disk_time:
 		label: Disk time axis
@@ -447,7 +483,7 @@ settings:
 		option_labels: ["Default", "Linear", "Smooth log", "Log A, fixed divisions", "Log B, fixed divisions"]
 		path: disk.time
 		default: same
-		tip: "How the disk graph spreads time across its width. Default follows Scale default under Time axis, on the General tab, where the tip tells the curves apart."
+		tip: "How the disk graph spreads time across its width. Default follows Scale default under Time axis on the General tab."
 
 	disk_vertical:
 		label: Disk vertical scale
@@ -457,15 +493,16 @@ settings:
 		option_labels: ["Global default", "Linear", "log₁₀", "χ²"]
 		path: disk.vertical
 		default: same
-		tip: "How height goes up the disk graph. Global default follows Scale default under Vertical axis, on the General tab, where the tip tells the scales apart."
+		tip: "How the disk graph turns values into height. Global default follows Scale default under Vertical axis, on the General tab, where its tip describes each scale."
 
 	show_temp:
 		label: Temperature
+		aliases: "heat, sensors, thermal"
 		tab: Graphs
 		control: checkbox
 		path: temp.show
 		default: true
-		tip: "Show the CPU's temperature. It fills to the top at the sensor's critical level, or 95 degrees C when the sensor gives none, and anything over that is drawn on top in the critical color. It's left out on a box with no CPU sensor it knows."
+		tip: "Show the CPU's temperature. It fills to the top at the sensor's critical level, or at 95 degrees C when the sensor doesn't give one, and anything over that is drawn on top in the critical color. It's left out on a computer that doesn't have a CPU sensor tukzmon knows."
 
 	temp_width:
 		label: Temperature width %
@@ -475,7 +512,7 @@ settings:
 		range: [1, 1000]
 		path: temp.width
 		default: 50
-		tip: "How wide the temperature graph is, or how tall on a vertical panel, as a percentage of Width px default, on the General tab."
+		tip: "How wide the temperature graph is, as a percentage of Width px default on the General tab. On a vertical panel it's how tall."
 
 	temp_sample:
 		label: Temperature sample %
@@ -485,7 +522,7 @@ settings:
 		range: [1, 1000]
 		path: temp.sample
 		default: 100
-		tip: "How often the temperature graph is read and redrawn, as a percentage of Sample ms default, on the General tab. At 200% it's read half as often, and at 50% twice as often. Under 50 ms counts as 50 ms."
+		tip: "How often the temperature graph is read and redrawn, as a percentage of Sample ms default, on the General tab. At 200% it's read half as often, and at 50% twice as often. Anything under 50 ms counts as 50 ms."
 
 	temp_time:
 		label: Temperature time axis
@@ -495,7 +532,7 @@ settings:
 		option_labels: ["Default", "Linear", "Smooth log", "Log A, fixed divisions", "Log B, fixed divisions"]
 		path: temp.time
 		default: same
-		tip: "How the temperature graph spreads time across its width. Default follows Scale default under Time axis, on the General tab, where the tip tells the curves apart."
+		tip: "How the temperature graph spreads time across its width. Default follows Scale default under Time axis on the General tab."
 
 	temp_vertical:
 		label: Temperature vertical scale
@@ -505,15 +542,16 @@ settings:
 		option_labels: ["Global default", "Linear", "log₁₀", "χ²"]
 		path: temp.vertical
 		default: same
-		tip: "How height goes up the temperature graph. Global default follows Scale default under Vertical axis, on the General tab, where the tip tells the scales apart."
+		tip: "How the temperature graph turns values into height. Global default follows Scale default under Vertical axis, on the General tab, where its tip describes each scale."
 
 	show_swap:
 		label: Swap
+		aliases: "paging, page file"
 		tab: Graphs
 		control: checkbox
 		path: swap.show
 		default: true
-		tip: "Show how much swap is in use. It's left out on a box with no swap."
+		tip: "Show how much swap is in use. It's left out on a computer without swap."
 
 	swap_width:
 		label: Swap width %
@@ -523,7 +561,7 @@ settings:
 		range: [1, 1000]
 		path: swap.width
 		default: 25
-		tip: "How wide the swap graph is, or how tall on a vertical panel, as a percentage of Width px default, on the General tab."
+		tip: "How wide the swap graph is, as a percentage of Width px default on the General tab. On a vertical panel it's how tall."
 
 	swap_sample:
 		label: Swap sample %
@@ -533,7 +571,7 @@ settings:
 		range: [1, 1000]
 		path: swap.sample
 		default: 200
-		tip: "How often the swap graph is read and redrawn, as a percentage of Sample ms default, on the General tab. At 200% it's read half as often, and at 50% twice as often. Under 50 ms counts as 50 ms."
+		tip: "How often the swap graph is read and redrawn, as a percentage of Sample ms default, on the General tab. At 200% it's read half as often, and at 50% twice as often. Anything under 50 ms counts as 50 ms."
 
 	swap_time:
 		label: Swap time axis
@@ -543,7 +581,7 @@ settings:
 		option_labels: ["Default", "Linear", "Smooth log", "Log A, fixed divisions", "Log B, fixed divisions"]
 		path: swap.time
 		default: same
-		tip: "How the swap graph spreads time across its width. Default follows Scale default under Time axis, on the General tab, where the tip tells the curves apart."
+		tip: "How the swap graph spreads time across its width. Default follows Scale default under Time axis on the General tab."
 
 	swap_vertical:
 		label: Swap vertical scale
@@ -553,15 +591,16 @@ settings:
 		option_labels: ["Global default", "Linear", "log₁₀", "χ²"]
 		path: swap.vertical
 		default: same
-		tip: "How height goes up the swap graph. Global default follows Scale default under Vertical axis, on the General tab, where the tip tells the scales apart."
+		tip: "How the swap graph turns values into height. Global default follows Scale default under Vertical axis, on the General tab, where its tip describes each scale."
 
 	show_zswap:
 		label: Zswap
+		aliases: "compressed swap"
 		tab: Graphs
 		control: checkbox
 		path: zswap.show
 		default: false
-		tip: "Show how full the compressed swap pool is, zswap's or else zram's, with how far it squeezes what it stores written over it, such as 2.1x. It's left out on a box with neither."
+		tip: "Show how full the compressed swap pool is, from zswap or else zram. The graph's hover tip also shows how far the pool compresses what it stores, such as 2.1x. It's left out on a computer that has neither."
 
 	zswap_width:
 		label: Zswap width %
@@ -571,7 +610,7 @@ settings:
 		range: [1, 1000]
 		path: zswap.width
 		default: 25
-		tip: "How wide the zswap graph is, or how tall on a vertical panel, as a percentage of Width px default, on the General tab."
+		tip: "How wide the zswap graph is, as a percentage of Width px default on the General tab. On a vertical panel it's how tall."
 
 	zswap_sample:
 		label: Zswap sample %
@@ -581,7 +620,7 @@ settings:
 		range: [1, 1000]
 		path: zswap.sample
 		default: 200
-		tip: "How often the zswap graph is read and redrawn, as a percentage of Sample ms default, on the General tab. At 200% it's read half as often, and at 50% twice as often. Under 50 ms counts as 50 ms."
+		tip: "How often the zswap graph is read and redrawn, as a percentage of Sample ms default, on the General tab. At 200% it's read half as often, and at 50% twice as often. Anything under 50 ms counts as 50 ms."
 
 	zswap_time:
 		label: Zswap time axis
@@ -591,7 +630,7 @@ settings:
 		option_labels: ["Default", "Linear", "Smooth log", "Log A, fixed divisions", "Log B, fixed divisions"]
 		path: zswap.time
 		default: same
-		tip: "How the zswap graph spreads time across its width. Default follows Scale default under Time axis, on the General tab, where the tip tells the curves apart."
+		tip: "How the zswap graph spreads time across its width. Default follows Scale default under Time axis on the General tab."
 
 	zswap_vertical:
 		label: Zswap vertical scale
@@ -601,15 +640,16 @@ settings:
 		option_labels: ["Global default", "Linear", "log₁₀", "χ²"]
 		path: zswap.vertical
 		default: same
-		tip: "How height goes up the zswap graph. Global default follows Scale default under Vertical axis, on the General tab, where the tip tells the scales apart."
+		tip: "How the zswap graph turns values into height. Global default follows Scale default under Vertical axis, on the General tab, where its tip describes each scale."
 
 	show_load:
 		label: Load
+		aliases: "load average"
 		tab: Graphs
 		control: checkbox
 		path: load.show
 		default: false
-		tip: "Show the 1 minute load average, the number of tasks running or waiting to run. The top follows the highest load in view, but never goes under the number of CPUs, so a full graph means every CPU had work queued."
+		tip: "Show the 1 minute load average, which is the number of tasks that are running or waiting to run. The top follows the highest load in view, but never goes under the number of CPUs, so a full graph means every CPU had work queued."
 
 	load_width:
 		label: Load width %
@@ -619,7 +659,7 @@ settings:
 		range: [1, 1000]
 		path: load.width
 		default: 25
-		tip: "How wide the load graph is, or how tall on a vertical panel, as a percentage of Width px default, on the General tab."
+		tip: "How wide the load graph is, as a percentage of Width px default on the General tab. On a vertical panel it's how tall."
 
 	load_sample:
 		label: Load sample %
@@ -629,7 +669,7 @@ settings:
 		range: [1, 1000]
 		path: load.sample
 		default: 200
-		tip: "How often the load graph is read and redrawn, as a percentage of Sample ms default, on the General tab. At 200% it's read half as often, and at 50% twice as often. Under 50 ms counts as 50 ms."
+		tip: "How often the load graph is read and redrawn, as a percentage of Sample ms default, on the General tab. At 200% it's read half as often, and at 50% twice as often. Anything under 50 ms counts as 50 ms."
 
 	load_time:
 		label: Load time axis
@@ -639,7 +679,7 @@ settings:
 		option_labels: ["Default", "Linear", "Smooth log", "Log A, fixed divisions", "Log B, fixed divisions"]
 		path: load.time
 		default: same
-		tip: "How the load graph spreads time across its width. Default follows Scale default under Time axis, on the General tab, where the tip tells the curves apart."
+		tip: "How the load graph spreads time across its width. Default follows Scale default under Time axis on the General tab."
 
 	load_vertical:
 		label: Load vertical scale
@@ -649,7 +689,7 @@ settings:
 		option_labels: ["Global default", "Linear", "log₁₀", "χ²"]
 		path: load.vertical
 		default: same
-		tip: "How height goes up the load graph. Global default follows Scale default under Vertical axis, on the General tab, where the tip tells the scales apart."
+		tip: "How the load graph turns values into height. Global default follows Scale default under Vertical axis, on the General tab, where its tip describes each scale."
 
 	show_self:
 		label: tukzmon
@@ -657,7 +697,7 @@ settings:
 		control: checkbox
 		path: self.show
 		default: false
-		tip: "Show how much of all the CPUs' time tukzmon itself takes. The graph is full when every CPU is busy, as the CPU graph is, so its usual small share is a thin line. The tip has the number. On Wayland tukzmon runs inside the panel, so this is the whole panel's use, and the tip says so."
+		tip: "Show how much of all the CPUs' time tukzmon itself takes. The graph is full when every CPU is busy, as the CPU graph is, so its usual small share is a thin line. The graph's hover tip shows the number. On Wayland tukzmon runs inside the panel, so this is the whole panel's use, and the hover tip says so."
 
 	self_width:
 		label: tukzmon width %
@@ -667,7 +707,7 @@ settings:
 		range: [1, 1000]
 		path: self.width
 		default: 12
-		tip: "How wide the tukzmon graph is, or how tall on a vertical panel, as a percentage of Width px default, on the General tab."
+		tip: "How wide the tukzmon graph is, as a percentage of Width px default on the General tab. On a vertical panel it's how tall."
 
 	self_sample:
 		label: tukzmon sample %
@@ -677,7 +717,7 @@ settings:
 		range: [1, 1000]
 		path: self.sample
 		default: 400
-		tip: "How often the tukzmon graph is read and redrawn, as a percentage of Sample ms default, on the General tab. At 200% it's read half as often, and at 50% twice as often. Under 50 ms counts as 50 ms."
+		tip: "How often the tukzmon graph is read and redrawn, as a percentage of Sample ms default, on the General tab. At 200% it's read half as often, and at 50% twice as often. Anything under 50 ms counts as 50 ms."
 
 	self_time:
 		label: tukzmon time axis
@@ -687,7 +727,7 @@ settings:
 		option_labels: ["Default", "Linear", "Smooth log", "Log A, fixed divisions", "Log B, fixed divisions"]
 		path: self.time
 		default: same
-		tip: "How the tukzmon graph spreads time across its width. Default follows Scale default under Time axis, on the General tab, where the tip tells the curves apart."
+		tip: "How the tukzmon graph spreads time across its width. Default follows Scale default under Time axis on the General tab."
 
 	self_vertical:
 		label: tukzmon vertical scale
@@ -697,15 +737,16 @@ settings:
 		option_labels: ["Global default", "Linear", "log₁₀", "χ²"]
 		path: self.vertical
 		default: same
-		tip: "How height goes up the tukzmon graph. Global default follows Scale default under Vertical axis, on the General tab, where the tip tells the scales apart."
+		tip: "How the tukzmon graph turns values into height. Global default follows Scale default under Vertical axis, on the General tab, where its tip describes each scale."
 
 	show_battery:
 		label: Battery
+		aliases: "power, charge, laptop"
 		tab: Graphs
 		control: checkbox
 		path: battery.show
 		default: false
-		tip: "Show the battery's charge, in one color while plugged in, another on battery, and a third once it's critical. It's left out on a box with no battery in."
+		tip: "Show the battery's charge, in one color while plugged in, another on battery, and a third once it's critical. It's left out on a computer without a battery."
 
 	battery_width:
 		label: Battery width %
@@ -715,7 +756,7 @@ settings:
 		range: [1, 1000]
 		path: battery.width
 		default: 100
-		tip: "How wide the battery graph is, or how tall on a vertical panel, as a percentage of Width px default, on the General tab."
+		tip: "How wide the battery graph is, as a percentage of Width px default on the General tab. On a vertical panel it's how tall."
 
 	battery_sample:
 		label: Battery sample %
@@ -725,7 +766,7 @@ settings:
 		range: [1, 1000]
 		path: battery.sample
 		default: 100
-		tip: "How often the battery graph is read and redrawn, as a percentage of Sample ms default, on the General tab. At 200% it's read half as often, and at 50% twice as often. Under 50 ms counts as 50 ms."
+		tip: "How often the battery graph is read and redrawn, as a percentage of Sample ms default, on the General tab. At 200% it's read half as often, and at 50% twice as often. Anything under 50 ms counts as 50 ms."
 
 	battery_time:
 		label: Battery time axis
@@ -735,7 +776,7 @@ settings:
 		option_labels: ["Default", "Linear", "Smooth log", "Log A, fixed divisions", "Log B, fixed divisions"]
 		path: battery.time
 		default: same
-		tip: "How the battery graph spreads time across its width. Default follows Scale default under Time axis, on the General tab, where the tip tells the curves apart."
+		tip: "How the battery graph spreads time across its width. Default follows Scale default under Time axis on the General tab."
 
 	battery_vertical:
 		label: Battery vertical scale
@@ -745,7 +786,7 @@ settings:
 		option_labels: ["Global default", "Linear", "log₁₀", "χ²"]
 		path: battery.vertical
 		default: same
-		tip: "How height goes up the battery graph. Global default follows Scale default under Vertical axis, on the General tab, where the tip tells the scales apart."
+		tip: "How the battery graph turns values into height. Global default follows Scale default under Vertical axis, on the General tab, where its tip describes each scale."
 
 	## The graph list's grippers write this, and it has no row of its own.
 	graph_order:
@@ -753,33 +794,61 @@ settings:
 		tab: Graphs
 		control: text
 		path: graph.order
+		list: true
 		default: "cpu mem procs gpu vram net disk temp swap zswap load self battery"
-		tip: "The graphs from left to right, or top to bottom on a vertical panel, by name: cpu for CPU, mem for memory, gpu, vram for GPU memory, net for network, swap, zswap, load, procs for processes, disk, temp for temperature, battery, and self for tukzmon itself. One left out goes at the end."
+		tip: "The graphs from left to right, or top to bottom on a vertical panel, by name: cpu for CPU, mem for memory, gpu, vram for GPU memory, net for network, swap, zswap, load, procs for processes, disk, temp for temperature, battery, and self for tukzmon itself. A graph that's left out goes at the end."
 
 	HistoryHead:
 		label: Timespan
+		aliases: "history, max age"
 		tab: General
 		control: heading
 
 	keep_history:
 		label: Keep across restarts
+		aliases: "history, save, persist"
 		tab: General
 		control: checkbox
 		path: history.keep
 		default: true
-		tip: "Save the graph's history and load it back when the panel starts, with the time it wasn't running left as a gap. Off stops saving, but what's already saved is kept for when it's turned back on."
+		tip: "Save the graphs' history and load it back when the panel starts, with the time it wasn't running left as a gap. Off stops saving, but what's already saved is kept for when this is turned back on."
 
 	max_days:
-		label: Max age in days
+		line_label: Max age in
+		label: Days
+		aliases: "history length, retention"
 		tab: General
 		control: number
 		whole: true
-		range: [1, 36500]
+		range: [0, 36500]
 		path: history.max_days
-		same_line: true
 		default: 28
 		gate: keep_history
-		tip: "History older than this is dropped."
+		tip: "History older than this is dropped. The hours and minutes beside it add to the days. With all 3 at 0, a minute is kept."
+
+	max_hours:
+		label: Hours
+		tab: General
+		control: number
+		whole: true
+		range: [0, 23]
+		path: history.max_hours
+		same_line: true
+		default: 0
+		gate: keep_history
+		tip: "Hours added to the days of Max age."
+
+	max_minutes:
+		label: Minutes
+		tab: General
+		control: number
+		whole: true
+		range: [0, 59]
+		path: history.max_minutes
+		same_line: true
+		default: 0
+		gate: keep_history
+		tip: "Minutes added to the days and hours of Max age."
 
 	MiscHead:
 		label: Misc
@@ -788,15 +857,18 @@ settings:
 
 	disk_drives:
 		label: Disk drives
+		aliases: "partitions, devices, nvme"
 		tab: General
 		control: text
 		path: disk.drives
+		list: true
 		default: all
 		gate: show_disk
-		tip: "Which drives the disk graph counts: all, or names as /proc/diskstats gives them, such as sda nvme0n1. All is every disk with hardware behind it, and leaves out partitions and what sits on a disk, such as LUKS, LVM and RAID, so nothing is counted twice. A named drive is counted as is, partitions too."
+		tip: "Which drives the disk graph counts. Type all for every physical disk, or drive names such as sda nvme0n1."
 
 	net_split:
 		label: LAN and internet
+		aliases: "local network, lan"
 		tab: General
 		control: dropdown
 		options: [off, sockets]
@@ -804,15 +876,37 @@ settings:
 		path: net.split
 		default: off
 		gate: show_net
-		tip: "Tell traffic to and from the LAN apart from the internet's, so the network graph draws local, LAN sent, LAN received, internet sent and internet received. Off draws local, sent and received.◉NEWLINE◉◉NEWLINE◉TCP sockets asks the kernel for each TCP connection's byte counts every read, and needs no root. UDP doesn't have them, so UDP and QUIC to the LAN count as internet. The LAN is the private address ranges and this box's own IPv6 /64."
+		tip: "Split the network graph's sent and received into LAN and internet traffic. With TCP sockets, only TCP traffic is split that way, and the rest counts as internet."
+
+	## Blur against shimmer. config::BLUR off hides these and draws with no blur.
+	blur_x:
+		line_label: Blur radius px
+		label: Horizontal
+		tab: General
+		control: number
+		range: [0, 4]
+		path: graph.blur_x
+		default: 0.5
+		tip: "How far each pixel of a graph is blurred into its neighbors left and right, in pixels. At 0.5 a pixel keeps half its own color and takes a quarter from each side. At 0 there's no blur."
+
+	blur_y:
+		label: Vertical
+		tab: General
+		control: number
+		range: [0, 4]
+		path: graph.blur_y
+		same_line: true
+		default: 0.5
+		tip: "How far each pixel of a graph is blurred into its neighbors above and below, in pixels. At 0.5 a pixel keeps half its own color and takes a quarter from each side. At 0 there's no blur."
 
 	theme:
 		label: Name
+		aliases: "color scheme, palette, preset"
 		tab: Themes
 		control: dropdown
 		path: theme.name
 		default: default
-		tip: "A set of colors for every graph and its background. A color changed below is kept on top of the theme, and the theme's name gets a * after it. Save as keeps the colors as a theme of your own."
+		tip: "A theme is a set of colors for every graph and its background. A color changed below is kept on top of the theme, and the theme's name gets a * after it. Save as keeps the colors as a theme of your own."
 
 	CpuSection:
 		label: CPU
@@ -830,7 +924,7 @@ settings:
 		path: cpu.mode
 		default: detailed
 		group: theme
-		tip: "Detailed gives each kind of CPU time a color of its own. Gradient colors the whole column by how high it reaches, from Low at the bottom through Medium to High at the top."
+		tip: "Detailed gives each kind of CPU time a color of its own. Gradient colors the whole column by its height, from Low at the bottom through Medium to High at the top."
 
 	CpuHead:
 		label: "From the bottom up"
@@ -840,6 +934,7 @@ settings:
 
 	iowait:
 		label: I/O wait
+		aliases: "iowait, disk wait"
 		tab: Themes/Colors
 		control: color
 		path: cpu.colors.iowait
@@ -853,7 +948,7 @@ settings:
 		tab: Themes/Colors
 		control: color
 		path: cpu.colors.system
-		default: "#fa72f0"
+		default: "#693d91"
 		group: theme
 		shown_when: "cpu_mode = detailed"
 		tip: "Kernel time, including interrupts."
@@ -925,7 +1020,7 @@ settings:
 		tab: Themes/Colors
 		control: color
 		path: cpu.colors.border
-		default: "#8b8b8b"
+		default: "#595959"
 		group: theme
 		tip: "The line around the graph. Border px on the General tab sets how thick it is."
 
@@ -963,7 +1058,7 @@ settings:
 		path: mem.mode
 		default: detailed
 		group: theme
-		tip: "Detailed gives programs, buffers and cache a color each. Gradient colors the whole column by how high it reaches, from Low at the bottom through Medium to High at the top."
+		tip: "Detailed gives programs, buffers, and cache a color each. Gradient colors the whole column by its height, from Low at the bottom through Medium to High at the top."
 
 	MemHead:
 		label: "From the bottom up"
@@ -973,6 +1068,7 @@ settings:
 
 	mem_user:
 		label: Programs
+		aliases: "used, apps"
 		tab: Themes/Colors
 		control: color
 		path: mem.colors.user
@@ -993,6 +1089,7 @@ settings:
 
 	mem_cache:
 		label: Cache
+		aliases: "page cache, slab"
 		tab: Themes/Colors
 		control: color
 		path: mem.colors.cache
@@ -1048,7 +1145,7 @@ settings:
 		tab: Themes/Colors
 		control: color
 		path: mem.colors.border
-		default: "#8b8b8b"
+		default: "#595959"
 		group: theme
 		tip: "The line around the graph. Border px on the General tab sets how thick it is."
 
@@ -1086,7 +1183,7 @@ settings:
 		path: gpu.mode
 		default: gradient
 		group: theme
-		tip: "Detailed draws how busy the GPU is in one color. Gradient colors the whole column by how high it reaches, from Low at the bottom through Medium to High at the top."
+		tip: "Detailed draws how busy the GPU is in one color. Gradient colors the whole column by its height, from Low at the bottom through Medium to High at the top."
 
 	gpu_busy:
 		label: Busy
@@ -1145,7 +1242,7 @@ settings:
 		tab: Themes/Colors
 		control: color
 		path: gpu.colors.border
-		default: "#8b8b8b"
+		default: "#595959"
 		group: theme
 		tip: "The line around the graph. Border px on the General tab sets how thick it is."
 
@@ -1183,7 +1280,7 @@ settings:
 		path: vram.mode
 		default: gradient
 		group: theme
-		tip: "Detailed draws the GPU's memory in use in one color. Gradient colors the whole column by how high it reaches, from Low at the bottom through Medium to High at the top."
+		tip: "Detailed draws the GPU's memory in use in one color. Gradient colors the whole column by its height, from Low at the bottom through Medium to High at the top."
 
 	vram_used:
 		label: In use
@@ -1242,7 +1339,7 @@ settings:
 		tab: Themes/Colors
 		control: color
 		path: vram.colors.border
-		default: "#8b8b8b"
+		default: "#595959"
 		group: theme
 		tip: "The line around the graph. Border px on the General tab sets how thick it is."
 
@@ -1280,7 +1377,7 @@ settings:
 		path: net.mode
 		default: detailed
 		group: theme
-		tip: "Detailed gives local, sent and received a color each. LAN sent and LAN received get one too when LAN and internet is on, under Misc on the General tab. Gradient colors the whole column by how high it reaches, from Low at the bottom through Medium to High at the top."
+		tip: "Detailed gives local, sent, and received a color each. LAN sent and LAN received get one too when LAN and internet is on, under Misc on the General tab. Gradient colors the whole column by its height, from Low at the bottom through Medium to High at the top."
 
 	NetHead:
 		label: "From the bottom up"
@@ -1290,20 +1387,21 @@ settings:
 
 	net_local:
 		label: Local
+		aliases: "loopback, localhost"
 		tab: Themes/Colors
 		control: color
 		path: net.colors.local
 		default: "#ffed00"
 		group: theme
 		shown_when: "net_mode = detailed"
-		tip: "Traffic the box sends itself, on the loopback device."
+		tip: "Traffic the computer sends itself, on the loopback device."
 
 	net_lan_sent:
 		label: LAN sent
 		tab: Themes/Colors
 		control: color
 		path: net.colors.lan_sent
-		default: "#c0effc"
+		default: "#ff6bf1"
 		group: theme
 		shown_when: "net_mode = detailed"
 		tip: "Sent to the LAN. It's drawn only while LAN and internet is on, under Misc on the General tab."
@@ -1313,7 +1411,7 @@ settings:
 		tab: Themes/Colors
 		control: color
 		path: net.colors.lan_received
-		default: "#4e93af"
+		default: "#84ff7b"
 		group: theme
 		shown_when: "net_mode = detailed"
 		tip: "Received from the LAN. It's drawn only while LAN and internet is on, under Misc on the General tab."
@@ -1385,7 +1483,7 @@ settings:
 		tab: Themes/Colors
 		control: color
 		path: net.colors.border
-		default: "#8b8b8b"
+		default: "#595959"
 		group: theme
 		tip: "The line around the graph. Border px on the General tab sets how thick it is."
 
@@ -1423,7 +1521,7 @@ settings:
 		path: swap.mode
 		default: gradient
 		group: theme
-		tip: "Detailed draws swap in use in one color. Gradient colors the whole column by how high it reaches, from Low at the bottom through Medium to High at the top."
+		tip: "Detailed draws swap in use in one color. Gradient colors the whole column by its height, from Low at the bottom through Medium to High at the top."
 
 	swap_used:
 		label: In use
@@ -1482,7 +1580,7 @@ settings:
 		tab: Themes/Colors
 		control: color
 		path: swap.colors.border
-		default: "#8b8b8b"
+		default: "#595959"
 		group: theme
 		tip: "The line around the graph. Border px on the General tab sets how thick it is."
 
@@ -1520,7 +1618,7 @@ settings:
 		path: zswap.mode
 		default: gradient
 		group: theme
-		tip: "Detailed draws the pool in one color. Gradient colors the whole column by how high it reaches, from Low at the bottom through Medium to High at the top. Zram shows here too, on a box that has it and no zswap."
+		tip: "Detailed draws the pool in one color. Gradient colors the whole column by its height, from Low at the bottom through Medium to High at the top. On a computer that has zram but not zswap, these colors are used for zram."
 
 	zswap_used:
 		label: In use
@@ -1579,7 +1677,7 @@ settings:
 		tab: Themes/Colors
 		control: color
 		path: zswap.colors.border
-		default: "#8b8b8b"
+		default: "#595959"
 		group: theme
 		tip: "The line around the graph. Border px on the General tab sets how thick it is."
 
@@ -1617,7 +1715,7 @@ settings:
 		path: load.mode
 		default: gradient
 		group: theme
-		tip: "Detailed draws the load in one color. Gradient colors the whole column by how high it reaches, from Low at the bottom through Medium to High at the top."
+		tip: "Detailed draws the load in one color. Gradient colors the whole column by its height, from Low at the bottom through Medium to High at the top."
 
 	load_used:
 		label: Load
@@ -1676,7 +1774,7 @@ settings:
 		tab: Themes/Colors
 		control: color
 		path: load.colors.border
-		default: "#8b8b8b"
+		default: "#595959"
 		group: theme
 		tip: "The line around the graph. Border px on the General tab sets how thick it is."
 
@@ -1714,7 +1812,7 @@ settings:
 		path: disk.mode
 		default: detailed
 		group: theme
-		tip: "Detailed gives written and read a color each. Gradient colors the whole column by how high it reaches, from Low at the bottom through Medium to High at the top."
+		tip: "Detailed gives written and read a color each. Gradient colors the whole column by its height, from Low at the bottom through Medium to High at the top."
 
 	DiskColorHead:
 		label: "From the bottom up"
@@ -1789,7 +1887,7 @@ settings:
 		tab: Themes/Colors
 		control: color
 		path: disk.colors.border
-		default: "#8b8b8b"
+		default: "#595959"
 		group: theme
 		tip: "The line around the graph. Border px on the General tab sets how thick it is."
 
@@ -1827,7 +1925,7 @@ settings:
 		path: temp.mode
 		default: gradient
 		group: theme
-		tip: "Detailed draws the temperature in one color, with any part over the critical level in another. Gradient colors the whole column by how high it reaches, from Low at the bottom through Medium to High at the top."
+		tip: "Detailed draws the temperature in one color, with any part over the critical level in another. Gradient colors the whole column by its height, from Low at the bottom through Medium to High at the top."
 
 	TempColorHead:
 		label: "From the bottom up"
@@ -1902,7 +2000,7 @@ settings:
 		tab: Themes/Colors
 		control: color
 		path: temp.colors.border
-		default: "#8b8b8b"
+		default: "#595959"
 		group: theme
 		tip: "The line around the graph. Border px on the General tab sets how thick it is."
 
@@ -1940,7 +2038,7 @@ settings:
 		path: battery.mode
 		default: detailed
 		group: theme
-		tip: "Detailed colors the charge by what the battery is doing. Gradient colors the whole column by how high it reaches, from Low at the bottom through Medium to High at the top."
+		tip: "Detailed colors the charge by what the battery is doing. Gradient colors the whole column by its height, from Low at the bottom through Medium to High at the top."
 
 	BatteryHead:
 		label: "By state"
@@ -2025,7 +2123,7 @@ settings:
 		tab: Themes/Colors
 		control: color
 		path: battery.colors.border
-		default: "#8b8b8b"
+		default: "#595959"
 		group: theme
 		tip: "The line around the graph. Border px on the General tab sets how thick it is."
 
@@ -2063,7 +2161,7 @@ settings:
 		path: self.mode
 		default: detailed
 		group: theme
-		tip: "Detailed draws tukzmon's CPU use in one color. Gradient colors the whole column by how high it reaches, from Low at the bottom through Medium to High at the top."
+		tip: "Detailed draws tukzmon's CPU use in one color. Gradient colors the whole column by its height, from Low at the bottom through Medium to High at the top."
 
 	self_used:
 		label: CPU use
@@ -2122,7 +2220,7 @@ settings:
 		tab: Themes/Colors
 		control: color
 		path: self.colors.border
-		default: "#8b8b8b"
+		default: "#595959"
 		group: theme
 		tip: "The line around the graph. Border px on the General tab sets how thick it is."
 
@@ -2160,7 +2258,7 @@ settings:
 		path: procs.mode
 		default: detailed
 		group: theme
-		tip: "Detailed stacks a color for each owner. Gradient colors the whole column by how high it reaches, from Low at the bottom through Medium to High at the top."
+		tip: "Detailed gives the system's, other users', and your processes a color each. Gradient colors the whole column by its height, from Low at the bottom through Medium to High at the top."
 
 	ProcsHead:
 		label: "By owner"
@@ -2176,7 +2274,7 @@ settings:
 		default: "#707070"
 		group: theme
 		shown_when: "procs_mode = detailed"
-		tip: "Root's, the kernel's own threads, and the system accounts under user ID 1000."
+		tip: "Processes run by root, the kernel's own threads, and system accounts with a user ID under 1000."
 
 	procs_users:
 		label: Other users
@@ -2196,7 +2294,7 @@ settings:
 		default: "#fff02a"
 		group: theme
 		shown_when: "procs_mode = detailed"
-		tip: "The ones running as the user tukzmon runs as."
+		tip: "Processes running as the same user as tukzmon."
 
 	ProcsGradHead:
 		label: "By height"
@@ -2245,7 +2343,7 @@ settings:
 		tab: Themes/Colors
 		control: color
 		path: procs.colors.border
-		default: "#8b8b8b"
+		default: "#595959"
 		group: theme
 		tip: "The line around the graph. Border px on the General tab sets how thick it is."
 
@@ -2274,6 +2372,7 @@ settings:
 
 	margin_tb:
 		label: Top and bottom px
+		aliases: "padding, spacing"
 		tab: Themes/Outline
 		control: slider
 		whole: true
@@ -2282,10 +2381,11 @@ settings:
 		path: graph.margins.top_bottom
 		default: 2
 		group: theme
-		tip: "Space left clear above and below each graph, so the panel shows through. On a vertical panel the graphs are stacked, so this is the space between 2 of them, from each. The top and bottom of the whole item get none there, since the panel spaces its items."
+		tip: "Space left clear above and below each graph, so the panel shows through. On a vertical panel the graphs are stacked, so 2 of them next to each other get both margins between them, which is twice this."
 
 	margin_lr:
 		label: Left and right px
+		aliases: "padding, spacing"
 		tab: Themes/Outline
 		control: slider
 		whole: true
@@ -2294,7 +2394,7 @@ settings:
 		path: graph.margins.left_right
 		default: 2
 		group: theme
-		tip: "Space left clear either side of each graph, so 2 graphs side by side have twice this between them. The 2 ends of the whole item get none, since the panel spaces its items. On a vertical panel this is the space either side of every graph."
+		tip: "Space left clear on either side of each graph. Each graph has its own margins, so 2 graphs side by side get both margins between them, which is twice this."
 
 	BackHead:
 		label: Background
@@ -2303,11 +2403,12 @@ settings:
 
 	transparent:
 		label: Transparent
+		aliases: "opacity, see through, alpha"
 		tab: Themes/Outline
 		control: checkbox
 		path: graph.transparent
 		default: false
-		tip: "Let the panel show through behind the graph, in place of every graph's Top and Bottom colors. This one goes for every theme, so picking another keeps it. The border and the hover line are still drawn."
+		tip: "Let the panel show through behind the graphs, in place of every graph's Top and Bottom colors. This setting applies to every theme, so it stays as it is when another theme is picked. The border and the hover line are still drawn."
 
 	border_all:
 		label: One border for every graph
@@ -2323,7 +2424,7 @@ settings:
 		tab: Themes/Outline
 		control: color
 		path: graph.overrides.colors.border
-		default: "#8b8b8b"
+		default: "#595959"
 		group: theme
 		gate: border_all
 		tip: "The border color every graph uses when One border for every graph is on. Border px on the General tab sets how thick it is."
@@ -2359,20 +2460,19 @@ settings:
 
 	hover_color:
 		label: Hover line
+		aliases: "cursor line, crosshair"
 		tab: Themes/Outline
 		control: color
 		path: graph.colors.hover
-		default: "#000000"
+		default: "#000fff"
 		group: theme
 		tip: "The line under the pointer."
 
-## Theme names say nothing of color. Each graph has hues of its own in every
-## theme, so the graphs are told apart side by side, except Terminal, Vintage
-## and Frost, which give every graph one color. I/O wait and system stay red
-## and orange in every theme, so trouble reads the same, and the battery's
-## on battery and critical take those 2, as temperature's critical takes red.
-## Fire's graphs each burn a flame of their own. Default is b23's colors, which
-## break some of that where they were picked by hand. See design.md Theme.
+## Each graph has its own hues in every theme, except Terminal, Vintage and
+## Frost, which use one color for all. I/O wait and system stay red and orange
+## everywhere, battery's On battery and Critical take those 2, and
+## temperature's Critical takes red. Default's colors were picked by hand, and break some of this. See
+## design.md Theme.
 
 groups:
 
@@ -2388,7 +2488,7 @@ groups:
 				cpu_medium: "#00ff80"
 				cpu_high: "#c0ffe0"
 				iowait: "#ff0000"
-				system: "#fa72f0"
+				system: "#693d91"
 				user: "#00ff80"
 				nice: "#205f40"
 				mem_mode: detailed
@@ -2413,8 +2513,8 @@ groups:
 				net_medium: "#6ad4ff"
 				net_high: "#cff1ff"
 				net_local: "#ffed00"
-				net_lan_sent: "#c0effc"
-				net_lan_received: "#4e93af"
+				net_lan_sent: "#ff6bf1"
+				net_lan_received: "#84ff7b"
 				net_sent: "#ff7777"
 				net_received: "#6ad4ff"
 				swap_mode: gradient
@@ -2463,49 +2563,49 @@ groups:
 				procs_system: "#707070"
 				procs_users: "#6bc9ff"
 				procs_me: "#fff02a"
-				cpu_border_color: "#8b8b8b"
+				cpu_border_color: "#595959"
 				cpu_back_top: "#313131"
 				cpu_back_bottom: "#000000"
-				mem_border_color: "#8b8b8b"
+				mem_border_color: "#595959"
 				mem_back_top: "#313131"
 				mem_back_bottom: "#000000"
-				gpu_border_color: "#8b8b8b"
+				gpu_border_color: "#595959"
 				gpu_back_top: "#313131"
 				gpu_back_bottom: "#000000"
-				vram_border_color: "#8b8b8b"
+				vram_border_color: "#595959"
 				vram_back_top: "#313131"
 				vram_back_bottom: "#000000"
-				net_border_color: "#8b8b8b"
+				net_border_color: "#595959"
 				net_back_top: "#313131"
 				net_back_bottom: "#000000"
-				disk_border_color: "#8b8b8b"
+				disk_border_color: "#595959"
 				disk_back_top: "#313131"
 				disk_back_bottom: "#000000"
-				temp_border_color: "#8b8b8b"
+				temp_border_color: "#595959"
 				temp_back_top: "#313131"
 				temp_back_bottom: "#000000"
-				swap_border_color: "#8b8b8b"
+				swap_border_color: "#595959"
 				swap_back_top: "#313131"
 				swap_back_bottom: "#000000"
-				zswap_border_color: "#8b8b8b"
+				zswap_border_color: "#595959"
 				zswap_back_top: "#313131"
 				zswap_back_bottom: "#000000"
-				load_border_color: "#8b8b8b"
+				load_border_color: "#595959"
 				load_back_top: "#313131"
 				load_back_bottom: "#000000"
-				battery_border_color: "#8b8b8b"
+				battery_border_color: "#595959"
 				battery_back_top: "#313131"
 				battery_back_bottom: "#000000"
-				self_border_color: "#8b8b8b"
+				self_border_color: "#595959"
 				self_back_top: "#313131"
 				self_back_bottom: "#000000"
-				procs_border_color: "#8b8b8b"
+				procs_border_color: "#595959"
 				procs_back_top: "#313131"
 				procs_back_bottom: "#000000"
-				border_color: "#8b8b8b"
+				border_color: "#595959"
 				back_top: "#313131"
 				back_bottom: "#000000"
-				hover_color: "#000000"
+				hover_color: "#000fff"
 				margin_tb: 2
 				margin_lr: 2
 				border_all: true

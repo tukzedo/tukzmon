@@ -67,31 +67,19 @@ struct Machine {
 
 fn main() -> Result<(), String> {
 	let args: Vec<String> = std::env::args().skip(1).collect();
-	let out = PathBuf::from(
-		args.first()
-			.ok_or("usage: demo-history OUT.hist [DAYS] [SEED]")?,
-	);
-	let days: f64 = args
-		.get(1)
-		.map_or(Ok(4.0), |s| s.parse())
-		.map_err(|e| format!("DAYS: {e}"))?;
-	let seed: u64 = args
-		.get(2)
-		.map_or(Ok(7), |s| s.parse())
-		.map_err(|e| format!("SEED: {e}"))?;
+	let out = PathBuf::from(args.first().ok_or("usage: demo-history OUT.hist [DAYS] [SEED]")?);
+	let days: f64 = args.get(1).map_or(Ok(4.0), |s| s.parse()).map_err(|e| format!("DAYS: {e}"))?;
+	let seed: u64 = args.get(2).map_or(Ok(7), |s| s.parse()).map_err(|e| format!("SEED: {e}"))?;
 	if !(0.1..=27.0).contains(&days) {
-		return Err("DAYS: 0.1 to 27".into());
+		return Err("DAYS must be 0.1 to 27".into());
 	}
-	let now = SystemTime::now()
-		.duration_since(UNIX_EPOCH)
-		.map_err(|e| format!("clock: {e}"))?
-		.as_secs_f64();
+	let now = SystemTime::now().duration_since(UNIX_EPOCH).map_err(|e| format!("clock: {e}"))?.as_secs_f64();
 	let start = now - days * DAY;
 	// off from late one night to the next morning, a couple of days back
 	let clock = |t: f64| t - now + NOW_AT;
 	let off_from = now - NOW_AT - DAY - 0.8 * HOUR;
 	let off_to = off_from + 8.3 * HOUR;
-	// builds: an hour of near full CPU and lots of disk, a few a day
+	// builds of up to an hour, with near full CPU and lots of disk, a few a day
 	let mut dice = Dice(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
 	let mut builds = Vec::new();
 	let mut t = start;
@@ -103,21 +91,10 @@ fn main() -> Result<(), String> {
 	}
 	let in_build = |t: f64| builds.iter().any(|&(a, b)| t >= a && t < b);
 
-	let mut machine = Machine {
-		cpu: History::default(),
-		mem: History::default(),
-		vram: History::default(),
-		disk: History::default(),
-		temp: History::default(),
-		swap: History::default(),
-	};
+	let mut machine = Machine { cpu: History::default(), mem: History::default(), vram: History::default(), disk: History::default(), temp: History::default(), swap: History::default() };
 	let slow = |at: f64| Drift { at, rate: 300.0 };
-	let (mut load, mut used, mut cache, mut vram, mut heat) =
-		(slow(0.05), slow(0.3), slow(0.2), slow(0.2), slow(40.0));
-	let mut swap = Drift {
-		at: 0.03,
-		rate: 4.0 * HOUR,
-	};
+	let (mut load, mut used, mut cache, mut vram, mut heat) = (slow(0.05), slow(0.3), slow(0.2), slow(0.2), slow(40.0));
+	let mut swap = Drift { at: 0.03, rate: 4.0 * HOUR };
 	let mut t = start;
 	while t < now {
 		let dt = if now - t < FINE_FOR { 1.0 } else { 10.0 };
@@ -134,70 +111,28 @@ fn main() -> Result<(), String> {
 		let system = cpu * 0.2;
 		let iowait = if building { 0.04 * dice.next() } else { 0.005 };
 		let nice = cpu * 0.04;
-		machine.cpu.add(
-			t,
-			t1,
-			&[iowait as f32, system as f32, user as f32, nice as f32],
-		);
+		machine.cpu.add(t, t1, &[iowait as f32, system as f32, user as f32, nice as f32]);
 
-		let u = used
-			.toward(
-				0.22 + 0.2 * day + if building { 0.18 } else { 0.0 },
-				dt,
-				&mut dice,
-				0.02,
-			)
-			.clamp(0.1, 0.8);
-		let c = cache
-			.toward(0.18 + 0.25 * day, dt, &mut dice, 0.02)
-			.clamp(0.05, 0.6);
-		machine
-			.mem
-			.add(t, t1, &[u as f32, 0.02, c.min(0.95 - u) as f32]);
+		let u = used.toward(0.22 + 0.2 * day + if building { 0.18 } else { 0.0 }, dt, &mut dice, 0.02).clamp(0.1, 0.8);
+		let c = cache.toward(0.18 + 0.25 * day, dt, &mut dice, 0.02).clamp(0.05, 0.6);
+		machine.mem.add(t, t1, &[u as f32, 0.02, c.min(0.95 - u) as f32]);
 
 		let evening = ((clock(t).rem_euclid(DAY) / HOUR - 19.0) / 3.0).clamp(0.0, 1.0);
-		let v = vram
-			.toward(
-				0.18 + 0.12 * day + 0.4 * evening * (1.0 - evening),
-				dt,
-				&mut dice,
-				0.03,
-			)
-			.clamp(0.05, 0.95);
+		let v = vram.toward(0.18 + 0.12 * day + 0.4 * evening * (1.0 - evening), dt, &mut dice, 0.03).clamp(0.05, 0.95);
 		machine.vram.add(t, t1, &[v as f32]);
 
 		// bytes a second: a trickle, bursts while building
 		let burst = |dice: &mut Dice, base: f64, top: f64| {
 			let x = dice.next();
-			if x > 0.97 {
-				base + top * dice.next()
-			} else {
-				base * (0.3 + x)
-			}
+			if x > 0.97 { base + top * dice.next() } else { base * (0.3 + x) }
 		};
-		let (w, r) = if building {
-			(burst(&mut dice, 4e6, 90e6), burst(&mut dice, 3e6, 60e6))
-		} else {
-			(
-				burst(&mut dice, 60e3 + 400e3 * day, 30e6),
-				burst(&mut dice, 20e3 + 200e3 * day, 20e6),
-			)
-		};
+		let (w, r) = if building { (burst(&mut dice, 4e6, 90e6), burst(&mut dice, 3e6, 60e6)) } else { (burst(&mut dice, 60e3 + 400e3 * day, 30e6), burst(&mut dice, 20e3 + 200e3 * day, 20e6)) };
 		machine.disk.add(t, t1, &[w as f32, r as f32]);
 
-		let deg = heat
-			.toward(36.0 + 52.0 * cpu, dt, &mut dice, 1.5)
-			.clamp(30.0, 99.0);
-		machine
-			.temp
-			.add(t, t1, &[deg.min(95.0) as f32, (deg - 95.0).max(0.0) as f32]);
+		let deg = heat.toward(36.0 + 52.0 * cpu, dt, &mut dice, 1.5).clamp(30.0, 99.0);
+		machine.temp.add(t, t1, &[deg.min(95.0) as f32, (deg - 95.0).max(0.0) as f32]);
 
-		let s = swap.toward(
-			0.02 + 0.12 * (t - start) / (now - start),
-			dt,
-			&mut dice,
-			0.002,
-		);
+		let s = swap.toward(0.02 + 0.12 * (t - start) / (now - start), dt, &mut dice, 0.002);
 		machine.swap.add(t, t1, &[s.clamp(0.0, 1.0) as f32]);
 		t = t1;
 	}

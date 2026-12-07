@@ -11,10 +11,7 @@ use tukzmon_core::render::Frame;
 
 fn main() {
 	let args: Vec<String> = std::env::args().skip(1).collect();
-	let out = args
-		.first()
-		.cloned()
-		.unwrap_or_else(|| "preview.ppm".into());
+	let out = args.first().cloned().unwrap_or_else(|| "preview.ppm".into());
 	let num = |i: usize, d: f64| args.get(i).and_then(|s| s.parse().ok()).unwrap_or(d);
 	let (w, h, hours) = (num(1, 512.0) as usize, num(2, 64.0) as usize, num(3, 72.0));
 	let end = hours * 3600.0;
@@ -50,16 +47,7 @@ fn main() {
 	};
 	let axis = Axis::log(curve, end);
 	let mut px = Vec::new();
-	Frame {
-		hist: &hist,
-		axis: &axis,
-		now: end,
-		look: &look,
-		paint: look.paint(Which::Cpu),
-		outline: look[Which::Cpu].outline,
-		vertical: look.scaling(look[Which::Cpu].vertical),
-	}
-	.draw(&mut px, w, h, 1);
+	Frame { hist: &hist, axis: &axis, now: end, sample: 1.0, look: &look, paint: look.paint(Which::Cpu), outline: look[Which::Cpu].outline, vertical: look.scaling(look[Which::Cpu].vertical) }.draw(&mut px, w, h, 1);
 
 	let mut ppm = format!("P6\n{w} {h}\n255\n").into_bytes();
 	for p in px {

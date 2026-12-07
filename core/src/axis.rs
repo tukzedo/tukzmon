@@ -31,14 +31,9 @@ pub enum Curve {
 }
 
 impl Curve {
-	/// From the `log_curve` value in settings.shcl.
+	/// From the `log_curve` value in settings.shcl, in any case.
 	pub fn parse(key: &str) -> Option<Curve> {
-		match key {
-			"smooth" => Some(Curve::Smooth),
-			"fixed_a" => Some(Curve::FixedA),
-			"fixed_b" => Some(Curve::FixedB),
-			_ => None,
-		}
+		[("smooth", Curve::Smooth), ("fixed_a", Curve::FixedA), ("fixed_b", Curve::FixedB)].into_iter().find_map(|(k, v)| key.eq_ignore_ascii_case(k).then_some(v))
 	}
 }
 
@@ -52,13 +47,10 @@ pub enum Timing {
 }
 
 impl Timing {
-	/// From a graph's own `<graph>_time` value. None, for `same` or
-	/// anything else, means the graph follows the Time settings.
+	/// From a graph's own `<graph>_time` value. `same` or anything else gives
+	/// None, so the graph follows the Time settings.
 	pub fn parse(key: &str) -> Option<Timing> {
-		match key {
-			"linear" => Some(Timing::Linear),
-			_ => Curve::parse(key).map(Timing::Log),
-		}
+		if key.eq_ignore_ascii_case("linear") { Some(Timing::Linear) } else { Curve::parse(key).map(Timing::Log) }
 	}
 }
 
@@ -123,10 +115,7 @@ impl Axis {
 	pub fn log(curve: Curve, total: f64) -> Axis {
 		let b = Axis::knots(curve, total);
 		let g = b.map(to_g);
-		Axis::Log {
-			g,
-			m: pchip_slopes(&g),
-		}
+		Axis::Log { g, m: pchip_slopes(&g) }
 	}
 
 	/// A linear axis over `seconds`, never negative.
@@ -143,10 +132,7 @@ impl Axis {
 				let k = ((u / QUARTER) as usize).min(3);
 				let t = (u - k as f64 * QUARTER) / QUARTER;
 				let (t2, t3) = (t * t, t * t * t);
-				let v = (2.0 * t3 - 3.0 * t2 + 1.0) * g[k]
-					+ (t3 - 2.0 * t2 + t) * QUARTER * m[k]
-					+ (-2.0 * t3 + 3.0 * t2) * g[k + 1]
-					+ (t3 - t2) * QUARTER * m[k + 1];
+				let v = (2.0 * t3 - 3.0 * t2 + 1.0) * g[k] + (t3 - 2.0 * t2 + t) * QUARTER * m[k] + (-2.0 * t3 + 3.0 * t2) * g[k + 1] + (t3 - t2) * QUARTER * m[k + 1];
 				(A0 * v.exp_m1()).max(0.0)
 			}
 		}
@@ -164,11 +150,12 @@ impl Axis {
 /// Seconds a jump in the axis takes to ease in.
 pub const EASE: f64 = 0.5;
 
-/// How finely the axis drawn when a jump came is kept, in steps of `u`.
+/// How many steps of `u` the on-screen axis is kept in when a jump comes.
 const STEPS: usize = 64;
 
-/// How much of the oldest end, in `ln(1 + age / A0)`, history dropped from
-/// it may take before that's a jump. A 15 minute trim of 1 day is 0.2%.
+/// How much may be trimmed off the oldest end of history, in
+/// `ln(1 + age / A0)`, before it counts as a jump. A 15 minute trim of 1 day
+/// is 0.2%.
 const TRIM_SHOWS: f64 = 0.01;
 
 /// Anything that says how old the data at `u` is: an axis, or one easing in.
@@ -183,7 +170,7 @@ impl Ages for Axis {
 	}
 }
 
-/// What an axis is built from. A change that isn't just time going on is a
+/// What an axis is built from. Any change other than time going on is a
 /// jump, such as history loaded, a gap ending, or a new curve or width.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Basis {
@@ -204,16 +191,7 @@ impl Basis {
 	fn jumps_to(&self, next: &Basis, dt: f64, slack: f64) -> bool {
 		match (self, next) {
 			(Basis::Linear(a), Basis::Linear(b)) => a != b,
-			(
-				Basis::Log {
-					curve: c0,
-					span: Some((f0, l0)),
-				},
-				Basis::Log {
-					curve: c1,
-					span: Some((f1, l1)),
-				},
-			) => {
+			(Basis::Log { curve: c0, span: Some((f0, l0)) }, Basis::Log { curve: c1, span: Some((f1, l1)) }) => {
 				c0 != c1
 					|| f1 < f0
 					// a trim to the max age moves the left edge by far under a pixel
@@ -263,11 +241,7 @@ impl Ease {
 		if self.from.as_ref().is_some_and(|(_, at)| t - at >= EASE) {
 			self.from = None;
 		}
-		self.drawn = Some(Drawn {
-			basis,
-			axis: *axis,
-			at: t,
-		});
+		self.drawn = Some(Drawn { basis, axis: *axis, at: t });
 	}
 
 	/// The axis to draw at time `t`, with `to` where it's headed.
@@ -356,7 +330,7 @@ mod tests {
 
 	// Test ID: debh9
 	#[test]
-	fn ends_are_now_and_the_first_sample() {
+	fn axis_ends() {
 		for curve in CURVES {
 			for total in [0.0, 1.0, 30.0, 3600.0, 40.0 * DAY] {
 				let a = Axis::log(curve, total);
@@ -368,7 +342,7 @@ mod tests {
 
 	// Test ID: debha
 	#[test]
-	fn always_older_to_the_left() {
+	fn older_goes_left() {
 		for curve in CURVES {
 			for total in [0.5, 45.0, 600.0, 7200.0, 2.0 * DAY, 60.0 * DAY, 400.0 * DAY] {
 				let a = Axis::log(curve, total);
@@ -384,7 +358,7 @@ mod tests {
 
 	// Test ID: debhb
 	#[test]
-	fn no_caps_early_on() {
+	fn early_no_caps() {
 		// 10 minutes in, the right quarter is still under its minute
 		let b = Axis::knots(Curve::FixedA, 600.0);
 		assert!(b[1] < 60.0);
@@ -393,18 +367,18 @@ mod tests {
 
 	// Test ID: debhc
 	#[test]
-	fn caps_pin_in_turn() {
+	fn caps_pin_in_turn_order() {
 		let b = Axis::knots(Curve::FixedA, 2.0 * 3600.0);
 		assert_eq!(b[1], 60.0);
 		assert!(b[2] < 3600.0);
 		let b = Axis::knots(Curve::FixedA, DAY);
 		assert_eq!(b[1..3], [60.0, 3600.0]);
 		assert!(b[3] < DAY);
-		// Log B pins far later, see caps_pin_when_the_tip_says
+		// Log B pins far later, see tip_pins_caps
 		for (curve, total) in [(Curve::FixedA, 30.0 * DAY), (Curve::FixedB, 300.0 * DAY)] {
 			let b = Axis::knots(curve, total);
 			assert_eq!(b[1..4], [60.0, 3600.0, DAY], "{curve:?}");
-			// and the quarter boundaries really sit there
+			// and the quarter boundaries are there
 			let a = Axis::log(curve, total);
 			for (i, cap) in CAPS.iter().enumerate() {
 				assert!(near(a.age((i + 1) as f64 * 0.25), *cap, 1e-9));
@@ -414,7 +388,7 @@ mod tests {
 
 	// Test ID: decbs
 	#[test]
-	fn smooth_is_one_log_curve_with_no_caps() {
+	fn smooth_single_log_curve() {
 		for total in [10.0, 600.0, DAY, 365.0 * DAY] {
 			let a = Axis::log(Curve::Smooth, total);
 			for i in 0..=100 {
@@ -429,7 +403,7 @@ mod tests {
 
 	// Test ID: decbt
 	#[test]
-	fn fixed_b_is_smooth_until_a_cap() {
+	fn fixed_b_until_cap() {
 		for total in [10.0, 600.0, DAY] {
 			let b = Axis::knots(Curve::FixedB, total);
 			let s = Axis::knots(Curve::Smooth, total);
@@ -441,25 +415,21 @@ mod tests {
 
 	// Test ID: decbv
 	#[test]
-	fn caps_pin_when_the_tip_says() {
+	fn tip_pins_caps() {
 		// the log_curve tip in settings.shcl gives these
 		let a = pins_at(Curve::FixedA, 0).unwrap_or(f64::MAX);
 		assert!((25.0 * 60.0..35.0 * 60.0).contains(&a), "{a}");
-		let a = (0..3)
-			.filter_map(|i| pins_at(Curve::FixedA, i))
-			.fold(0.0, f64::max);
+		let a = (0..3).filter_map(|i| pins_at(Curve::FixedA, i)).fold(0.0, f64::max);
 		assert!((5.0 * DAY..8.0 * DAY).contains(&a), "{a}");
 		let b = pins_at(Curve::FixedB, 0).unwrap_or(f64::MAX);
 		assert!((1.4 * DAY..1.8 * DAY).contains(&b), "{b}");
-		let b = (0..3)
-			.filter_map(|i| pins_at(Curve::FixedB, i))
-			.fold(0.0, f64::max);
+		let b = (0..3).filter_map(|i| pins_at(Curve::FixedB, i)).fold(0.0, f64::max);
 		assert!((110.0 * DAY..140.0 * DAY).contains(&b), "{b}");
 	}
 
 	// Test ID: debhd
 	#[test]
-	fn boundaries_never_jump_as_time_goes_on() {
+	fn boundaries_hold_over_time() {
 		for curve in CURVES {
 			let mut was = Axis::knots(curve, 0.0);
 			let mut t = 0.0;
@@ -467,14 +437,8 @@ mod tests {
 				t += 1.0 + t * 0.001;
 				let b = Axis::knots(curve, t);
 				for i in 1..4 {
-					assert!(
-						b[i] >= was[i] - 1e-9,
-						"{curve:?} boundary {i} moved back at {t}"
-					);
-					assert!(
-						b[i] - was[i] <= (t - was[4]) + 1e-9,
-						"{curve:?} boundary {i} jumped at {t}"
-					);
+					assert!(b[i] >= was[i] - 1e-9, "{curve:?} boundary {i} moved back at {t}");
+					assert!(b[i] - was[i] <= (t - was[4]) + 1e-9, "{curve:?} boundary {i} jumped at {t}");
 				}
 				was = b;
 			}
@@ -483,7 +447,7 @@ mod tests {
 
 	// Test ID: debhe
 	#[test]
-	fn no_seam_at_quarter_boundaries() {
+	fn quarter_seams_absent() {
 		// a pixel covers the same time either side of each boundary
 		for curve in CURVES {
 			for total in [90.0, 4000.0, 2.0 * DAY, 60.0 * DAY, 300.0 * DAY] {
@@ -492,10 +456,7 @@ mod tests {
 				for q in [0.25, 0.5, 0.75] {
 					let left = (a.age(q) - a.age(q - h)) / h;
 					let right = (a.age(q + h) - a.age(q)) / h;
-					assert!(
-						near(left, right, 1e-3),
-						"{curve:?} {total} at {q}: {left} vs {right}"
-					);
+					assert!(near(left, right, 1e-3), "{curve:?} {total} at {q}: {left} vs {right}");
 				}
 			}
 		}
@@ -503,7 +464,7 @@ mod tests {
 
 	// Test ID: decbw
 	#[test]
-	fn curves_parse_as_the_spec_spells_them() {
+	fn curve_spellings_parse() {
 		let spec = crate::config::spec();
 		let Some(s) = spec.get("time_axis") else {
 			panic!("no time_axis in settings.shcl");
@@ -519,7 +480,7 @@ mod tests {
 
 	// Test ID: debhf
 	#[test]
-	fn linear_is_plain() {
+	fn plain_linear() {
 		let a = Axis::linear(64.0);
 		assert_eq!(a.age(0.5), 32.0);
 		assert_eq!(a.age(2.0), 64.0);
@@ -528,10 +489,7 @@ mod tests {
 	const SLACK: f64 = 1.25;
 
 	fn log(curve: Curve, first: f64, last: f64) -> Basis {
-		Basis::Log {
-			curve,
-			span: Some((first, last)),
-		}
+		Basis::Log { curve, span: Some((first, last)) }
 	}
 
 	fn step(e: &mut Ease, b: Basis, t: f64) {
@@ -540,7 +498,7 @@ mod tests {
 
 	// Test ID: defpn
 	#[test]
-	fn a_jump_eases_in_from_what_was_drawn() {
+	fn jump_eases_from_drawn() {
 		for curve in CURVES {
 			let mut e = Ease::default();
 			let short = log(curve, 0.0, 10.0);
@@ -563,10 +521,7 @@ mod tests {
 				assert!(age >= older, "{curve:?} went back at {i}");
 				older = age;
 			}
-			assert!(
-				older > was.age(1.0) * 2.0 && older < to.age(1.0) / 2.0,
-				"{curve:?}"
-			);
+			assert!(older > was.age(1.0) * 2.0 && older < to.age(1.0) / 2.0, "{curve:?}");
 			let done = 10.2 + EASE;
 			step(&mut e, long, done);
 			assert!(!e.easing(done));
@@ -576,16 +531,9 @@ mod tests {
 
 	// Test ID: defpp
 	#[test]
-	fn time_going_on_is_no_jump_but_a_gap_or_new_axis_is() {
+	fn time_passing_is_no_jump() {
 		let mut e = Ease::default();
-		step(
-			&mut e,
-			Basis::Log {
-				curve: Curve::Smooth,
-				span: None,
-			},
-			0.0,
-		);
+		step(&mut e, Basis::Log { curve: Curve::Smooth, span: None }, 0.0);
 		let mut t = 0.0;
 		while t < 100.0 {
 			t += 0.5;
@@ -617,7 +565,7 @@ mod tests {
 
 	// Test ID: deqvb
 	#[test]
-	fn a_trim_to_the_max_age_is_no_jump_but_a_shorter_max_age_is() {
+	fn trim_vs_shorter_max_age() {
 		for curve in [Curve::Smooth, Curve::FixedA, Curve::FixedB] {
 			let mut e = Ease::default();
 			let t = DAY + 900.0;
@@ -638,16 +586,14 @@ mod tests {
 
 	// Test ID: defpq
 	#[test]
-	fn a_jump_while_easing_starts_from_what_is_on_screen() {
+	fn jump_mid_ease_restarts() {
 		let mut e = Ease::default();
 		step(&mut e, log(Curve::Smooth, 0.0, 10.0), 10.0);
 		let b = log(Curve::FixedA, -DAY, 10.1);
 		step(&mut e, b, 10.1);
 		step(&mut e, b, 10.3);
 		let mid = Axis::of(&b);
-		let on_screen: Vec<f64> = (0..=20)
-			.map(|i| e.view(&mid, 10.3).age(f64::from(i) / 20.0))
-			.collect();
+		let on_screen: Vec<f64> = (0..=20).map(|i| e.view(&mid, 10.3).age(f64::from(i) / 20.0)).collect();
 		let c = Basis::Linear(64.0);
 		step(&mut e, c, 10.3);
 		let to = Axis::of(&c);

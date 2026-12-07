@@ -14,6 +14,7 @@ name = "tukzmon_core"
 [dependencies]
 knobs = { path = "../knobs" }
 shcl.workspace = true
+toolkit = { path = "../toolkit" }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2.191"

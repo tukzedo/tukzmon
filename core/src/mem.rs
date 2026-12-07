@@ -74,7 +74,8 @@ enum Tick {
 	Read(Option<Meminfo>),
 }
 
-/// `/proc/meminfo` for every graph that reads it: memory, swap and zswap.
+/// `/proc/meminfo` for every graph that reads it, which is memory, swap, and
+/// zswap.
 struct Shared {
 	file: Kept,
 	buf: String,
@@ -93,7 +94,7 @@ thread_local! {
 	});
 }
 
-/// What `/proc/meminfo` reads now, or read earlier in this
+/// What `/proc/meminfo` says now, or said earlier in this
 /// [`once_a_tick`].
 pub(crate) fn meminfo() -> Option<Meminfo> {
 	SHARED.with_borrow_mut(|s| {
@@ -134,8 +135,8 @@ pub(crate) fn once_a_tick<R>(f: impl FnOnce() -> R) -> R {
 	f()
 }
 
-/// The part of ZFS's ARC that would give way to programs, in kB: its `size`
-/// over `c_min`, as htop counts it. None without both rows.
+/// The part of ZFS's ARC that would give way to programs, in kB. That's its
+/// `size` over `c_min`, as htop counts it. None without both rows.
 pub fn parse_arcstats(text: &str) -> Option<u64> {
 	let (mut size, mut min) = (None, None);
 	for line in text.lines() {
@@ -151,21 +152,19 @@ pub fn parse_arcstats(text: &str) -> Option<u64> {
 	Some(size?.saturating_sub(min?) / 1024)
 }
 
-/// User, buffers and cache, as shares of all memory. User is what's left
-/// once free, buffers and cache are taken out. Cache takes in reclaimable
-/// slab, as `free` counts it (backlog 2026102508354893), and `arc` kB of
+/// User, buffers, and cache, as shares of all memory. User is what's left
+/// once free, buffers, and cache are taken out. Cache includes reclaimable
+/// slab, as `free` counts it, per backlog 2026102508354893, and `arc` kB of
 /// ZFS's ARC, which `Cached` leaves out.
 pub fn memory_shares(m: &Meminfo, arc: u64) -> Option<[f32; 3]> {
 	if m.total == 0 {
 		return None;
 	}
-	let used = m
-		.total
-		.saturating_sub(m.free)
-		.saturating_sub(m.buffers + m.cached + m.sreclaimable);
-	// the two files aren't read at the same instant
+	let used = m.total.saturating_sub(m.free).saturating_sub(m.buffers).saturating_sub(m.cached).saturating_sub(m.sreclaimable);
+	// the 2 files aren't read at the same instant
 	let arc = arc.min(used);
-	let (user, cache) = (used - arc, m.cached + m.sreclaimable + arc);
+	let cache = m.cached.saturating_add(m.sreclaimable).saturating_add(arc);
+	let user = used - arc;
 	let t = m.total as f64;
 	let f = |x: u64| (x as f64 / t).clamp(0.0, 1.0) as f32;
 	Some([f(user), f(m.buffers), f(cache)])
@@ -198,23 +197,14 @@ impl Default for MemoryReader {
 
 impl MemoryReader {
 	fn with_arc(path: &str) -> Self {
-		MemoryReader {
-			arc: Kept::new(path),
-			buf: String::new(),
-			arc_was: 0,
-			reads: 0,
-		}
+		MemoryReader { arc: Kept::new(path), buf: String::new(), arc_was: 0, reads: 0 }
 	}
 
-	// arcstats costs about 8 meminfo reads, and the ARC moves slowly. Still
-	// tried, so a pool imported after start counts.
+	// arcstats costs about 8 meminfo reads, and the ARC moves slowly. It's
+	// still read now and then, so a pool imported after start counts.
 	fn arc_kb(&mut self) -> u64 {
 		if self.reads.is_multiple_of(ARC_EVERY) {
-			self.arc_was = self
-				.arc
-				.read(&mut self.buf)
-				.and_then(parse_arcstats)
-				.unwrap_or(0);
+			self.arc_was = self.arc.read(&mut self.buf).and_then(parse_arcstats).unwrap_or(0);
 		}
 		self.reads = (self.reads + 1) % ARC_EVERY;
 		self.arc_was
@@ -259,6 +249,7 @@ impl Collector<1> for SwapReader {
 mod tests {
 	use super::*;
 	use crate::collect::Tree;
+	use std::fmt::Write;
 
 	// trimmed from a 6.12 kernel, with the column spacing it uses
 	const MEMINFO_TEXT: &str = "\
@@ -278,27 +269,14 @@ Hugepagesize:       2048 kB
 
 	// Test ID: decax
 	#[test]
-	fn reads_the_rows() {
+	fn meminfo_rows() {
 		let m = parse_meminfo(MEMINFO_TEXT).unwrap();
-		assert_eq!(
-			m,
-			Meminfo {
-				total: 16_000_000,
-				free: 4_000_000,
-				buffers: 1_000_000,
-				cached: 3_000_000,
-				sreclaimable: 0,
-				swap_total: 8_000_000,
-				swap_free: 6_000_000,
-				zswap: Some(0),
-				zswapped: None,
-			}
-		);
+		assert_eq!(m, Meminfo { total: 16_000_000, free: 4_000_000, buffers: 1_000_000, cached: 3_000_000, sreclaimable: 0, swap_total: 8_000_000, swap_free: 6_000_000, zswap: Some(0), zswapped: None });
 	}
 
 	// Test ID: decay
 	#[test]
-	fn shares() {
+	fn mem_shares() {
 		let m = parse_meminfo(MEMINFO_TEXT).unwrap();
 		assert_eq!(memory_shares(&m, 0), Some([0.5, 0.0625, 0.1875]));
 		assert_eq!(swap_share(&m), Some([0.25]));
@@ -306,7 +284,7 @@ Hugepagesize:       2048 kB
 
 	// Test ID: decaz
 	#[test]
-	fn missing_rows() {
+	fn missing_meminfo_rows() {
 		assert!(parse_meminfo("MemTotal: 100 kB\n").is_none());
 		assert!(parse_meminfo("").is_none());
 		let m = parse_meminfo("MemFree: 25 kB\nMemTotal: 100 kB\n").unwrap();
@@ -316,25 +294,17 @@ Hugepagesize:       2048 kB
 
 	// Test ID: decb0
 	#[test]
-	fn junk_in_a_used_row_is_none() {
+	fn junk_row_none() {
 		assert!(parse_meminfo("MemTotal: 100 kB\nMemFree: lots kB\n").is_none());
 		assert!(parse_meminfo("MemTotal: 100 kB\nMemFree:\n").is_none());
-		// rows not read here can hold anything
+		// rows not read here can have anything in them
 		assert!(parse_meminfo("MemTotal: 100 kB\nMemFree: 1 kB\nOdd: x\nno colon\n").is_some());
 	}
 
 	// Test ID: decb1
 	#[test]
-	fn odd_counts_stay_in_range() {
-		let m = Meminfo {
-			total: 100,
-			free: 90,
-			buffers: 20,
-			cached: 20,
-			swap_total: 10,
-			swap_free: 20,
-			..Meminfo::default()
-		};
+	fn odd_counts_in_range() {
+		let m = Meminfo { total: 100, free: 90, buffers: 20, cached: 20, swap_total: 10, swap_free: 20, ..Meminfo::default() };
 		assert_eq!(memory_shares(&m, 0), Some([0.0, 0.2, 0.2]));
 		assert_eq!(swap_share(&m), Some([0.0]));
 		assert_eq!(memory_shares(&Meminfo::default(), 0), None);
@@ -342,7 +312,7 @@ Hugepagesize:       2048 kB
 
 	// Test ID: defmy
 	#[test]
-	fn cache_takes_in_reclaimable_slab_and_user_keeps_the_rest() {
+	fn cache_includes_slab() {
 		let text = "MemTotal: 1000 kB\nMemFree: 100 kB\nBuffers: 50 kB\nCached: 200 kB\n\
 			Slab: 300 kB\nSReclaimable: 250 kB\nSUnreclaim: 50 kB\n";
 		let m = parse_meminfo(text).unwrap();
@@ -363,7 +333,7 @@ size                            4    8053063680
 
 	// Test ID: der6g
 	#[test]
-	fn arc_over_its_floor_counts_as_cache_not_programs() {
+	fn arc_above_floor_is_cache() {
 		assert_eq!(parse_arcstats(ARCSTATS_TEXT), Some(3_670_016));
 		assert_eq!(parse_arcstats("size 4 100\n"), None);
 		assert_eq!(parse_arcstats("c_min 4 900\nsize 4 100\n"), Some(0));
@@ -371,21 +341,17 @@ size                            4    8053063680
 		let m = parse_meminfo(MEMINFO_TEXT).unwrap();
 		// programs 8 GB, of which 2 GB is ARC
 		assert_eq!(memory_shares(&m, 2_000_000), Some([0.375, 0.0625, 0.3125]));
-		// never more than programs had, as the files are read apart
+		// never more than programs had, since the files are read at different times
 		assert_eq!(memory_shares(&m, 9_000_000), Some([0.0, 0.0625, 0.6875]));
 	}
 
 	// Test ID: der6h
 	#[test]
-	fn the_memory_reader_reads_the_arc_every_tenth_time_and_none_is_none() {
+	fn arc_read_every_tenth() {
 		let t = Tree::new("arcstats", &[("arcstats", ARCSTATS_TEXT)]);
 		let mut r = MemoryReader::with_arc(&t.at("arcstats"));
 		assert_eq!(r.arc_kb(), 3_670_016);
-		std::fs::write(
-			t.at("arcstats"),
-			ARCSTATS_TEXT.replace("8053063680", "5368709120"),
-		)
-		.unwrap();
+		std::fs::write(t.at("arcstats"), ARCSTATS_TEXT.replace("8053063680", "5368709120")).unwrap();
 		for _ in 1..ARC_EVERY {
 			assert_eq!(r.arc_kb(), 3_670_016);
 		}
@@ -408,12 +374,75 @@ size                            4    8053063680
 		assert!(s.iter().all(|x| (0.0..=1.0).contains(x)));
 		assert!(s.iter().sum::<f32>() <= 1.0001);
 		// the box may have no swap
-		let swap_total = parse_meminfo(&std::fs::read_to_string(MEMINFO).unwrap())
-			.unwrap()
-			.swap_total;
+		let swap_total = parse_meminfo(&std::fs::read_to_string(MEMINFO).unwrap()).unwrap().swap_total;
 		match SwapReader::probe() {
 			Some(mut sw) => assert!(sw.read().is_some_and(|[x]| (0.0..=1.0).contains(&x))),
 			None => assert_eq!(swap_total, 0),
 		}
+	}
+
+	fn rolled_meminfo(dice: &mut crate::fuzz::Dice) -> (String, Meminfo) {
+		let mut v = || crate::fuzz::count(dice);
+		let m = Meminfo { total: v(), free: v(), buffers: v(), cached: v(), sreclaimable: v(), swap_total: v(), swap_free: v(), zswap: None, zswapped: None };
+		let has_zswap = dice.one_in(2);
+		let m = Meminfo { zswap: has_zswap.then(|| crate::fuzz::count(dice)), zswapped: has_zswap.then(|| crate::fuzz::count(dice)), ..m };
+		let mut rows = vec![("MemTotal", Some(m.total)), ("MemFree", Some(m.free)), ("MemAvailable", Some(dice.next() % 99_999)), ("Buffers", Some(m.buffers)), ("Cached", Some(m.cached)), ("SwapCached", Some(7)), ("SReclaimable", Some(m.sreclaimable)), ("SwapTotal", Some(m.swap_total)), ("SwapFree", Some(m.swap_free)), ("HugePages_Total", None)];
+		if let (Some(z), Some(zd)) = (m.zswap, m.zswapped) {
+			rows.extend([("Zswap", Some(z)), ("Zswapped", Some(zd))]);
+		}
+		// the kernel keeps an order, but nothing here relies on it
+		for i in (1..rows.len()).rev() {
+			rows.swap(i, dice.below(i + 1));
+		}
+		let text = rows
+			.iter()
+			.map(|(k, v)| match v {
+				Some(v) => format!("{k}:{v:>16} kB\n"),
+				None => format!("{k}:{:>8}\n", 0),
+			})
+			.collect();
+		(text, m)
+	}
+
+	// Test ID: df4gm
+	#[test]
+	fn fuzz_meminfo_arcstats_range() {
+		let tally = crate::fuzz::run("meminfo", |dice| {
+			let (text, want) = rolled_meminfo(dice);
+			let (text, whole) = crate::fuzz::maybe_hurt(dice, text);
+			let got = parse_meminfo(&text);
+			if whole {
+				assert_eq!(got, Some(want), "{text:?}");
+			}
+			let (size, min) = (crate::fuzz::count(dice), crate::fuzz::count(dice));
+			let mut arc = String::from("13 1 0x01 147 39984 4823848133 87309\nname type data\n");
+			let _ = writeln!(arc, "hits 4 {}", dice.next());
+			let (has_size, has_min) = (!dice.one_in(8), !dice.one_in(8));
+			if has_size {
+				let _ = writeln!(arc, "size 4 {size}");
+			}
+			let _ = writeln!(arc, "c 4 {}", dice.next() % 99);
+			if has_min {
+				let _ = writeln!(arc, "c_min 4 {min}");
+			}
+			let (arc, arc_whole) = crate::fuzz::maybe_hurt(dice, arc);
+			let arc_kb = parse_arcstats(&arc);
+			if arc_whole {
+				let want = (has_size && has_min).then(|| size.saturating_sub(min) / 1024);
+				assert_eq!(arc_kb, want, "{arc:?}");
+			}
+			let Some(m) = got else {
+				return false;
+			};
+			let in_range = |v: &[f32]| v.iter().all(|x| (0.0..=1.0).contains(x));
+			if let Some(s) = memory_shares(&m, arc_kb.unwrap_or(0)) {
+				assert!(in_range(&s), "{s:?} from {m:?}");
+			}
+			if let Some(s) = swap_share(&m) {
+				assert!(in_range(&s), "{s:?} from {m:?}");
+			}
+			true
+		});
+		tally.assert_mixed();
 	}
 }
