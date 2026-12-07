@@ -861,7 +861,7 @@ version = "0.1.0"
 
 [[package]]
 name = "tukzmon-core"
-version = "1.0.0-beta.1"
+version = "1.0.0-rc.1"
 dependencies = [
  "dhat",
  "inferno",
@@ -874,7 +874,7 @@ dependencies = [
 
 [[package]]
 name = "tukzmon-settings"
-version = "1.0.0-beta.1"
+version = "1.0.0-rc.1"
 dependencies = [
  "cxx",
  "cxx-build",
@@ -887,7 +887,7 @@ dependencies = [
 
 [[package]]
 name = "tukzmon-xfce"
-version = "1.0.0-beta.1"
+version = "1.0.0-rc.1"
 dependencies = [
  "toolkit",
  "tukzmon-core",

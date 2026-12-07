@@ -46,7 +46,7 @@ The first version is an XFCE panel plugin. Other desktops will follow, and after
 
 Tukzmon doesn't need any of the [related projects](#related-projects). It works on any distro with a supported panel, which for now means the XFCE 4.20 panel. If you're on another desktop, it won't run there yet.
 
-The newest release is 1.0.0-beta.2. It's a beta, but it's very solid. Packages for Debian, Ubuntu, and Fedora are on the [releases page](https://github.com/tukzedo/tukzmon/releases).
+The newest release is 1.0.0-rc.1, the first release candidate for 1.0.0. Packages for Debian, Ubuntu, and Fedora are on the [releases page](https://github.com/tukzedo/tukzmon/releases).
 
 ## Graphs
 
@@ -107,10 +107,10 @@ The newest release is 1.0.0-beta.2. It's a beta, but it's very solid. Packages f
 Get the `.deb` or `.rpm` from the [releases page](https://github.com/tukzedo/tukzmon/releases). It needs XFCE 4.20, which is in Debian 13, Ubuntu 25.04, and Fedora 42 or later. There are `linux-x86_64` and `linux-arm64` builds.
 
 ~~~bash
-sudo apt install ./tukzmon-1.0.0-beta.2-linux-x86_64.deb    ## Debian, Ubuntu
-sudo dnf install ./tukzmon-1.0.0-beta.2-linux-x86_64.rpm    ## Fedora
-sudo apt install ./tukzmon-1.0.0-beta.2-linux-arm64.deb     ## Debian, Ubuntu on arm64
-sudo dnf install ./tukzmon-1.0.0-beta.2-linux-arm64.rpm     ## Fedora on arm64
+sudo apt install ./tukzmon-1.0.0-rc.1-linux-x86_64.deb    ## Debian, Ubuntu
+sudo dnf install ./tukzmon-1.0.0-rc.1-linux-x86_64.rpm    ## Fedora
+sudo apt install ./tukzmon-1.0.0-rc.1-linux-arm64.deb     ## Debian, Ubuntu on arm64
+sudo dnf install ./tukzmon-1.0.0-rc.1-linux-arm64.rpm     ## Fedora on arm64
 xfce4-panel -r
 ~~~
 

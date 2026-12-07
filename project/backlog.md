@@ -68,7 +68,8 @@ Sorted per the notes in [Template](#template).
 	- Type: Feature
 	- Status: Stalled
 		- Held for the README one-liner, which runs only once `install.bash` is on `main`.
-	- Target version: v1.0.0-beta.2
+	- Target version: v1.0.0-rc.1
+		- 20261207: moved from beta.2, since rc.1 is cut in its place.
 	- Priority|Severity: Avg
 	- Opened: 20261103-104500
 	- Opened by: t00mietum
@@ -111,7 +112,8 @@ Sorted per the notes in [Template](#template).
 	- Type: Task
 	- Status: Stalled
 		- Held for a pinned toolchain whose cargo has trim-paths on stable. It's unstable in 1.96.
-	- Target version: v1.0.0-beta.3
+	- Target version: v1.0.0-rc.2
+		- 20261207: moved from beta.3, since the next cut after rc.1 is rc.2.
 		- 20261203: moved from beta.2, since trim-paths won't be stable by then.
 	- Priority|Severity: Low
 	- Opened: 20261110-211331
@@ -127,7 +129,8 @@ Sorted per the notes in [Template](#template).
 	- Type: Task
 	- Status: Stalled
 		- Held for a shcl release past v3.0.0-beta1.
-	- Target version: v1.0.0-beta.3
+	- Target version: v1.0.0-rc.2
+		- 20261207: moved from beta.3, since the next cut after rc.1 is rc.2.
 		- 20261203: moved from beta.2, since no shcl release past v3.0.0-beta1 is out.
 	- Priority|Severity: Low
 	- Opened: 20261125-103921
@@ -147,7 +150,8 @@ Sorted per the notes in [Template](#template).
 	- ID: 2026120509443678
 	- Type: Bug
 	- Status: Queued
-	- Target version: v1.0.0-beta.3
+	- Target version: v1.0.0-rc.2
+		- 20261207: moved from beta.3, since the next cut after rc.1 is rc.2.
 	- Priority|Severity: Low
 	- Opened: 20261205-094436
 	- Opened by: t00mietum
@@ -157,7 +161,8 @@ Sorted per the notes in [Template](#template).
 	- ID: 2026120509443657
 	- Type: Bug
 	- Status: Queued
-	- Target version: v1.0.0-beta.3
+	- Target version: v1.0.0-rc.2
+		- 20261207: moved from beta.3, since the next cut after rc.1 is rc.2.
 	- Priority|Severity: Low
 	- Opened: 20261205-094436
 	- Opened by: t00mietum
@@ -167,7 +172,8 @@ Sorted per the notes in [Template](#template).
 	- ID: 2026120604162440
 	- Type: Task
 	- Status: Queued
-	- Target version: v1.0.0-beta.3
+	- Target version: v1.0.0-rc.2
+		- 20261207: moved from beta.3, since the next cut after rc.1 is rc.2.
 	- Priority|Severity: Low
 	- Opened: 20261206-041624
 	- Opened by: t00mietum
