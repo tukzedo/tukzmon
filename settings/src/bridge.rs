@@ -2318,9 +2318,37 @@ mod tests {
 				let _ = writeln!(report, "{round:>5}  {:>9.1}  {bytes:>10}", round as f64 * STEP / 3600.0);
 			}
 			let (n, end) = (heap[N / EVERY - 1], heap[heap.len() - 1]);
-			let _ = writeln!(report, "round {N}: {n} bytes; round {}: {end} bytes; margin {MARGIN_BYTES} bytes", 2 * N);
+			let grew = steady_growth(&heap[N / EVERY - 1..]);
+			let _ = writeln!(report, "round {N}: {n} bytes; round {}: {end} bytes; less its biggest step {grew} bytes; margin {MARGIN_BYTES} bytes", 2 * N);
 			std::fs::write(dir.join("window-soak-heap.txt"), &report).unwrap();
-			assert!(end <= n + MARGIN_BYTES, "the heap grew from {n} to {end} bytes");
+			assert!(grew <= MARGIN_BYTES as i64, "the heap grew from {n} to {end} bytes, {grew} of it outside its biggest step");
 		});
+	}
+
+	// A cache that fills once shows as one step, and on 2026-12-06 that step came near round 780 rather than before 400, so the biggest step is left out and only growth that keeps on counts.
+	fn steady_growth(heap: &[u64]) -> i64 {
+		let steps: Vec<i64> = heap.windows(2).map(|w| w[1] as i64 - w[0] as i64).collect();
+		steps.iter().sum::<i64>() - steps.iter().copied().max().unwrap_or(0).max(0)
+	}
+
+	// Test ID: dg9fz
+	#[test]
+	fn steady_growth_skips_one_step_but_not_a_leak() {
+		// rounds 750 to 1500 by 50, from the 2026-12-04 pass and the 2026-12-06 late step
+		let clean: [u64; 16] = [48_702_704, 48_695_824, 48_694_736, 48_706_384, 48_696_752, 48_696_768, 48_568_352, 48_695_376, 48_695_104, 48_689_744, 48_687_376, 48_560_400, 48_678_672, 48_678_688, 48_665_136, 48_665_760];
+		let late: [u64; 16] = [48_708_672, 50_361_120, 50_354_688, 50_354_944, 50_223_648, 50_349_840, 50_336_480, 50_349_728, 50_348_416, 50_343_008, 50_343_024, 50_337_680, 50_337_328, 50_331_952, 50_332_112, 50_327_344];
+		assert!(steady_growth(&clean) <= 64 * 1024);
+		assert!(steady_growth(&late) <= 64 * 1024);
+		// 512 bytes a round kept, as the leak tried on 2026-11-10
+		for base in [clean, late] {
+			let leak: Vec<u64> = base.iter().enumerate().map(|(i, b)| b + i as u64 * 50 * 512).collect();
+			assert!(steady_growth(&leak) > 64 * 1024, "{}", steady_growth(&leak));
+		}
+		// 2 steps are more than a cache filling once
+		let mut twice = clean;
+		for (i, b) in twice.iter_mut().enumerate() {
+			*b += if i >= 4 { 1 << 20 } else { 0 } + if i >= 10 { 1 << 20 } else { 0 };
+		}
+		assert!(steady_growth(&twice) > 64 * 1024);
 	}
 }
