@@ -18,6 +18,8 @@ This is a product backlog just for pre-v1.0.0 release. After that, bugs, feature
 
 <!-- /TOC -->
 
+Round target: v1.0.0-rc.2
+
 ## Issues
 
 Sorted per the notes in [Template](#template).
@@ -10523,8 +10525,6 @@ Sorted per the notes in [Template](#template).
 	- Acceptance signoff: Self-closed: mechanical, and deqw1 and deqw2 pass.
 	- Closed: 20261117-172300
 
-**Stop here for a next release**
-
 - CICD gap: df3qt never runs in the pipeline, since the image has no dbus-daemon
 	- ID: 2026110923411799
 	- Type: Task
@@ -11981,6 +11981,7 @@ Sorted per the notes in [Template](#template).
 	- Type: Enhancement
 	- Status: Deferred
 	- Priority|Severity: Avg
+	- Target version: TBD
 	- Opened: 20261116-235135
 	- Opened by: t00mietum
 	- Related IDs: 2026111010281710, 2026111020033357
@@ -12001,6 +12002,7 @@ Sorted per the notes in [Template](#template).
 	- Type: Feature
 	- Status: Deferred
 	- Priority|Severity: Avg
+	- Target version: TBD
 	- Opened: 20261019-160138
 	- Opened by: t00mietum
 	- Prereq IDs: 2026101916013889
@@ -12017,6 +12019,7 @@ Sorted per the notes in [Template](#template).
 	- Status: Deferred
 		- 20261203: Moved below the stop line. It costs CPU but doesn't block a release.
 	- Priority|Severity: Low
+	- Target version: TBD
 	- Opened: 20261203-090357
 	- Opened by: t00mietum
 	- Related IDs: 2026120116022527
@@ -12032,6 +12035,7 @@ Sorted per the notes in [Template](#template).
 	- Opened by: t00mietum
 	- Requirements: Save from a worker thread, or without fsync on the 15 minute save.
 	- Estimated effort: Avg
+	- Target version: TBD
 	- Decisions:
 		- It's deferred until a save is seen to stall the panel, on a loaded disk or a laptop.
 	- Origin: `87bc145`. First review. Measured, where a 12 MB write and fsync took 0.08 s on b23.
@@ -12041,6 +12045,7 @@ Sorted per the notes in [Template](#template).
 	- Type: Enhancement
 	- Status: Deferred
 	- Priority|Severity: Low
+	- Target version: TBD
 	- Opened: 20261030-103222
 	- Opened by:
 	- Related IDs: 2026102819145597, 2026102819145598
@@ -12052,6 +12057,7 @@ Sorted per the notes in [Template](#template).
 	- Type: Enhancement
 	- Status: Deferred
 	- Priority|Severity: Low
+	- Target version: TBD
 	- Opened: 20261030-103222
 	- Opened by:
 	- Related IDs: 2026102819145597, 2026102819145598
@@ -12063,6 +12069,7 @@ Sorted per the notes in [Template](#template).
 	- Type: Feature
 	- Status: Deferred
 	- Priority|Severity: Low
+	- Target version: TBD
 	- Opened: 20261029-145612
 	- Opened by: t00mietum
 	- Parent ID: 2026101916274800
@@ -12079,6 +12086,7 @@ Sorted per the notes in [Template](#template).
 	- Type: Feature
 	- Status: Deferred
 	- Priority|Severity: Low
+	- Target version: TBD
 	- Opened: 20261019-160138
 	- Opened by: t00mietum
 	- Prereq IDs: 2026101916013884
@@ -12092,6 +12100,7 @@ Sorted per the notes in [Template](#template).
 	- Type: Enhancement
 	- Status: Canceled
 	- Priority|Severity: Avg
+	- Target version: TBD
 	- Opened: 20261028-075850
 	- Opened by: t00mietum
 	- Related IDs: 2026102408304612, 2026102409400695, 2026102807585010
